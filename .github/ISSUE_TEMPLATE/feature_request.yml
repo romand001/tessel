@@ -1,0 +1,37 @@
+name: Feature Request
+description: Suggest a new feature, sensor, or UX improvement for Tessel.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Target Platform
+      options:
+        - Both Windows & macOS
+        - Windows only
+        - macOS only
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: Describe the workflow gap or monitoring need this feature solves.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe how you envision this working within Tessel's zero-scroll Obsidian Telemetry design.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Optional notes on simpler approaches or trade-offs.

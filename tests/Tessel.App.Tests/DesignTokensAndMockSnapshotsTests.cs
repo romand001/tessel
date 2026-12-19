@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using Tessel.App.Services;
 using Tessel.App.ViewModels;
 using Tessel.Core;
 using Xunit;
@@ -10,26 +11,29 @@ namespace Tessel.App.Tests;
 
 /// <summary>
 /// Verifies that the WPF Obsidian Telemetry theme and ViewModels remain strictly aligned with
-/// <c>shared/design-tokens.json</c> and render all shared <c>shared/mock-snapshots/*.json</c> fixtures cleanly.
+/// <c>shared/design-tokens.json</c> and render all shared <c>shared/mock-snapshots/*.json</c> fixtures cleanly,
+/// including Windows <c>--mock-snapshot</c> startup wiring.
 /// </summary>
 public sealed class DesignTokensAndMockSnapshotsTests
 {
-    private static string ResolveSharedPath(params string[] relativeParts)
+    private static string ResolveRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;
         while (!string.IsNullOrEmpty(dir))
         {
-            string candidate = Path.Combine(dir, "shared", "design-tokens.json");
-            if (File.Exists(candidate))
+            if (File.Exists(Path.Combine(dir, "shared", "design-tokens.json")))
             {
-                return Path.Combine([dir, "shared", .. relativeParts]);
+                return dir;
             }
 
             dir = Directory.GetParent(dir)?.FullName;
         }
 
-        throw new DirectoryNotFoundException("Could not locate repository shared/ directory.");
+        throw new DirectoryNotFoundException("Could not locate repository root containing shared/design-tokens.json.");
     }
+
+    private static string ResolveSharedPath(params string[] relativeParts) =>
+        Path.Combine([ResolveRepoRoot(), "shared", .. relativeParts]);
 
     [Fact]
     public void ObsidianThemeAndBrushes_MatchSharedDesignTokens()
@@ -92,10 +96,10 @@ public sealed class DesignTokensAndMockSnapshotsTests
     {
         StaTestHelper.Run(() =>
         {
-            (SystemTelemetrySnapshot snapshot, IReadOnlyList<ProcessMetricsSnapshot> processes) = LoadMockSnapshot(fileName);
+            MockSnapshotFixture fixture = MockSnapshotLoader.Load(ResolveSharedPath("mock-snapshots", fileName));
 
-            using var telemetry = new FakeTelemetryProvider(() => snapshot);
-            using var procProvider = new FakeProcessTelemetryProvider { ProcessesFactory = () => processes };
+            using var telemetry = new StaticMockTelemetryProvider(fixture.Snapshot);
+            using var procProvider = new StaticMockProcessTelemetryProvider(fixture.Processes);
             var settings = new InMemorySettingsStore(new AppSettings { WindowWidth = 1240, WindowHeight = 780 });
             using var vm = new DashboardViewModel(telemetry, procProvider, settings, autoStartPolling: false);
 
@@ -104,8 +108,96 @@ public sealed class DesignTokensAndMockSnapshotsTests
             Assert.Equal(expectedTileCount == 7, vm.HasNpu);
             Assert.Equal(expectedTileCount, vm.CurrentPackingPlan.Placements.Count);
             Assert.Equal(expectedGpuPowerText, vm.GpuPowerText);
-            Assert.Equal(expectedSharedApuPower, snapshot.Gpu.IsSharedPackagePower);
+            Assert.Equal(expectedSharedApuPower, fixture.Snapshot.Gpu.IsSharedPackagePower);
         });
+    }
+
+    [Fact]
+    public void AppTryCreateMockProviders_WiresMockSnapshotCliAndDegradesSafelyOnInvalidInput()
+    {
+        StaTestHelper.Run(() =>
+        {
+            bool created = App.TryCreateMockProviders(
+                ["--mock-snapshot", "peak-npu-load"],
+                out ITelemetryProvider? telemetry,
+                out IProcessTelemetryProvider? processProvider);
+
+            Assert.True(created);
+            Assert.IsType<StaticMockTelemetryProvider>(telemetry);
+            Assert.IsType<StaticMockProcessTelemetryProvider>(processProvider);
+
+            using (telemetry)
+            using (processProvider)
+            {
+                var settings = new InMemorySettingsStore(new AppSettings { WindowWidth = 1240, WindowHeight = 780 });
+                using var vm = new DashboardViewModel(telemetry!, processProvider!, settings, autoStartPolling: false);
+
+                vm.SampleOnceAsync().GetAwaiter().GetResult();
+                Assert.True(vm.HasNpu);
+                Assert.Equal(7, vm.CurrentPackingPlan.Placements.Count);
+                Assert.Equal("Shared (APU)", vm.GpuPowerText);
+
+                vm.OpenProcessPickerAsync().GetAwaiter().GetResult();
+                Assert.Equal(2, vm.ProcessPicker.FilteredProcesses.Count);
+
+                // Verify single-process lookup returns matching entry and marks unknown PID as exited
+                ProcessMetricsSnapshot? known = processProvider!.SampleSingleProcessAsync(4100, null).GetAwaiter().GetResult();
+                Assert.NotNull(known);
+                Assert.Equal("llm-runner", known!.Name);
+
+                ProcessMetricsSnapshot? missing = processProvider.SampleSingleProcessAsync(999999, known).GetAwaiter().GetResult();
+                Assert.NotNull(missing);
+                Assert.True(missing!.IsExited);
+            }
+
+            // Missing or unknown fixture must degrade cleanly to false so startup falls back to live providers
+            Assert.False(App.TryCreateMockProviders(
+                ["--mock-snapshot", "nonexistent-fixture"],
+                out ITelemetryProvider? fallbackTelemetry,
+                out IProcessTelemetryProvider? fallbackProcess));
+            Assert.Null(fallbackTelemetry);
+            Assert.Null(fallbackProcess);
+
+            Assert.False(App.TryCreateMockProviders(
+                Array.Empty<string>(),
+                out ITelemetryProvider? emptyTelemetry,
+                out IProcessTelemetryProvider? emptyProcess));
+            Assert.Null(emptyTelemetry);
+            Assert.Null(emptyProcess);
+        });
+    }
+
+    [Fact]
+    public void PublicReadmeAndRenderedScreenshots_ExistAndHaveValidPngHeaders()
+    {
+        string repoRoot = ResolveRepoRoot();
+        string readmePath = Path.Combine(repoRoot, "README.md");
+        Assert.True(File.Exists(readmePath), "Root README.md must exist.");
+        string readme = File.ReadAllText(readmePath);
+
+        string[] expectedScreenshots =
+        [
+            "docs/screenshots/dashboard-wide.png",
+            "docs/screenshots/dashboard-npu-load.png",
+            "docs/screenshots/ministrip.png",
+            "docs/screenshots/process-picker.png"
+        ];
+
+        byte[] pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+        foreach (string relativePath in expectedScreenshots)
+        {
+            Assert.Contains(relativePath, readme, StringComparison.Ordinal);
+
+            string fullPath = Path.Combine(repoRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(fullPath), $"Expected screenshot missing: {relativePath}");
+
+            byte[] header = new byte[8];
+            using FileStream fs = File.OpenRead(fullPath);
+            Assert.True(fs.Length > 1024, $"Screenshot appears unexpectedly small: {relativePath}");
+            Assert.Equal(8, fs.Read(header, 0, header.Length));
+            Assert.Equal(pngMagic, header);
+        }
     }
 
     private static void AssertThemeColor(ResourceDictionary theme, string key, string expectedHex)
@@ -120,120 +212,4 @@ public sealed class DesignTokensAndMockSnapshotsTests
         Color expected = (Color)ColorConverter.ConvertFromString(expectedHex);
         Assert.Equal(expected, brush.Color);
     }
-
-    private static (SystemTelemetrySnapshot Snapshot, IReadOnlyList<ProcessMetricsSnapshot> Processes) LoadMockSnapshot(string fileName)
-    {
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(ResolveSharedPath("mock-snapshots", fileName)));
-        JsonElement root = doc.RootElement;
-        JsonElement s = root.GetProperty("snapshot");
-        JsonElement cpu = s.GetProperty("cpu");
-        JsonElement gpu = s.GetProperty("gpu");
-        JsonElement mem = s.GetProperty("memory");
-        JsonElement pwr = s.GetProperty("powerCooling");
-        JsonElement bat = pwr.GetProperty("battery");
-        JsonElement sto = s.GetProperty("storage");
-        JsonElement net = s.GetProperty("network");
-        JsonElement npu = s.GetProperty("npu");
-
-        var snapshot = new SystemTelemetrySnapshot(
-            TimestampUtc: DateTimeOffset.Parse(s.GetProperty("timestampUtc").GetString()!),
-            Uptime: TimeSpan.FromSeconds(s.GetProperty("uptimeSeconds").GetDouble()),
-            ProcessCount: s.GetProperty("processCount").GetInt32(),
-            ThreadCount: s.GetProperty("threadCount").GetInt32(),
-            IsElevated: s.GetProperty("isElevated").GetBoolean(),
-            HasHardwareSensors: s.GetProperty("hasHardwareSensors").GetBoolean(),
-            Cpu: new CpuTelemetry(
-                Name: cpu.GetProperty("name").GetString()!,
-                TotalLoadPercent: cpu.GetProperty("totalLoadPercent").GetDouble(),
-                ClockMHz: GetNullableDouble(cpu, "clockMHz"),
-                PackageTempC: GetNullableDouble(cpu, "packageTempC"),
-                PowerWatts: GetNullableDouble(cpu, "powerWatts"),
-                PhysicalCoreCount: cpu.GetProperty("physicalCoreCount").GetInt32(),
-                LogicalThreadCount: cpu.GetProperty("logicalThreadCount").GetInt32(),
-                LogicalThreads: cpu.GetProperty("logicalThreads").EnumerateArray().Select(ParseCore).ToArray(),
-                PhysicalCores: cpu.GetProperty("physicalCores").EnumerateArray().Select(ParseCore).ToArray()),
-            Gpu: new GpuTelemetry(
-                Name: gpu.GetProperty("name").GetString()!,
-                UtilizationPercent: GetNullableDouble(gpu, "utilizationPercent"),
-                CoreClockMHz: GetNullableDouble(gpu, "coreClockMHz"),
-                TemperatureC: GetNullableDouble(gpu, "temperatureC"),
-                HotspotTempC: GetNullableDouble(gpu, "hotspotTempC"),
-                PowerWatts: GetNullableDouble(gpu, "powerWatts"),
-                VramUsedMB: GetNullableDouble(gpu, "vramUsedMB"),
-                VramTotalMB: GetNullableDouble(gpu, "vramTotalMB"),
-                SharedMemoryUsedMB: GetNullableDouble(gpu, "sharedMemoryUsedMB"),
-                IsSharedPackagePower: gpu.GetProperty("isSharedPackagePower").GetBoolean()),
-            Memory: new MemoryTelemetry(
-                UsedGB: mem.GetProperty("usedGB").GetDouble(),
-                TotalGB: mem.GetProperty("totalGB").GetDouble(),
-                AvailableGB: mem.GetProperty("availableGB").GetDouble(),
-                CommittedGB: GetNullableDouble(mem, "committedGB"),
-                CommitLimitGB: GetNullableDouble(mem, "commitLimitGB"),
-                CachedGB: GetNullableDouble(mem, "cachedGB"),
-                UsedPercent: mem.GetProperty("usedPercent").GetDouble()),
-            Temperatures: s.GetProperty("temperatures").EnumerateArray().Select(t => new TemperatureReading(
-                t.GetProperty("source").GetString()!,
-                t.GetProperty("label").GetString()!,
-                t.GetProperty("temperatureC").GetDouble())).ToArray(),
-            PowerCooling: new PowerCoolingTelemetry(
-                CpuPowerWatts: GetNullableDouble(pwr, "cpuPowerWatts"),
-                GpuPowerWatts: GetNullableDouble(pwr, "gpuPowerWatts"),
-                TotalSystemWatts: GetNullableDouble(pwr, "totalSystemWatts"),
-                Fans: pwr.GetProperty("fans").EnumerateArray().Select(f => new FanReading(
-                    f.GetProperty("name").GetString()!,
-                    f.GetProperty("rpm").GetDouble())).ToArray(),
-                Battery: new BatteryTelemetry(
-                    IsPresent: bat.GetProperty("isPresent").GetBoolean(),
-                    ChargePercent: GetNullableDouble(bat, "chargePercent"),
-                    PowerWatts: GetNullableDouble(bat, "powerWatts"),
-                    IsCharging: bat.GetProperty("isCharging").ValueKind == JsonValueKind.Null ? null : bat.GetProperty("isCharging").GetBoolean(),
-                    StatusText: bat.GetProperty("statusText").ValueKind == JsonValueKind.Null ? null : bat.GetProperty("statusText").GetString())),
-            Storage: new StorageTelemetry(
-                TotalReadBytesPerSec: sto.GetProperty("totalReadBytesPerSec").GetDouble(),
-                TotalWriteBytesPerSec: sto.GetProperty("totalWriteBytesPerSec").GetDouble(),
-                MaxActivePercent: GetNullableDouble(sto, "maxActivePercent"),
-                Drives: sto.GetProperty("drives").EnumerateArray().Select(d => new StorageDriveTelemetry(
-                    d.GetProperty("name").GetString()!,
-                    GetNullableDouble(d, "temperatureC"),
-                    GetNullableDouble(d, "readBytesPerSec"),
-                    GetNullableDouble(d, "writeBytesPerSec"),
-                    GetNullableDouble(d, "activePercent"))).ToArray()),
-            Network: new NetworkTelemetry(
-                AdapterName: net.GetProperty("adapterName").GetString()!,
-                DownloadBytesPerSec: net.GetProperty("downloadBytesPerSec").GetDouble(),
-                UploadBytesPerSec: net.GetProperty("uploadBytesPerSec").GetDouble(),
-                LinkSpeedText: net.GetProperty("linkSpeedText").ValueKind == JsonValueKind.Null ? null : net.GetProperty("linkSpeedText").GetString(),
-                IsConnected: net.GetProperty("isConnected").GetBoolean()),
-            Npu: new NpuTelemetry(
-                IsAvailable: npu.GetProperty("isAvailable").GetBoolean(),
-                Name: npu.GetProperty("name").ValueKind == JsonValueKind.Null ? null : npu.GetProperty("name").GetString(),
-                UtilizationPercent: GetNullableDouble(npu, "utilizationPercent")));
-
-        ProcessMetricsSnapshot[] processes = root.GetProperty("processes").EnumerateArray().Select(p => new ProcessMetricsSnapshot(
-            Pid: p.GetProperty("pid").GetInt32(),
-            ParentPid: p.GetProperty("parentPid").ValueKind == JsonValueKind.Null ? null : p.GetProperty("parentPid").GetInt32(),
-            Name: p.GetProperty("name").GetString()!,
-            CpuPercent: p.GetProperty("cpuPercent").GetDouble(),
-            WorkingSetBytes: p.GetProperty("workingSetBytes").GetInt64(),
-            PrivateBytes: p.GetProperty("privateBytes").GetInt64(),
-            DiskBytesPerSec: p.GetProperty("diskBytesPerSec").GetDouble(),
-            GpuPercent: GetNullableDouble(p, "gpuPercent"),
-            ThreadCount: p.GetProperty("threadCount").GetInt32(),
-            HandleCount: p.GetProperty("handleCount").GetInt32(),
-            Uptime: GetNullableDouble(p, "uptimeSeconds") is double sec ? TimeSpan.FromSeconds(sec) : null,
-            IsExited: p.GetProperty("isExited").GetBoolean())).ToArray();
-
-        return (snapshot, processes);
-    }
-
-    private static CoreSample ParseCore(JsonElement el) => new(
-        el.GetProperty("index").GetInt32(),
-        el.GetProperty("label").GetString()!,
-        el.GetProperty("loadPercent").GetDouble(),
-        GetNullableDouble(el, "clockMHz"),
-        GetNullableDouble(el, "temperatureC"),
-        GetNullableDouble(el, "powerWatts"));
-
-    private static double? GetNullableDouble(JsonElement el, string prop) =>
-        el.TryGetProperty(prop, out JsonElement v) && v.ValueKind != JsonValueKind.Null ? v.GetDouble() : null;
 }

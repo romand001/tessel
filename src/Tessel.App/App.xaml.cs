@@ -6,7 +6,8 @@ using Tessel.Core;
 namespace Tessel.App;
 
 /// <summary>
-/// Application entry point wiring telemetry services, settings store, and the Obsidian dashboard window.
+/// Application entry point wiring live or <c>--mock-snapshot</c> telemetry services, settings store,
+/// and the Obsidian dashboard window.
 /// </summary>
 public partial class App : Application
 {
@@ -14,19 +15,65 @@ public partial class App : Application
     private IProcessTelemetryProvider? _processProvider;
     private DashboardViewModel? _viewModel;
 
+    /// <summary>
+    /// Attempts to resolve <c>--mock-snapshot &lt;name-or-path&gt;</c> into static providers
+    /// without initializing live Windows or PawnIO telemetry drivers.
+    /// </summary>
+    internal static bool TryCreateMockProviders(
+        IReadOnlyList<string>? args,
+        out ITelemetryProvider? telemetryProvider,
+        out IProcessTelemetryProvider? processProvider,
+        string? searchStartDirectory = null)
+    {
+        telemetryProvider = null;
+        processProvider = null;
+
+        if (!MockSnapshotLoader.TryParseMockSnapshotArgument(args, out string? nameOrPath))
+        {
+            return false;
+        }
+
+        if (!MockSnapshotLoader.TryLoad(nameOrPath, out MockSnapshotFixture? fixture, searchStartDirectory) ||
+            fixture is null)
+        {
+            return false;
+        }
+
+        telemetryProvider = new StaticMockTelemetryProvider(fixture.Snapshot);
+        processProvider = new StaticMockProcessTelemetryProvider(fixture.Processes);
+        return true;
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _telemetryProvider = new CompositeTelemetryProvider();
-        _processProvider = new ProcessTelemetryProvider();
         var settingsStore = new SettingsStore();
 
-        _viewModel = new DashboardViewModel(
-            _telemetryProvider,
-            _processProvider,
-            settingsStore,
-            autoStartPolling: true);
+        // Use deterministic mock providers when launched with a valid --mock-snapshot fixture
+        if (TryCreateMockProviders(e.Args, out ITelemetryProvider? mockTelemetry, out IProcessTelemetryProvider? mockProcess))
+        {
+            _telemetryProvider = mockTelemetry;
+            _processProvider = mockProcess;
+            _viewModel = new DashboardViewModel(
+                _telemetryProvider!,
+                _processProvider!,
+                settingsStore,
+                autoStartPolling: false);
+
+            // Seed the initial snapshot asynchronously without blocking the UI thread
+            _ = _viewModel.SampleOnceAsync();
+        }
+        else
+        {
+            _telemetryProvider = new CompositeTelemetryProvider();
+            _processProvider = new ProcessTelemetryProvider();
+            _viewModel = new DashboardViewModel(
+                _telemetryProvider,
+                _processProvider,
+                settingsStore,
+                autoStartPolling: true);
+        }
 
         var mainWindow = new MainWindow(_viewModel);
         MainWindow = mainWindow;

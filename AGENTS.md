@@ -1,56 +1,77 @@
 # Tessel — Agent Guide
 
-Pure native Windows 11 hardware & process task manager (C# / WPF / .NET 10 LTS).
+Pure native dual-platform hardware & process monitor: **Windows 10/11** (C# / WPF / .NET 10 LTS in `src/`) and **macOS 13+** (Swift / SwiftUI in `macos/`), synchronized via a shared design-token & conformance truth pack (`shared/`).
 
 ## Commands
 
-Run from repo root (`c:\code\taskman`):
+Run from the repository root:
 
 ```powershell
-# Full verification harness (build + unit tests + OpenSpec validation)
+# Full Windows verification harness (build -warnaserror + unit/STA tests + OpenSpec validation + Spec Process Gate)
 powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
 
-# Build & run app directly
+# Build & run Windows app directly (live elevated or sensor-free mock snapshot)
 dotnet build Tessel.sln
 dotnet run --project src/Tessel.App
+dotnet run --project src/Tessel.App -- --mock-snapshot peak-npu-load
 
-# Run unit tests only
+# Run Windows unit tests only
 dotnet test tests/Tessel.Core.Tests
+dotnet test tests/Tessel.App.Tests
 
-# Package installer & portable zip (self-contained win-x64 default, or -FrameworkDependent)
+# Package Windows installer & portable zip (self-contained win-x64 default, or -FrameworkDependent)
 powershell -ExecutionPolicy Bypass -File scripts/package.ps1
 powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -FrameworkDependent -OutputDir dist-fd
 
 # OpenSpec commands (use npx.cmd on Windows PowerShell 5.1)
-npx.cmd @fission-ai/openspec list
-npx.cmd @fission-ai/openspec status --change <change-id>
-npx.cmd @fission-ai/openspec validate --all
+npx.cmd -y @fission-ai/openspec list
+npx.cmd -y @fission-ai/openspec status --change <change-id>
+npx.cmd -y @fission-ai/openspec validate --all --strict
+```
+
+On macOS (`macos/`):
+
+```bash
+# Full macOS verification harness (Swift build + TesselCoreTests conformance + TesselAppTests smoke)
+bash scripts/verify-macos.sh
+
+# Run macOS app directly (unprivileged live or sensor-free mock snapshot)
+swift run --package-path macos Tessel
+swift run --package-path macos Tessel --mock-snapshot peak-npu-load
+
+# Package Tessel.app, Tessel-macOS.zip, and Tessel-macOS.dmg
+bash scripts/package-macos.sh --output-dir dist-macos
 ```
 
 ## Architecture Map
 
 - `docs/SPEC_PROCESS.md` & `docs/spec-reviews/` — Simulated-company spec-submission, independent review, and verification sign-off records.
+- `docs/screenshots/` — High-DPI rendered Obsidian Telemetry screenshots embedded in `README.md`.
 - `openspec/specs/` — Living source-of-truth requirements (read relevant capability specs on demand before modifying a feature).
 - `openspec/changes/` — Active change proposals (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`) and `archive/`.
-- `src/Tessel.Core/` — Pure, testable domain models, rolling ring buffers, responsive layout state, formatting helpers, and process filter/sort logic (no WPF or Win32 dependencies).
-- `src/Tessel.App/` — WPF UI (`Views/`, `Controls/`, `ViewModels/`, `Themes/`) and Windows telemetry providers (`Services/`).
-- `tests/Tessel.Core.Tests/` — Headless xUnit test suite covering `Tessel.Core`.
-- `tests/Tessel.App.Tests/` — Non-elevated STA WPF/ViewModel/layout/settings/provider smoke test suite.
-- `scripts/verify.ps1` — Single deterministic quality gate (build + tests + OpenSpec validation + Spec Process Gate).
-- `scripts/package.ps1` — Builds `Tessel-Setup.exe` (Inno Setup) and `Tessel-Portable.zip` (`win-x64` self-contained or `-FrameworkDependent`).
+- `shared/` — Canonical cross-platform truth pack (`design-tokens.json`, `conformance-tests/*.json`, `mock-snapshots/*.json`) validated identically by C# and Swift tests.
+- `src/Tessel.Core/` — Pure, testable C# domain models, rolling ring buffers, responsive layout state, formatting helpers, mock snapshot loader, and process filter/sort logic (no WPF or Win32 dependencies).
+- `src/Tessel.App/` — Windows WPF UI (`Views/`, `Controls/`, `ViewModels/`, `Themes/`) and Windows telemetry providers (`Services/`).
+- `tests/Tessel.Core.Tests/` — Headless xUnit test suite covering `Tessel.Core` and `shared/` conformance vectors.
+- `tests/Tessel.App.Tests/` — Non-elevated STA WPF/ViewModel/layout/settings/branding/provider smoke test suite.
+- `macos/` — Native Swift / SwiftUI macOS 13+ Swift Package (`CTesselSensors`, `TesselCore`, `TesselAppKit`, `TesselApp`, `TesselCoreTests`, `TesselAppTests`).
+- `scripts/verify.ps1` & `scripts/verify-macos.sh` — Single deterministic quality gates for Windows and macOS.
+- `scripts/package.ps1` & `scripts/package-macos.sh` — Platform packaging scripts (`Tessel-Setup.exe` + `Tessel-Portable.zip`; `Tessel.app` + `Tessel-macOS.zip` + `Tessel-macOS.dmg`).
+- `.github/workflows/ci.yml` & `.github/workflows/release.yml` — Dual-platform CI parity gate and tag-triggered GitHub Release pipeline.
 
 ## Workflow
 
 1. Follow the simulated-company spec process in `docs/SPEC_PROCESS.md`: create/update an OpenSpec change in `openspec/changes/<kebab-name>/` (including `## Test Strategy & Design Decisions` in `design.md` and gate tasks in `tasks.md`) and initialize `docs/spec-reviews/<change-id>.md`.
 2. Obtain Independent Spec Review sign-off (`Spec Review Status: APPROVED` in `docs/spec-reviews/<change-id>.md`) before starting implementation.
-3. Put pure non-UI logic in `Tessel.Core` with headless xUnit tests (`tests/Tessel.Core.Tests`), and cover WPF/ViewModel/provider smoke behavior in `tests/Tessel.App.Tests`.
-4. Run `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` before finishing any task.
+3. Put pure non-UI logic in `src/Tessel.Core` (C#) and `macos/Sources/TesselCore` (Swift) with headless conformance tests, and cover UI/ViewModel/provider smoke behavior in `tests/Tessel.App.Tests` and `macos/Tests/TesselAppTests`.
+4. Run `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` (and `bash scripts/verify-macos.sh` / macOS CI for macOS or `shared/` changes) before finishing any task.
 5. Complete Independent Verification (`Verification Status: PASSED` in `docs/spec-reviews/<change-id>.md`) before archiving the change via `openspec-archive-change` (merging delta specs into `openspec/specs/`) and re-running `scripts/verify.ps1`.
 
 ## Environment & Hardware Gotchas
 
 - **PowerShell 5.1 ExecutionPolicy:** Calling `npm` or `npx` fails on `.ps1` shims — always invoke `npm.cmd` and `npx.cmd`.
 - **Windows 11 Temperatures & PawnIO:** `LibreHardwareMonitorLib` uses the signed **PawnIO** driver (never WinRing0, which Defender blocks) and requires Administrator elevation (`app.manifest` sets `requireAdministrator`). Always wrap sensor reads defensively so unsupported sensors degrade to `null` / `"—"` instead of throwing.
+- **macOS Unprivileged Sensors:** `CTesselSensors` reads Mach, `sysctl`, `IOKit`, `getifaddrs`, `AppleSMC`, `libproc`, and runtime `dlopen` Apple Silicon `IOReport`/`IOHID` channels without root or KEXTs; missing sensors (such as on virtualized CI runners or fanless Macs) must degrade cleanly to `nil` / `"—"`.
 - **AMD Ryzen Hybrid CPUs (e.g., Strix Point 12C/24T):** Core counts and logical thread counts differ (`NumberOfCores` vs `Environment.ProcessorCount`); keep Physical Core vs Logical Thread aggregation explicit and never assume fixed core counts.
 - **NPU Telemetry:** NPU counters may be absent on hardware without an NPU or missing driver counters — treat the NPU tile as dynamically shown only when live NPU data is present.
-- **High-DPI & Live Graphs:** Draw sparklines/core matrices with lightweight `StreamGeometry` / `DrawingVisual` or frozen brushes to keep Tessel's own CPU usage near ~1%.
+- **High-DPI & Live Graphs:** Draw sparklines/core matrices with lightweight `StreamGeometry` / `DrawingVisual` (WPF) or Canvas (SwiftUI) and frozen brushes to keep Tessel's own CPU usage near ~1%.

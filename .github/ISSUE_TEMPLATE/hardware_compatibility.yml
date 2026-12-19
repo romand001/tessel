@@ -1,0 +1,87 @@
+name: Hardware Compatibility / Missing Sensor Report
+description: Report missing temperatures, clocks, power, fans, GPU, or NPU readings on your machine.
+title: "[Hardware]: "
+labels: ["hardware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping expand Tessel's hardware coverage! Please share your hardware details below so we can diagnose sensor routing or driver differences.
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Operating System & Architecture
+      options:
+        - Windows 11 (x64)
+        - Windows 11 (ARM64)
+        - Windows 10 (x64)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+    validations:
+      required: true
+
+  - type: input
+    id: os_locale
+    attributes:
+      label: OS Version & Display Language
+      placeholder: "e.g., Windows 11 24H2 (en-US or de-DE) / macOS 15.3"
+    validations:
+      required: true
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU Model
+      placeholder: "e.g., Intel Core Ultra 7 258V, AMD Ryzen 9 9950X, Apple M4 Max"
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU(s)
+      placeholder: "e.g., NVIDIA RTX 4080 + AMD Radeon Graphics, Intel Arc B580"
+    validations:
+      required: true
+
+  - type: input
+    id: board_model
+    attributes:
+      label: Laptop Model or Desktop Motherboard
+      placeholder: "e.g., ThinkPad X1 Carbon Gen 12, ASUS ROG Strix X670E-E, MacBook Pro 16 M3 Max"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: pawnio
+    attributes:
+      label: Windows PawnIO Driver Status (Windows only)
+      options:
+        - Not applicable (macOS)
+        - Installed and running elevated
+        - Not installed (e.g., Portable ZIP or skipped in installer)
+        - Unknown
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: affected_tiles
+    attributes:
+      label: Affected Sensors / Tiles
+      options:
+        - label: CPU temperature / clocks / per-core mapping
+        - label: CPU package or per-core wattage
+        - label: GPU name / utilization / temperature / power / multi-GPU selection
+        - label: Storage I/O throughput or SSD temperature
+        - label: Cooling fans / battery wattage
+        - label: NPU / AI accelerator detection
+        - label: Network adapter selection
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Observed vs. Expected Readings
+      description: Describe which fields show "—" or incorrect values, and whether LibreHardwareMonitor, HWiNFO, or macOS Activity Monitor displays them on the same machine.
+    validations:
+      required: true

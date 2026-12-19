@@ -26,3 +26,6 @@ packaging/Output/
 # macOS / SwiftPM
 macos/.build/
 .swiftpm/
+
+# Local agent skills
+.agents/

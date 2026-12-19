@@ -1,0 +1,237 @@
+name: Tessel Dual-Platform Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional version override for dry-run packaging (e.g., 1.0.0); defaults to Tessel.App.csproj Version"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-version:
+    name: Resolve Release Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      is_prerelease: ${{ steps.ver.outputs.is_prerelease }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine and validate semantic version
+        id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            RAW_VERSION="${REF_NAME#v}"
+            TAG="$REF_NAME"
+          else
+            if [[ -n "$INPUT_VERSION" ]]; then
+              RAW_VERSION="${INPUT_VERSION#v}"
+            else
+              RAW_VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' src/Tessel.App/Tessel.App.csproj | head -n 1 | tr -d '[:space:]')"
+              RAW_VERSION="${RAW_VERSION:-1.0.0}"
+            fi
+            TAG="v${RAW_VERSION}"
+          fi
+
+          if [[ ! "$RAW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release version: '$RAW_VERSION' (expected SemVer such as 1.0.0 or 1.0.0-rc.1)" >&2
+            exit 1
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$RAW_VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "version=$RAW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag=$TAG version=$RAW_VERSION prerelease=$IS_PRERELEASE"
+
+  package-windows:
+    name: Verify & Package Windows (x64)
+    needs: resolve-version
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node.js (for OpenSpec CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Windows verification harness
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+
+      - name: Ensure Inno Setup 6 (ISCC.exe) is installed
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $candidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+            (Join-Path ${env:ProgramFiles} "Inno Setup 6\ISCC.exe")
+          )
+          $found = (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -or ($candidates | Where-Object { Test-Path $_ } | Select-Object -First 1)
+          if (-not $found) {
+            Write-Host "ISCC.exe not found; installing Inno Setup via Chocolatey..." -ForegroundColor Yellow
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Inno Setup compiler located." -ForegroundColor Green
+          }
+
+      - name: Build Windows installer & portable zip
+        shell: powershell
+        env:
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version $env:RELEASE_VERSION -OutputDir "dist-release" -SkipInnoInstall
+
+          New-Item -ItemType Directory -Path "release-windows" -Force | Out-Null
+          Copy-Item "dist-release\Tessel-Setup.exe" "release-windows\Tessel-v$($env:RELEASE_VERSION)-Windows-x64-Setup.exe" -Force
+          Copy-Item "dist-release\Tessel-Portable.zip" "release-windows\Tessel-v$($env:RELEASE_VERSION)-Windows-x64-Portable.zip" -Force
+          Get-ChildItem "release-windows" | Select-Object Name, Length
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release-windows/
+          retention-days: 14
+
+  package-macos:
+    name: Verify & Package macOS (Apple Silicon)
+    needs: resolve-version
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Swift & macOS toolchain versions
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+
+      - name: Run macOS verification harness
+        run: bash scripts/verify-macos.sh
+
+      - name: Build macOS app bundle, ZIP, and DMG
+        env:
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/package-macos.sh --version "$RELEASE_VERSION" --output-dir dist-macos
+          test -d dist-macos/Tessel.app
+          test -f dist-macos/Tessel.app/Contents/Resources/AppIcon.icns
+          test -s dist-macos/Tessel-macOS.zip
+          test -s dist-macos/Tessel-macOS.dmg
+
+          mkdir -p release-macos
+          cp dist-macos/Tessel-macOS.dmg "release-macos/Tessel-v${RELEASE_VERSION}-macOS-arm64.dmg"
+          cp dist-macos/Tessel-macOS.zip "release-macos/Tessel-v${RELEASE_VERSION}-macOS-arm64.zip"
+          ls -lh release-macos
+
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release-macos/
+          retention-days: 14
+
+  publish-release:
+    name: Assemble Checksums & Publish Release
+    needs: [resolve-version, package-windows, package-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: release-assets
+
+      - name: Download macOS assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-macos
+          path: release-assets
+
+      - name: Verify expected binaries and generate SHA256SUMS.txt
+        env:
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+
+          EXPECTED=(
+            "Tessel-v${RELEASE_VERSION}-Windows-x64-Setup.exe"
+            "Tessel-v${RELEASE_VERSION}-Windows-x64-Portable.zip"
+            "Tessel-v${RELEASE_VERSION}-macOS-arm64.dmg"
+            "Tessel-v${RELEASE_VERSION}-macOS-arm64.zip"
+          )
+
+          for file in "${EXPECTED[@]}"; do
+            if [[ ! -s "$file" ]]; then
+              echo "Missing or empty release asset: $file" >&2
+              exit 1
+            fi
+          done
+
+          sha256sum "${EXPECTED[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload unified release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tessel-release-bundle-v${{ needs.resolve-version.outputs.version }}
+          path: release-assets/
+          retention-days: 14
+
+      - name: Publish GitHub Release on version tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.resolve-version.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading assets with --clobber..."
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            EXTRA_ARGS=()
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "Tessel $RELEASE_TAG" \
+              --generate-notes \
+              "${EXTRA_ARGS[@]}"
+          fi
