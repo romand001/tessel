@@ -1,0 +1,35 @@
+# cross-platform-conformance Specification
+
+## Purpose
+
+Maintains shared machine-readable design tokens, golden conformance test vectors, deterministic mock telemetry snapshots, and dual-platform CI parity enforcement so the native Windows (C#/WPF) and native macOS (Swift/SwiftUI) Tessel applications stay visually and mathematically identical over time.
+
+## Requirements
+
+### Requirement: Shared Machine-Readable Design Tokens (`shared/design-tokens.json`)
+The repository MUST maintain `shared/design-tokens.json` as the canonical specification for Obsidian Telemetry palette colors, severity colors, Silicon Die heatmap gradient stops, severity thresholds, and density-tier layout tokens, validated by both Windows and macOS test suites.
+
+#### Scenario: Windows and macOS suites validate design-token parity
+- **WHEN** the Windows (`Tessel.App.Tests` / `Tessel.Core.Tests`) and macOS (`TesselCoreTests`) test suites execute
+- **THEN** both suites parse `shared/design-tokens.json` and verify that Obsidian palette hex colors, thermal/load thresholds, Silicon Die heatmap stops, and tile density thresholds match their platform implementation without drift
+
+### Requirement: Shared Golden Conformance Test Vectors (`shared/conformance-tests/`)
+The repository MUST maintain machine-readable JSON conformance fixtures under `shared/conformance-tests/` covering layout packing, Silicon Die heatmap mapping, formatting, classifiers, core aggregation, process queries, history storage, and window bounds clamping, executed by both C# and Swift tests.
+
+#### Scenario: C# and Swift core engines execute identical golden test vectors
+- **WHEN** `dotnet test` (Windows) and `swift test` (macOS) execute their conformance suites against `shared/conformance-tests/*.json`
+- **THEN** every fixture produces identical dispositions, tile placements, density tiers, RGB heatmap colors, formatted strings, process sort orders, history arrays, and clamped window bounds within deterministic floating-point tolerances
+
+### Requirement: Shared Deterministic Mock Telemetry Snapshots (`shared/mock-snapshots/`)
+The repository MUST provide deterministic mock telemetry and process snapshot JSON files under `shared/mock-snapshots/` covering nominal load, peak load with active NPU, missing sensors, and Apple Silicon unified-memory hardware so both platforms render identical visual states without live sensors.
+
+#### Scenario: Both platforms load shared mock snapshots cleanly
+- **WHEN** tests or visual verification modes on Windows or macOS load fixtures from `shared/mock-snapshots/`
+- **THEN** each snapshot deserializes cleanly into the platform's telemetry model and renders deterministic readouts, `6`-tile vs `7`-tile packing, and `"—"` fallbacks without accessing live OS drivers
+
+### Requirement: Dual-Platform Continuous Integration Parity Gate (`.github/workflows/ci.yml`)
+The repository MUST define `.github/workflows/ci.yml` running `scripts/verify.ps1` on `windows-latest` and `scripts/verify-macos.sh` plus `scripts/package-macos.sh` on `macos-15` (Apple Silicon) on pushes and pull requests so cross-platform regressions fail CI automatically.
+
+#### Scenario: Push or pull request triggers Windows and Apple Silicon macOS CI checks
+- **WHEN** commits are pushed to a branch or opened as a pull request
+- **THEN** GitHub Actions executes both the Windows verification job (`scripts/verify.ps1`) and the Apple Silicon macOS verification job (`scripts/verify-macos.sh` and `scripts/package-macos.sh`) and requires both jobs to pass

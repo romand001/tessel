@@ -7,11 +7,11 @@ Defines the three-tier automated and independent verification architecture, depe
 ## Requirements
 
 ### Requirement: Pure Headless Core Domain Test Suite
-All pure domain logic in `src/Tessel.Core` (ring buffers, history coordination, layout breakpoints, Silicon Die heatmap luminance/contrast/grid math, aspect-ratio-aware grid packing, density tiers, thermal classification/bars, formatting, core aggregation, process query engine, and window bounds clamping) MUST be covered by deterministic headless unit tests in `tests/Tessel.Core.Tests` with zero WPF or Win32 dependencies.
+All pure domain logic in `src/Tessel.Core` (C#) and `macos/Sources/TesselCore` (Swift) MUST be covered by deterministic headless unit tests (`tests/Tessel.Core.Tests` and `macos/Tests/TesselCoreTests`) plus shared JSON conformance vectors (`shared/conformance-tests/*.json` and `shared/design-tokens.json`) with zero UI or hardware driver dependencies.
 
 #### Scenario: Core unit tests execute in a non-elevated CLI shell
-- **WHEN** `dotnet test tests/Tessel.Core.Tests` runs without Administrator elevation or a display session
-- **THEN** all domain unit tests execute deterministically and pass without skipping or hardware dependencies, verifying `100%` viewport coverage, zero overlap, zero orphan holes across all viewport regimes (`6` and `7` tiles), strictly monotonic heatmap luminance with `>= 4.5:1` contrast, and `Full`/`Compact`/`Micro` density tier thresholds
+- **WHEN** `dotnet test tests/Tessel.Core.Tests` runs on Windows and `swift test` runs on macOS without Administrator/root elevation or a display session
+- **THEN** both domain suites execute deterministically and pass without skipping or hardware dependencies, verifying `100%` viewport coverage, zero overlap, zero orphan holes, strictly monotonic heatmap luminance with `>= 4.5:1` contrast, `Full`/`Compact`/`Micro` density thresholds, and 100% of `shared/conformance-tests/*.json` and `shared/design-tokens.json`
 
 ### Requirement: Non-Elevated STA WPF and ViewModel Test Suite
 The solution MUST include an automated STA WPF test suite (`tests/Tessel.App.Tests`) running without elevation or interactive dialogs to verify themes, zero-scroll synchronous layout, Silicon Die toggling, Thermals & Power rendering, density tiers, ViewModel/keyboard navigation, Tessel branding and `Tessel.ico` integrity, and isolated one-time legacy settings fallback.
@@ -32,11 +32,11 @@ Dashboard and modal presentation components MUST accept injected telemetry, proc
 - **THEN** the UI and ViewModels render `"—"` fallbacks and update `6`-tile vs `7`-tile NPU packing deterministically without touching live kernel drivers
 
 ### Requirement: Defensive Non-Elevated Telemetry Provider Smoke Verification
-Windows hardware and process telemetry providers MUST support defensive non-elevated smoke execution inside `tests/Tessel.App.Tests`, degrading restricted or missing sensors to `null` without throwing unhandled exceptions.
+Windows and macOS hardware and process telemetry providers MUST support defensive unprivileged smoke execution inside `tests/Tessel.App.Tests` and `macos/Tests/TesselAppTests`, degrading restricted or missing sensors to `null`/`nil` without throwing unhandled exceptions.
 
 #### Scenario: Providers are sampled under a non-elevated session
-- **WHEN** `tests/Tessel.App.Tests` invokes hardware and process telemetry providers under `Elevated=False`
-- **THEN** each provider completes or returns `null`/partial metrics cleanly without crashing the test host
+- **WHEN** `tests/Tessel.App.Tests` invokes Windows providers under `Elevated=False` or `macos/Tests/TesselAppTests` invokes macOS providers unprivileged (including on virtualized Apple Silicon CI runners)
+- **THEN** each provider completes and returns `null`/`nil` or partial metrics cleanly without crashing the test host
 
 ### Requirement: Documented Test Decisions and Live Verification Rubric
 Every OpenSpec change MUST document its testing tiers, isolation seams, and verification constraints in `design.md` (`## Test Strategy & Design Decisions`) and provide an executable live verification rubric in `docs/spec-reviews/<change-id>.md`.

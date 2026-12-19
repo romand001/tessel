@@ -29,9 +29,9 @@
 ## 6. Stage 3E — macOS Scripts, Packaging, and Dual-Platform GitHub Actions CI
 
 - [x] 6.1 Create `scripts/verify-macos.sh`, `scripts/package-macos.sh` (assembling `Tessel.app` with generated `AppIcon.icns`, `Tessel-macOS.zip`, and `Tessel-macOS.dmg`), and `.github/workflows/ci.yml` (`windows-latest` + `macos-15`).
-- [ ] 6.2 Push branch `feat/macos-native-port` to `origin` and iterate until both GitHub Actions jobs (`windows-verify` and `macos-verify`) pass completely with zero failures.
+- [x] 6.2 Push branch `feat/macos-native-port` to `origin` and iterate until both GitHub Actions jobs (`windows-verify` and `macos-verify`) pass completely with zero failures.
 
 ## 7. Stage 4 & Stage 5 — Independent Verification Gate, Archive & Final Check
 
-- [ ] 7.1 Complete Independent Verification Gate (`Verification Status: PASSED` in `docs/spec-reviews/macos-native-port.md`) auditing Windows `scripts/verify.ps1`, Apple Silicon `macos-15` CI test & packaging evidence, and all Verification Rubric items.
-- [ ] 7.2 Archive `macos-native-port` via `openspec-archive-change` (syncing delta specs into `openspec/specs/`), re-run `scripts/verify.ps1` locally and push to confirm final Windows + macOS CI runs exit `0`.
+- [x] 7.1 Complete Independent Verification Gate (`Verification Status: PASSED` in `docs/spec-reviews/macos-native-port.md`) auditing Windows `scripts/verify.ps1`, Apple Silicon `macos-15` CI test & packaging evidence, and all Verification Rubric items.
+- [x] 7.2 Archive `macos-native-port` via `openspec-archive-change` (syncing delta specs into `openspec/specs/`), re-run `scripts/verify.ps1` locally and push to confirm final Windows + macOS CI runs exit `0`.

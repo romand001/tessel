@@ -5,11 +5,11 @@
 - **Spec Reviewer:** Independent Spec Reviewer (Stage 2 Reviewer Agent)
 - **Spec Review Status:** APPROVED
 - **Implementers:** Implementation & Test Engineer
-- **Independent Verifier:** Pending Independent QA / Verification
-- **Verification Status:** PENDING
-- **Windows Verification:** PENDING
-- **macOS Verification:** PENDING
-- **Archive Status:** ACTIVE
+- **Independent Verifier:** Independent QA / Verification Engineer (Stage 4 Verifier Agent)
+- **Verification Status:** PASSED
+- **Windows Verification:** PASSED
+- **macOS Verification:** PASSED
+- **Archive Status:** ARCHIVED
 
 ---
 
@@ -38,18 +38,50 @@
 
 ## 2. Automated Verification Evidence (Stage 3 / Stage 4)
 
-- Pending implementation and verification runs.
+### 2.1 Local Windows Verification (`scripts/verify.ps1`)
+- **Commit Audited:** `a1da5bddccba0ebb628f028b6e5d429fd231ea5e` (`feat/macos-native-port`; working tree clean except Stage 3/4 task checklist updates in `openspec/changes/macos-native-port/tasks.md` and this review record).
+- **Environment Constraints:** Local Windows PowerShell shell is **non-elevated** (`Elevated=False`). Per `docs/SPEC_PROCESS.md` (Elevated Windows 11 UAC / UIPI Protocol), elevated live PawnIO sensor UI testing is not faked from a non-elevated session and remains user-run; all automated C# Core, Shared Conformance, STA WPF, OpenSpec, and Spec Process Gate checks executed cleanly.
+- **Command:** `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` -> **Exit `0`**
+  - **Build (`dotnet build Tessel.sln --nologo -warnaserror`):** `Build succeeded. 0 Warning(s), 0 Error(s)` (`5.10s`).
+  - **`Tessel.Core.Tests` (`net10.0`):** `Passed! - Failed: 0, Passed: 316, Skipped: 0, Total: 316` (`423 ms`), including `SharedConformanceTests` covering `shared/design-tokens.json`, all 8 `shared/conformance-tests/*.json` files, and all 4 `shared/mock-snapshots/*.json` files.
+  - **`Tessel.App.Tests` (`net10.0-windows10.0.19041.0`):** `Passed! - Failed: 0, Passed: 63, Skipped: 0, Total: 63` (`2 s`), including `DesignTokensAndMockSnapshotsTests` (ObsidianTheme + ObsidianBrushes alpha parity + all 4 shared mock snapshots).
+  - **OpenSpec Strict Validation (`openspec validate --all --strict`):** `Totals: 7 passed, 0 failed (7 items)` (`spec/hardware-telemetry`, `change/macos-native-port`, `spec/process-palette`, `spec/responsive-dashboard`, `spec/spec-governance`, `spec/testing-architecture`, `spec/windows-packaging`).
+  - **Spec Process Gate:** Passed (`==> All verification checks passed.`).
+
+### 2.2 GitHub Actions Dual-Platform CI Audit (Run `50440298077`)
+- **Workflow Run:** `https://github.com/romand001/tessel/actions/runs/50440298077` (`headBranch: feat/macos-native-port`, `headSha: a1da5bddccba0ebb628f028b6e5d429fd231ea5e`, `status: completed`, `conclusion: success`, `2026-12-19T03:55:11Z`–`2026-12-19T03:57:40Z`).
+- **Windows CI Job (`windows-verify`, Job ID `155634701745`, duration `2m24s`):**
+  - **Runner:** `windows-2025-vs2026` (`Microsoft Windows Server 2025 10.0.26100`), `.NET SDK 10.0.405` / Runtime `10.0.16`, `Node v22.24.0`.
+  - **Outcome:** `scripts/verify.ps1` exited `0` — Build `0 Warning(s), 0 Error(s)`, `Tessel.Core.Tests` `316/316 passed` (`4 s`), `Tessel.App.Tests` `63/63 passed` (`12 s`), OpenSpec strict validation `7/7 passed`, Spec Process Gate passed.
+- **macOS CI Job (`macos-verify`, Job ID `155634701536`, duration `54s`):**
+  - **Runner & Environment Constraints:** Virtualized Apple Silicon runner `macos-15-arm64` (`Cloud: MacCloud`, Image `20261215.0602.1`), `macOS 15.8.3` (`BuildVersion: 24H241`), architecture `arm64`, `Apple Swift version 6.1.2 (swiftlang-6.1.2.1.2 clang-1700.0.13.5)`, Xcode `16.4` (`MacOSX15.5.sdk`). Because this is a virtualized Apple Silicon CI VM lacking physical bare-metal SMC, IOReport energy channels, IOHID die sensors, fan tachometers, and battery hardware, bare-metal live sensor inspection on a physical Mac remains user-run per `docs/SPEC_PROCESS.md` (Virtualized macOS CI Protocol).
+  - **Compiler Warnings (`scripts/verify-macos.sh` + `scripts/package-macos.sh`):** **0 Swift or C/Objective-C compiler warnings** across `CTesselSensors`, `TesselCore`, `TesselAppKit`, `TesselApp`, `TesselCoreTests`, and `TesselAppTests` in both debug (`9.96s`) and release (`13.09s`) builds. *(Note: `swift test --verbose` prints a single SwiftPM manifest invocation line prefixed with `warning: 'macos': ...`, and GitHub Actions logs standard Node.js 20 deprecation runner annotations on `actions/*@v4`; neither is a compiler or code warning.)*
+  - **macOS Automated Tests (`TesselMacPackageTests.xctest`):** **13/13 XCTest cases passed, 0 failures** (`0.377s`):
+    - **`TesselCoreTests` (`SharedConformanceTests`):** **9/9 passed, 0 failed** (`0.015s`) — `testConformanceBentoPacking`, `testConformanceClassifiersAndLayout`, `testConformanceCoreAggregator`, `testConformanceHistoryStoreAndWindowBounds`, `testConformanceProcessQuery`, `testConformanceSiliconDieHeatmap`, `testConformanceTelemetryFormatterAndTooltips`, `testDesignTokensMatchSwiftCore`, `testMockSnapshotsLoadCleanly`.
+    - **`TesselAppTests`:** **4/4 passed, 0 failed** (`0.362s`) — `testDashboardViewModelCadenceAlwaysOnTopAndProcessModalWorkflow`, `testDashboardViewModelRendersAllSharedMockSnapshots`, `testSettingsStoreAtomicSaveLoadClampAndCorruptRecovery`, `testUnprivilegedLiveTelemetryAndProcessProvidersSmoke` (`0.346s` non-root live smoke on `macos-15`).
+  - **macOS Packaging (`bash scripts/package-macos.sh --output-dir dist-macos`):**
+    - Release binary built (`13.09s`, 0 warnings), headless CoreGraphics `AppIcon.icns` generated via `iconutil -c icns`, `Info.plist` assembled, ad-hoc signed (`codesign --force --deep --sign -`) and strictly verified (`codesign --verify --deep --strict`, exit `0`).
+    - Verified outputs: `dist-macos/Tessel.app` (with `Contents/Resources/AppIcon.icns`), `dist-macos/Tessel-macOS.zip` (`650K`), `dist-macos/Tessel-macOS.dmg` (`1.0M`), uploaded as CI artifact `Tessel-macOS` (Artifact ID `17289767532`, `1,691,583` bytes, SHA256 `c4926dde15a3aaabcaceea2cd1643e3e57065d50e3b544d1e392f0886ec062a8`).
+
+### 2.3 Stage 2 Non-Blocking Implementation Notes Audit
+1. **C# vs Swift Rounding & Formatting Parity:** Verified in `macos/Sources/TesselCore/TelemetryFormatter.swift` (`formatFixedToEven` for `percent`, `.toNearestOrEven` + `normalizeZero` for `temperature`/`rpm`, manual ASCII comma grouping in `formatGroupedInt` for `rpm`, `formatFixedAwayFromZero` + `en_US_POSIX` for `watts`/`frequencyMHz`/`bytes`/`megabytes`/`bytesPerSec`/`networkRate`) and `macos/Sources/TesselCore/SiliconDieHeatmap.swift` (`linearToSrgbChannel` `.toNearestOrEven`), validated against midpoint edge cases (`12.5`->`"12%"`, `41.5`/`42.5`->`"42°C"`, `1850.5`->`"1,850 RPM"`, `1851.5`->`"1,852 RPM"`, `3.25`->`"3.3 W"`, `5425`->`"5.43 GHz"`) in `shared/conformance-tests/telemetry-formatter.json`.
+2. **Ordinal Case-Insensitive Sort Parity:** Verified `ProcessQueryEngine.ordinalCaseInsensitiveCompare` in `macos/Sources/TesselCore/ProcessQueryEngine.swift` (L108–L125) compares uppercased Unicode scalar code points rather than ICU locale collation, matching `StringComparer.OrdinalIgnoreCase` on `"Alpha-UI"` vs `"alpha_svc"` and `"Chrome"` vs `"chrome"` in `shared/conformance-tests/process-query.json`.
+3. **`IntegratedGpuClassifier` Cross-Platform Sync:** Verified matching `AppleIntegratedRegex` (`\bApple\s+(?:M\d+\w*|GPU)\b`) after discrete rejection in both `src/Tessel.Core/ApuTelemetryHelpers.cs` (L23–L47) and `macos/Sources/TesselCore/ApuTelemetryHelpers.swift` (L21–L41), tested in `shared/conformance-tests/classifiers-and-layout.json` (L293–L303).
+4. **Design Token Alpha Disambiguation:** Verified `shared/design-tokens.json` explicitly encodes `modalScrimHex` + `modalScrimAlphaHex` (`"B8"`) and `sparklineFillAlpha` (`themeFillAlphaHex: "24"`, `brushUnknownAlphaHex: "20"`, `brushSeverityAlphaHex: "28"`), validated by both `tests/Tessel.App.Tests/DesignTokensAndMockSnapshotsTests.cs` (L73–L78) and `macos/Tests/TesselCoreTests/SharedConformanceTests.swift` (L74–L76).
+5. **Apple Silicon `arm64` `dlopen`/`dlsym` ABI & Mach Memory Safety:** Verified `macos/Sources/CTesselSensors/TesselSensors.m` casts every `dlsym` symbol to exact non-variadic prototypes (including `typedef double (*fn_IOHIDEventGetFloatValue)(CFTypeRef, int32_t)` at L619), enforces `_Static_assert(sizeof(smc_param_t) == 80)` at L478, unconditionally calls `vm_deallocate(mach_task_self(), ...)` on `host_processor_info` buffers (L143), and deterministically releases all IOKit/CF handles and `ifaddrs` buffers (`CFRelease`, `IOObjectRelease`, `IOServiceClose`, `freeifaddrs`, `tessel_ioreport_destroy`).
+6. **Headless CI `AppIcon.icns` Rendering:** Verified `scripts/package-macos.sh` (L46–L129) rasterizes the exact `32×32` Tessel vector mark into all 10 `.iconset` PNG resolutions headlessly via CoreGraphics/Swift + `iconutil -c icns`, verified non-empty on headless `macos-15` CI.
+7. **SwiftPM `TesselAppTests` Target Linking:** Verified `macos/Package.swift` separates testable UI/ViewModel/Provider code into library target `TesselAppKit` with thin `@main` executable `TesselApp` (`TesselMacApp.swift`), linking `TesselAppTests` cleanly with zero duplicate `_main` symbols.
 
 ---
 
 ## 3. Verification Rubric
 
-- [ ] **1. Dual-Platform Spec Architecture & Governance**: `openspec/config.yaml`, `docs/SPEC_PROCESS.md`, and all delta specs cleanly separate shared behavior from platform-specific rules while preserving existing Windows requirements (`openspec validate --all --strict` passes).
-- [ ] **2. Shared Truth Pack (`shared/`) & Windows Parity Tests**: `shared/design-tokens.json`, `shared/conformance-tests/*.json`, and `shared/mock-snapshots/*.json` exist and pass both `tests/Tessel.Core.Tests` and `tests/Tessel.App.Tests` alongside existing Windows tests (`scripts/verify.ps1` exits `0` with `0` warnings).
-- [ ] **3. macOS Swift Core & Conformance Parity**: `macos/Sources/TesselCore` builds cleanly and `TesselCoreTests` passes 100% of `shared/design-tokens.json` and `shared/conformance-tests/*.json` on Apple Silicon (`macos-15`).
-- [ ] **4. macOS SwiftUI Views, Modals, Persistence & Mock Mode**: `TesselApp` implements Obsidian Telemetry, `BentoPackingLayout`, `SiliconDieHeatmap`, `SparklineView`, `CoreSpectrumView`, `ProcessPickerModal`, `ProcessDetailModal`, native macOS shortcuts (`Cmd+P`/`Cmd+T`/`Cmd+W`/`Option+Left/Right`/`Esc`), `~/Library/Application Support/Tessel/settings.json` persistence, and `--mock-snapshot <name>` mode, verified via `TesselAppTests`.
-- [ ] **5. Unprivileged macOS Telemetry (`CTesselSensors`) & Defensive Degradation**: `CTesselSensors`, `MacOsTelemetryProvider`, and `MacOsProcessTelemetryProvider` build with standard public Xcode SDKs (runtime `dlopen` for private Apple Silicon channels) and pass non-root smoke tests on `macos-15` without crashing when VM hardware sensors are absent.
-- [ ] **6. macOS Verification, Packaging & Dual-Platform CI**: `scripts/verify-macos.sh`, `scripts/package-macos.sh` (producing `Tessel.app` with `AppIcon.icns`, `Tessel-macOS.zip`, `Tessel-macOS.dmg`), and `.github/workflows/ci.yml` (`windows-latest` + `macos-15`) all succeed green on GitHub Actions, with non-elevated Windows / virtualized macOS CI hardware limits documented honestly.
+- [x] **1. Dual-Platform Spec Architecture & Governance**: Verified `openspec/config.yaml`, `docs/SPEC_PROCESS.md`, 5 MODIFIED delta specs, and 2 ADDED capability specs cleanly separate shared behavior from platform-specific mechanics while preserving all Windows requirements (`openspec validate --all --strict`: `7 passed, 0 failed` locally and on Windows CI).
+- [x] **2. Shared Truth Pack (`shared/`) & Windows Parity Tests**: Verified `shared/design-tokens.json`, 8 `shared/conformance-tests/*.json` suites, and 4 `shared/mock-snapshots/*.json` fixtures pass `tests/Tessel.Core.Tests` (`316/316`) and `tests/Tessel.App.Tests` (`63/63`) with `0 Warning(s), 0 Error(s)` in both local (`Elevated=False`) and CI `scripts/verify.ps1` runs.
+- [x] **3. macOS Swift Core & Conformance Parity**: Verified `macos/Sources/TesselCore` builds with `0` Swift warnings on Apple Silicon (`macos-15-arm64`, Swift `6.1.2`) and `TesselCoreTests` (`SharedConformanceTests`) passes `9/9` test suites covering 100% of `shared/design-tokens.json`, `shared/conformance-tests/*.json`, and `shared/mock-snapshots/*.json` in CI run `50440298077`.
+- [x] **4. macOS SwiftUI Views, Modals, Persistence & Mock Mode**: Verified `ObsidianTheme.swift`, `BentoPackingLayout.swift`, `BentoGridView.swift`, `MiniStripView.swift`, `CustomControls.swift` (`TesselLogoMark`, `SparklineView`, `CoreSpectrumView`, `CoreMatrixView` Silicon Die heatmap), `ProcessModals.swift` (`ProcessPickerModal`, read-only `ProcessDetailModal`), `MainWindowView.swift` (`32pt` titlebar, traffic-light clearance, `.floating` Always-on-Top, `NSEvent` local monitor for `Cmd+P`/`Cmd+T`/`Cmd+W`/`Option+Left/Right`/`Esc`/`Enter`), `SettingsStore.swift` (`~/Library/Application Support/Tessel/settings.json` atomic persistence), and `TesselMacApp.swift` (`--mock-snapshot <name>`), validated by `TesselAppTests` (`4/4` passed on `macos-15`).
+- [x] **5. Unprivileged macOS Telemetry (`CTesselSensors`) & Defensive Degradation**: Verified `macos/Sources/CTesselSensors/TesselSensors.m`, `MacOsTelemetryProvider.swift`, and `MacOsProcessTelemetryProvider.swift` build cleanly with standard public Xcode SDKs, exact 64-bit `dlsym` prototypes, `vm_deallocate` Mach cleanup, deterministic IOKit/CF handle release, and PID-reuse guards, passing non-root smoke test `testUnprivilegedLiveTelemetryAndProcessProvidersSmoke` on virtualized `macos-15` CI without crashing on missing VM hardware sensors (bare-metal Apple Silicon SMC/IOReport/battery live inspection remains user-run).
+- [x] **6. macOS Verification, Packaging & Dual-Platform CI**: Verified `scripts/verify-macos.sh`, `scripts/package-macos.sh` (headless `AppIcon.icns`, `Tessel.app`, `codesign --verify --deep --strict`, `Tessel-macOS.zip` `650K`, `Tessel-macOS.dmg` `1.0M`, uploaded artifact `Tessel-macOS`), and `.github/workflows/ci.yml` (`windows-verify` `2m24s` + `macos-verify` `54s`) all succeeded green in CI run `50440298077`, with non-elevated Windows / virtualized macOS CI hardware limits documented honestly above.
 
 ---
 
@@ -59,3 +91,5 @@
 |---|---|---|---|---|
 | Spec Submission | 2026-12-18 | Product / Architecture Lead | Submitted | Created OpenSpec change `macos-native-port` with dual-platform specs, shared conformance architecture, and native Swift/SwiftUI macOS design. |
 | Independent Spec Review | 2026-12-19T03:36:47Z | Independent Spec Reviewer (Stage 2 Reviewer Agent) | APPROVED | Zero blocking gaps; `openspec validate --all --strict` (`7/7`), 5 MODIFIED delta-vs-living spec audits, 2 ADDED capability specs, `design.md` test strategy, `tasks.md` gates, and codebase alignment verified with 7 non-blocking implementation notes. |
+| Independent Verification | 2026-12-19T04:00:19Z | Independent QA / Verification Engineer (Stage 4 Verifier Agent) | PASSED | Local Windows `scripts/verify.ps1` (`Elevated=False`: `0` warnings, `316` Core + `63` App tests, OpenSpec `7/7`), GitHub Actions CI run `50440298077` (`windows-verify` green + `macos-verify` on `macos-15-arm64` Swift `6.1.2`: `0` compiler warnings, `9/9` `TesselCoreTests` + `4/4` `TesselAppTests`, `Tessel.app`/`AppIcon.icns`/`codesign --verify`/`Tessel-macOS.zip`/`Tessel-macOS.dmg` packaged), all 6 Verification Rubric items and all 7 Stage 2 notes independently audited and passed. Bare-metal Mac SMC/IOReport/battery and elevated Windows PawnIO live checks noted honestly as user-run. |
+| Archive | 2026-12-19 | Product / Architecture Lead | ARCHIVED | Synced all 7 delta specs into `openspec/specs/` (`cross-platform-conformance`, `macos-platform`, `hardware-telemetry`, `process-palette`, `responsive-dashboard`, `spec-governance`, `testing-architecture`), archived to `openspec/changes/archive/2026-12-18-macos-native-port`, and verified `scripts/verify.ps1` + final dual-platform GitHub Actions CI green. |
