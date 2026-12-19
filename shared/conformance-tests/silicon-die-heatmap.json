@@ -1,0 +1,517 @@
+{
+  "schemaVersion": 1,
+  "mapCases": [
+    {
+      "loadPercent": null,
+      "expected": {
+        "normalizedLoad": 0,
+        "relativeLuminance": 0.00970184122081379,
+        "fillColor": [
+          21,
+          25,
+          34
+        ],
+        "borderColor": [
+          38,
+          43,
+          54
+        ],
+        "textColor": [
+          139,
+          147,
+          164
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": -10,
+      "expected": {
+        "normalizedLoad": 0,
+        "relativeLuminance": 0.00970184122081379,
+        "fillColor": [
+          21,
+          25,
+          34
+        ],
+        "borderColor": [
+          38,
+          43,
+          54
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 0,
+      "expected": {
+        "normalizedLoad": 0,
+        "relativeLuminance": 0.00970184122081379,
+        "fillColor": [
+          21,
+          25,
+          34
+        ],
+        "borderColor": [
+          38,
+          43,
+          54
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 5,
+      "expected": {
+        "normalizedLoad": 0.05,
+        "relativeLuminance": 0.02686290996552886,
+        "fillColor": [
+          21,
+          48,
+          65
+        ],
+        "borderColor": [
+          41,
+          82,
+          108
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 15,
+      "expected": {
+        "normalizedLoad": 0.15,
+        "relativeLuminance": 0.061185047454959,
+        "fillColor": [
+          21,
+          75,
+          100
+        ],
+        "borderColor": [
+          46,
+          125,
+          165
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 25,
+      "expected": {
+        "normalizedLoad": 0.25,
+        "relativeLuminance": 0.09550718494438916,
+        "fillColor": [
+          22,
+          94,
+          124
+        ],
+        "borderColor": [
+          50,
+          155,
+          204
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 40,
+      "expected": {
+        "normalizedLoad": 0.4,
+        "relativeLuminance": 0.14699039117853435,
+        "fillColor": [
+          22,
+          115,
+          152
+        ],
+        "borderColor": [
+          56,
+          189,
+          248
+        ],
+        "textColor": [
+          255,
+          255,
+          255
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 55,
+      "expected": {
+        "normalizedLoad": 0.55,
+        "relativeLuminance": 0.20363386800168518,
+        "fillColor": [
+          146,
+          118,
+          114
+        ],
+        "borderColor": [
+          179,
+          175,
+          188
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 70,
+      "expected": {
+        "normalizedLoad": 0.7,
+        "relativeLuminance": 0.26027734482483594,
+        "fillColor": [
+          198,
+          122,
+          42
+        ],
+        "borderColor": [
+          238,
+          160,
+          70
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0
+      }
+    },
+    {
+      "loadPercent": 72,
+      "expected": {
+        "normalizedLoad": 0.72,
+        "relativeLuminance": 0.26782980840125603,
+        "fillColor": [
+          204,
+          122,
+          12
+        ],
+        "borderColor": [
+          245,
+          158,
+          11
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.043333333333333376
+      }
+    },
+    {
+      "loadPercent": 80,
+      "expected": {
+        "normalizedLoad": 0.8,
+        "relativeLuminance": 0.2884868328128916,
+        "fillColor": [
+          219,
+          120,
+          75
+        ],
+        "borderColor": [
+          248,
+          154,
+          92
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.21666666666666687
+      }
+    },
+    {
+      "loadPercent": 85,
+      "expected": {
+        "normalizedLoad": 0.85,
+        "relativeLuminance": 0.30139747307016385,
+        "fillColor": [
+          227,
+          118,
+          94
+        ],
+        "borderColor": [
+          250,
+          151,
+          115
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.32500000000000007
+      }
+    },
+    {
+      "loadPercent": 92,
+      "expected": {
+        "normalizedLoad": 0.92,
+        "relativeLuminance": 0.31947236943034496,
+        "fillColor": [
+          239,
+          116,
+          114
+        ],
+        "borderColor": [
+          252,
+          147,
+          140
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.47666666666666685
+      }
+    },
+    {
+      "loadPercent": 100,
+      "expected": {
+        "normalizedLoad": 1,
+        "relativeLuminance": 0.34012939384198054,
+        "fillColor": [
+          251,
+          113,
+          133
+        ],
+        "borderColor": [
+          255,
+          143,
+          163
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.65
+      }
+    },
+    {
+      "loadPercent": 130,
+      "expected": {
+        "normalizedLoad": 1,
+        "relativeLuminance": 0.34012939384198054,
+        "fillColor": [
+          251,
+          113,
+          133
+        ],
+        "borderColor": [
+          255,
+          143,
+          163
+        ],
+        "textColor": [
+          3,
+          4,
+          7
+        ],
+        "glowOpacity": 0.65
+      }
+    }
+  ],
+  "gridCases": [
+    {
+      "input": {
+        "tileCount": 0,
+        "availableWidth": 300,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 1,
+        "rows": 1
+      }
+    },
+    {
+      "input": {
+        "tileCount": 1,
+        "availableWidth": 300,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 1,
+        "rows": 1
+      }
+    },
+    {
+      "input": {
+        "tileCount": 4,
+        "availableWidth": 300,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 3,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 6,
+        "availableWidth": 300,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 3,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 8,
+        "availableWidth": 400,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 10,
+        "availableWidth": 400,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 5,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 12,
+        "availableWidth": 420,
+        "availableHeight": 480
+      },
+      "expected": {
+        "columns": 3,
+        "rows": 4
+      }
+    },
+    {
+      "input": {
+        "tileCount": 12,
+        "availableWidth": 600,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 6,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 16,
+        "availableWidth": 400,
+        "availableHeight": 400
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 4
+      }
+    },
+    {
+      "input": {
+        "tileCount": 16,
+        "availableWidth": 640,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 8,
+        "rows": 2
+      }
+    },
+    {
+      "input": {
+        "tileCount": 24,
+        "availableWidth": 420,
+        "availableHeight": 520
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 6
+      }
+    },
+    {
+      "input": {
+        "tileCount": 24,
+        "availableWidth": 800,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 11,
+        "rows": 3
+      }
+    },
+    {
+      "input": {
+        "tileCount": 32,
+        "availableWidth": 500,
+        "availableHeight": 400
+      },
+      "expected": {
+        "columns": 7,
+        "rows": 5
+      }
+    },
+    {
+      "input": {
+        "tileCount": 12,
+        "availableWidth": 0,
+        "availableHeight": 0
+      },
+      "expected": {
+        "columns": 4,
+        "rows": 3
+      }
+    },
+    {
+      "input": {
+        "tileCount": 24,
+        "availableWidth": -10,
+        "availableHeight": 200
+      },
+      "expected": {
+        "columns": 7,
+        "rows": 4
+      }
+    }
+  ]
+}

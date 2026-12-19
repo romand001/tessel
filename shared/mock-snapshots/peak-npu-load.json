@@ -1,0 +1,126 @@
+{
+  "name": "peak-npu-load",
+  "description": "High thermal/load APU workstation with active NPU (7 tiles), shared APU GPU power, and per-core SMU wattage without thermal diodes",
+  "snapshot": {
+    "timestampUtc": "2026-12-18T18:05:00Z",
+    "uptimeSeconds": 94120,
+    "processCount": 312,
+    "threadCount": 4210,
+    "isElevated": true,
+    "hasHardwareSensors": true,
+    "cpu": {
+      "name": "AMD Ryzen AI 9 HX PRO 370",
+      "totalLoadPercent": 91.4,
+      "clockMHz": 4420,
+      "packageTempC": 87.6,
+      "powerWatts": 48.2,
+      "physicalCoreCount": 12,
+      "logicalThreadCount": 24,
+      "physicalCores": [
+        { "index": 0, "label": "C0", "loadPercent": 98.0, "clockMHz": 4750, "temperatureC": null, "powerWatts": 4.8 },
+        { "index": 1, "label": "C1", "loadPercent": 96.0, "clockMHz": 4700, "temperatureC": null, "powerWatts": 4.6 },
+        { "index": 2, "label": "C2", "loadPercent": 94.0, "clockMHz": 4650, "temperatureC": null, "powerWatts": 4.4 },
+        { "index": 3, "label": "C3", "loadPercent": 92.0, "clockMHz": 4600, "temperatureC": null, "powerWatts": 4.2 },
+        { "index": 4, "label": "C4", "loadPercent": 89.0, "clockMHz": 4400, "temperatureC": null, "powerWatts": 3.5 },
+        { "index": 5, "label": "C5", "loadPercent": 88.0, "clockMHz": 4380, "temperatureC": null, "powerWatts": 3.4 },
+        { "index": 6, "label": "C6", "loadPercent": 91.0, "clockMHz": 4350, "temperatureC": null, "powerWatts": 3.3 },
+        { "index": 7, "label": "C7", "loadPercent": 90.0, "clockMHz": 4320, "temperatureC": null, "powerWatts": 3.2 },
+        { "index": 8, "label": "C8", "loadPercent": 95.0, "clockMHz": 4300, "temperatureC": null, "powerWatts": 3.1 },
+        { "index": 9, "label": "C9", "loadPercent": 87.0, "clockMHz": 4250, "temperatureC": null, "powerWatts": 3.0 },
+        { "index": 10, "label": "C10", "loadPercent": 86.0, "clockMHz": 4200, "temperatureC": null, "powerWatts": 2.9 },
+        { "index": 11, "label": "C11", "loadPercent": 91.0, "clockMHz": 4180, "temperatureC": null, "powerWatts": 2.8 }
+      ],
+      "logicalThreads": [
+        { "index": 0, "label": "T0", "loadPercent": 99.0, "clockMHz": 4750, "temperatureC": null, "powerWatts": 4.8 },
+        { "index": 1, "label": "T1", "loadPercent": 97.0, "clockMHz": 4750, "temperatureC": null, "powerWatts": 4.8 },
+        { "index": 2, "label": "T2", "loadPercent": 96.0, "clockMHz": 4700, "temperatureC": null, "powerWatts": 4.6 },
+        { "index": 3, "label": "T3", "loadPercent": 96.0, "clockMHz": 4700, "temperatureC": null, "powerWatts": 4.6 },
+        { "index": 4, "label": "T4", "loadPercent": 95.0, "clockMHz": 4650, "temperatureC": null, "powerWatts": 4.4 },
+        { "index": 5, "label": "T5", "loadPercent": 93.0, "clockMHz": 4650, "temperatureC": null, "powerWatts": 4.4 },
+        { "index": 6, "label": "T6", "loadPercent": 92.0, "clockMHz": 4600, "temperatureC": null, "powerWatts": 4.2 },
+        { "index": 7, "label": "T7", "loadPercent": 92.0, "clockMHz": 4600, "temperatureC": null, "powerWatts": 4.2 },
+        { "index": 8, "label": "T8", "loadPercent": 90.0, "clockMHz": 4400, "temperatureC": null, "powerWatts": 3.5 },
+        { "index": 9, "label": "T9", "loadPercent": 88.0, "clockMHz": 4400, "temperatureC": null, "powerWatts": 3.5 },
+        { "index": 10, "label": "T10", "loadPercent": 89.0, "clockMHz": 4380, "temperatureC": null, "powerWatts": 3.4 },
+        { "index": 11, "label": "T11", "loadPercent": 87.0, "clockMHz": 4380, "temperatureC": null, "powerWatts": 3.4 },
+        { "index": 12, "label": "T12", "loadPercent": 92.0, "clockMHz": 4350, "temperatureC": null, "powerWatts": 3.3 },
+        { "index": 13, "label": "T13", "loadPercent": 90.0, "clockMHz": 4350, "temperatureC": null, "powerWatts": 3.3 },
+        { "index": 14, "label": "T14", "loadPercent": 91.0, "clockMHz": 4320, "temperatureC": null, "powerWatts": 3.2 },
+        { "index": 15, "label": "T15", "loadPercent": 89.0, "clockMHz": 4320, "temperatureC": null, "powerWatts": 3.2 },
+        { "index": 16, "label": "T16", "loadPercent": 96.0, "clockMHz": 4300, "temperatureC": null, "powerWatts": 3.1 },
+        { "index": 17, "label": "T17", "loadPercent": 94.0, "clockMHz": 4300, "temperatureC": null, "powerWatts": 3.1 },
+        { "index": 18, "label": "T18", "loadPercent": 88.0, "clockMHz": 4250, "temperatureC": null, "powerWatts": 3.0 },
+        { "index": 19, "label": "T19", "loadPercent": 86.0, "clockMHz": 4250, "temperatureC": null, "powerWatts": 3.0 },
+        { "index": 20, "label": "T20", "loadPercent": 87.0, "clockMHz": 4200, "temperatureC": null, "powerWatts": 2.9 },
+        { "index": 21, "label": "T21", "loadPercent": 85.0, "clockMHz": 4200, "temperatureC": null, "powerWatts": 2.9 },
+        { "index": 22, "label": "T22", "loadPercent": 92.0, "clockMHz": 4180, "temperatureC": null, "powerWatts": 2.8 },
+        { "index": 23, "label": "T23", "loadPercent": 90.0, "clockMHz": 4180, "temperatureC": null, "powerWatts": 2.8 }
+      ]
+    },
+    "gpu": {
+      "name": "AMD Radeon(TM) 890M Graphics",
+      "utilizationPercent": 78.0,
+      "coreClockMHz": 2700,
+      "temperatureC": 76.0,
+      "hotspotTempC": 83.0,
+      "powerWatts": null,
+      "vramUsedMB": 2048,
+      "vramTotalMB": 4096,
+      "sharedMemoryUsedMB": 3584,
+      "isSharedPackagePower": true
+    },
+    "memory": {
+      "usedGB": 27.8,
+      "totalGB": 32.0,
+      "availableGB": 4.2,
+      "committedGB": 31.4,
+      "commitLimitGB": 38.0,
+      "cachedGB": 3.1,
+      "usedPercent": 86.9
+    },
+    "temperatures": [
+      { "source": "CPU", "label": "Tctl/Tdie", "temperatureC": 87.6 },
+      { "source": "GPU", "label": "iGPU", "temperatureC": 76.0 },
+      { "source": "NVMe", "label": "SK hynix PC801", "temperatureC": 53.0 }
+    ],
+    "powerCooling": {
+      "cpuPowerWatts": 48.2,
+      "gpuPowerWatts": null,
+      "totalSystemWatts": 61.5,
+      "fans": [
+        { "name": "Fan #1", "rpm": 3850 }
+      ],
+      "battery": {
+        "isPresent": true,
+        "chargePercent": 64.0,
+        "powerWatts": 61.5,
+        "isCharging": false,
+        "statusText": "Discharging"
+      }
+    },
+    "storage": {
+      "totalReadBytesPerSec": 1825361100,
+      "totalWriteBytesPerSec": 629145600,
+      "maxActivePercent": 88.0,
+      "drives": [
+        { "name": "SK hynix PC801 1TB", "temperatureC": 53.0, "readBytesPerSec": 1825361100, "writeBytesPerSec": 629145600, "activePercent": 88.0 }
+      ]
+    },
+    "network": {
+      "adapterName": "Wi-Fi 7",
+      "downloadBytesPerSec": 104857600,
+      "uploadBytesPerSec": 26214400,
+      "linkSpeedText": "2.4 Gbps",
+      "isConnected": true
+    },
+    "npu": {
+      "isAvailable": true,
+      "name": "AMD NPU Compute Accelerator",
+      "utilizationPercent": 74.0
+    }
+  },
+  "processes": [
+    { "pid": 4100, "parentPid": 1, "name": "llm-runner", "cpuPercent": 76.2, "workingSetBytes": 9663676416, "privateBytes": 9126805504, "diskBytesPerSec": 419430400, "gpuPercent": 71.5, "threadCount": 32, "handleCount": 512, "uptimeSeconds": 1840, "isExited": false },
+    { "pid": 4105, "parentPid": 1, "name": "Tessel", "cpuPercent": 0.9, "workingSetBytes": 62914560, "privateBytes": 48234496, "diskBytesPerSec": 0, "gpuPercent": 1.1, "threadCount": 14, "handleCount": 390, "uptimeSeconds": 3600, "isExited": false }
+  ]
+}

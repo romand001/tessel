@@ -2,31 +2,32 @@ schema: spec-driven
 skillsScope: project
 
 context: |
-  - Pure native Windows 11 desktop application built in C# / WPF on .NET 10 (LTS). No WebView or Electron.
-  - Application manifest requests Administrator elevation on startup so LibreHardwareMonitorLib (PawnIO driver) can read CPU/GPU/SSD temperatures, power draw (W), and fan RPMs. Missing sensors must degrade cleanly to "—".
-  - Main view is a single resizable, responsive page using the Obsidian Telemetry dark-first aesthetic (deep matte charcoal, 1px hairline borders, tabular monospace readouts, restrained functional thermal accents).
-  - Resizing uses an Adaptive Bento Grid that transitions automatically into an ultra-dense Mini Strip mode at narrow widths.
-  - Process management is keyboard-first via code-editor-style modals: Ctrl+P (live Process Picker, default sort Name, Alt+Left/Alt+Right sort cycle), Enter (live read-only Process Detail modal in v1), Esc/Ctrl+W (close active modal), Ctrl+P from anywhere returns to Process Picker.
-  - Keep pure logic (models, rolling history, layout breakpoints, filtering/sorting) in src/Tessel.Core so it stays 100% unit-testable without WPF/hardware dependencies.
+  - Dual-platform pure native desktop monitor: Windows 11 (C# / WPF on .NET 10 in src/) and macOS 13+ (Swift / SwiftUI in macos/). No WebView or Electron.
+  - Windows requests Administrator elevation on startup for LibreHardwareMonitorLib (PawnIO driver); macOS reads hardware telemetry unprivileged via Mach, sysctl, IOKit, and runtime-resolved Apple Silicon sensor APIs. Missing sensors must degrade cleanly to "—" on both platforms.
+  - Main view is a single resizable, zero-scroll responsive page using the Obsidian Telemetry dark-first aesthetic (deep matte charcoal, 1px hairline borders, tabular monospace readouts, restrained functional thermal accents) backed by shared/design-tokens.json.
+  - Resizing uses an Adaptive Bento Grid (BentoGridPackingSolver) that transitions automatically into HorizontalRibbon or ultra-dense MiniStrip mode with zero scrollbars.
+  - Process management is keyboard-first via code-editor-style modals: Ctrl+P / Cmd+P (live Process Picker, default sort Name, Alt+Left/Right or Option+Left/Right sort cycle), Enter (live read-only Process Detail modal in v1), Esc or Ctrl+W / Cmd+W (close active modal).
+  - Keep pure domain logic 100% UI-free and hardware-free in src/Tessel.Core (C#) and macos/Sources/TesselCore (Swift), validated identically against shared/design-tokens.json and shared/conformance-tests/*.json.
 
 rules:
   proposal:
     - Always include explicit Out of Scope items to prevent scope creep.
   specs:
     - Write testable, observable requirements using SHALL / MUST phrasing and concrete scenarios.
+    - Keep shared behavioral requirements separate from Windows-only or macOS-only platform mechanics.
   design:
-    - Document key architectural tradeoffs and Windows hardware/sensor constraints.
-    - Include a "## Test Strategy & Design Decisions" section documenting test tiers, DI/mocking boundaries, and verification rubrics.
+    - Document key architectural tradeoffs and Windows/macOS hardware and sensor constraints.
+    - Include a "## Test Strategy & Design Decisions" section documenting test tiers, DI/mocking boundaries, shared conformance vectors, and verification rubrics.
   tasks:
     - Include an Independent Spec Review Gate task (docs/spec-reviews/<change-id>.md) before implementation tasks.
-    - Include explicit automated test development tasks alongside implementation milestones.
+    - Include explicit automated test tasks for both Windows and macOS (plus shared/ conformance vector updates) whenever shared behavior changes.
     - Include an Independent Verification Gate task before archiving.
-    - End every task list with running scripts/verify.ps1 to confirm build, tests, OpenSpec validation, and Spec Process Gate pass.
+    - End every task list with running scripts/verify.ps1 (Windows) and scripts/verify-macos.sh or macOS CI verification (when macOS/shared files change).
 
 operations:
   apply:
     guidance:
-      - Run scripts/verify.ps1 before considering implementation complete.
+      - Run scripts/verify.ps1 (and verify macOS CI / scripts/verify-macos.sh for shared or macOS changes) before considering implementation complete.
   archive:
     guidance:
-      - Confirm scripts/verify.ps1 passes and delta specs merged cleanly into openspec/specs/.
+      - Confirm scripts/verify.ps1 passes, macOS verification passes when applicable, and delta specs merged cleanly into openspec/specs/.

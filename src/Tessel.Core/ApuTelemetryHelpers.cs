@@ -20,8 +20,12 @@ public static class IntegratedGpuClassifier
         @"\bIntel(?:\(R\))?\s+(?:UHD|HD\s+Graphics|Iris|Arc(?:\(TM\))?\s+Graphics|Graphics)\b",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private static readonly Regex AppleIntegratedRegex = new(
+        @"\bApple\s+(?:M\d+\w*|GPU)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     /// <summary>
-    /// Returns true when <paramref name="gpuName"/> matches a known integrated APU/iGPU pattern
+    /// Returns true when <paramref name="gpuName"/> matches a known integrated APU/iGPU/Apple Silicon pattern
     /// and does not match any discrete graphics card signature.
     /// </summary>
     public static bool IsLikelyIntegratedGpu(string? gpuName)
@@ -37,7 +41,9 @@ public static class IntegratedGpuClassifier
             return false;
         }
 
-        return AmdIntegratedRegex.IsMatch(gpuName) || IntelIntegratedRegex.IsMatch(gpuName);
+        return AmdIntegratedRegex.IsMatch(gpuName)
+            || IntelIntegratedRegex.IsMatch(gpuName)
+            || AppleIntegratedRegex.IsMatch(gpuName);
     }
 }
 

@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "processes": [
+    {
+      "pid": 300,
+      "parentPid": 1,
+      "name": "chrome",
+      "cpuPercent": 18.5,
+      "workingSetBytes": 900000000,
+      "privateBytes": 700000000,
+      "diskBytesPerSec": 12000000,
+      "gpuPercent": 14,
+      "threadCount": 40,
+      "handleCount": 1200,
+      "uptimeSeconds": 1800,
+      "isExited": false
+    },
+    {
+      "pid": 120,
+      "parentPid": 1,
+      "name": "Chrome",
+      "cpuPercent": 18.5,
+      "workingSetBytes": 500000000,
+      "privateBytes": 400000000,
+      "diskBytesPerSec": 2000000,
+      "gpuPercent": 14,
+      "threadCount": 20,
+      "handleCount": 600,
+      "uptimeSeconds": 1200,
+      "isExited": false
+    },
+    {
+      "pid": 450,
+      "parentPid": 1,
+      "name": "code",
+      "cpuPercent": 25,
+      "workingSetBytes": 1200000000,
+      "privateBytes": 900000000,
+      "diskBytesPerSec": 8000000,
+      "gpuPercent": null,
+      "threadCount": 50,
+      "handleCount": 1500,
+      "uptimeSeconds": 3600,
+      "isExited": false
+    },
+    {
+      "pid": 50,
+      "parentPid": 0,
+      "name": "alpha_svc",
+      "cpuPercent": 4,
+      "workingSetBytes": 100000000,
+      "privateBytes": 80000000,
+      "diskBytesPerSec": 50000000,
+      "gpuPercent": 0,
+      "threadCount": 10,
+      "handleCount": 200,
+      "uptimeSeconds": 18000,
+      "isExited": false
+    },
+    {
+      "pid": 210,
+      "parentPid": 1,
+      "name": "Alpha-UI",
+      "cpuPercent": 4,
+      "workingSetBytes": 100000000,
+      "privateBytes": 80000000,
+      "diskBytesPerSec": 50000000,
+      "gpuPercent": 32.5,
+      "threadCount": 12,
+      "handleCount": 240,
+      "uptimeSeconds": 7200,
+      "isExited": false
+    },
+    {
+      "pid": 999,
+      "parentPid": 120,
+      "name": "z_worker",
+      "cpuPercent": 0.5,
+      "workingSetBytes": 40000000,
+      "privateBytes": 30000000,
+      "diskBytesPerSec": 0,
+      "gpuPercent": null,
+      "threadCount": 4,
+      "handleCount": 80,
+      "uptimeSeconds": 45,
+      "isExited": false
+    }
+  ],
+  "cycleCases": [
+    {
+      "current": "Name",
+      "delta": 1,
+      "expected": "Cpu"
+    },
+    {
+      "current": "Name",
+      "delta": -1,
+      "expected": "Pid"
+    },
+    {
+      "current": "Pid",
+      "delta": 1,
+      "expected": "Name"
+    },
+    {
+      "current": "Gpu",
+      "delta": -2,
+      "expected": "Cpu"
+    },
+    {
+      "current": "Cpu",
+      "delta": 6,
+      "expected": "Cpu"
+    }
+  ],
+  "columnMetaCases": [
+    {
+      "column": "Name",
+      "expectedDescending": false,
+      "expectedLabel": "NAME"
+    },
+    {
+      "column": "Cpu",
+      "expectedDescending": true,
+      "expectedLabel": "CPU"
+    },
+    {
+      "column": "Memory",
+      "expectedDescending": true,
+      "expectedLabel": "MEM"
+    },
+    {
+      "column": "Gpu",
+      "expectedDescending": true,
+      "expectedLabel": "GPU"
+    },
+    {
+      "column": "Disk",
+      "expectedDescending": true,
+      "expectedLabel": "DISK"
+    },
+    {
+      "column": "Pid",
+      "expectedDescending": false,
+      "expectedLabel": "PID"
+    }
+  ],
+  "filterSortCases": [
+    {
+      "name": "all-by-name",
+      "query": null,
+      "sortColumn": "Name",
+      "expectedPids": [
+        210,
+        50,
+        120,
+        300,
+        450,
+        999
+      ]
+    },
+    {
+      "name": "all-by-cpu",
+      "query": "",
+      "sortColumn": "Cpu",
+      "expectedPids": [
+        450,
+        120,
+        300,
+        210,
+        50,
+        999
+      ]
+    },
+    {
+      "name": "all-by-memory",
+      "query": "   ",
+      "sortColumn": "Memory",
+      "expectedPids": [
+        450,
+        300,
+        120,
+        210,
+        50,
+        999
+      ]
+    },
+    {
+      "name": "all-by-gpu",
+      "query": null,
+      "sortColumn": "Gpu",
+      "expectedPids": [
+        210,
+        120,
+        300,
+        50,
+        450,
+        999
+      ]
+    },
+    {
+      "name": "all-by-disk",
+      "query": null,
+      "sortColumn": "Disk",
+      "expectedPids": [
+        210,
+        50,
+        300,
+        450,
+        120,
+        999
+      ]
+    },
+    {
+      "name": "all-by-pid",
+      "query": null,
+      "sortColumn": "Pid",
+      "expectedPids": [
+        50,
+        120,
+        210,
+        300,
+        450,
+        999
+      ]
+    },
+    {
+      "name": "filter-chrome-name",
+      "query": "CHR",
+      "sortColumn": "Name",
+      "expectedPids": [
+        120,
+        300
+      ]
+    },
+    {
+      "name": "filter-pid-substring",
+      "query": "2",
+      "sortColumn": "Pid",
+      "expectedPids": [
+        120,
+        210
+      ]
+    },
+    {
+      "name": "filter-alpha-cpu",
+      "query": "alpha",
+      "sortColumn": "Cpu",
+      "expectedPids": [
+        210,
+        50
+      ]
+    }
+  ]
+}

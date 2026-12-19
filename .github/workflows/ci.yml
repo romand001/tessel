@@ -1,0 +1,63 @@
+name: Tessel Dual-Platform CI
+
+on:
+  push:
+    branches: ["main", "feat/*"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  windows-verify:
+    name: Windows Verify (C# / WPF / Conformance / OpenSpec)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node.js (for OpenSpec CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Windows verification harness
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+
+  macos-verify:
+    name: macOS Verify (Apple Silicon Swift / Conformance / Package)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Swift & macOS toolchain versions
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+
+      - name: Run macOS build, conformance, and app smoke tests
+        run: bash scripts/verify-macos.sh
+
+      - name: Build & verify macOS app bundle, ZIP, and DMG
+        run: |
+          bash scripts/package-macos.sh --output-dir dist-macos
+          test -d dist-macos/Tessel.app
+          test -f dist-macos/Tessel.app/Contents/Resources/AppIcon.icns
+          test -s dist-macos/Tessel-macOS.zip
+          test -s dist-macos/Tessel-macOS.dmg
+
+      - name: Upload macOS build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tessel-macOS
+          path: |
+            dist-macos/Tessel-macOS.zip
+            dist-macos/Tessel-macOS.dmg
+          retention-days: 7

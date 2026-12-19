@@ -1,0 +1,108 @@
+{
+  "$schemaVersion": 1,
+  "brand": {
+    "appName": "Tessel",
+    "wordmark": "TESSEL",
+    "titlebarHeight": 32,
+    "logoMarkSize": 16
+  },
+  "palette": {
+    "canvas": "#0E1014",
+    "cardSurface": "#161920",
+    "secondarySurface": "#1C2029",
+    "elevatedSurface": "#212632",
+    "hairlineBorder": "#262B36",
+    "activeBorder": "#353D4D",
+    "primaryText": "#F0F3F8",
+    "secondaryText": "#C2C9D6",
+    "mutedText": "#8B93A4",
+    "modalScrimHex": "#07090C",
+    "modalScrimAlphaHex": "B8",
+    "logoInnerAccent": "#1E3A4C"
+  },
+  "severity": {
+    "unknown": "#8B93A4",
+    "nominal": "#38BDF8",
+    "warm": "#F59E0B",
+    "hot": "#F43F5E",
+    "secondaryAccent": "#818CF8",
+    "emeraldAccent": "#34D399"
+  },
+  "sparklineFillAlpha": {
+    "themeFillAlphaHex": "24",
+    "brushUnknownAlphaHex": "20",
+    "brushSeverityAlphaHex": "28"
+  },
+  "thresholds": {
+    "warmTempC": 70.0,
+    "hotTempC": 85.0,
+    "warmLoadPercent": 70.0,
+    "hotLoadPercent": 90.0,
+    "thermalBarMinTempC": 20.0,
+    "thermalBarMaxTempC": 100.0,
+    "thermalBarMinRatio": 0.05,
+    "thermalBarBaseRatio": 0.06
+  },
+  "siliconDieHeatmap": {
+    "idleFill": [21, 25, 34],
+    "idleBorder": [38, 43, 54],
+    "mutedText": [139, 147, 164],
+    "lightText": [255, 255, 255],
+    "darkText": [3, 4, 7],
+    "glowThreshold": 0.70,
+    "maxGlowOpacity": 0.65,
+    "stops": [
+      { "stop": 0.00, "fill": [21, 25, 34], "border": [38, 43, 54] },
+      { "stop": 0.40, "fill": [22, 115, 152], "border": [56, 189, 248] },
+      { "stop": 0.72, "fill": [204, 122, 12], "border": [245, 158, 11] },
+      { "stop": 1.00, "fill": [251, 113, 133], "border": [255, 143, 163] }
+    ]
+  },
+  "layout": {
+    "minWindowWidth": 240.0,
+    "minWindowHeight": 320.0,
+    "defaultWindowWidth": 1240.0,
+    "defaultWindowHeight": 780.0,
+    "miniStripMaxWidth": 380.0,
+    "compactMaxWidth": 680.0,
+    "mediumMaxWidth": 1080.0,
+    "horizontalRibbonMaxHeight": 340.0,
+    "tileDensity": {
+      "microMaxWidth": 175.0,
+      "microMaxHeight": 125.0,
+      "thermalsPowerMicroMaxHeight": 145.0,
+      "compactMaxWidth": 230.0,
+      "compactMaxHeight": 200.0
+    },
+    "cardPadding": {
+      "full": [10, 8, 10, 8],
+      "compact": [7, 5, 7, 5],
+      "micro": [4, 3, 4, 3],
+      "horizontalRibbon": [3, 2, 3, 2],
+      "miniStrip": [6, 3, 6, 3]
+    },
+    "cardMargin": {
+      "full": [4, 4, 4, 4],
+      "compact": [3, 3, 3, 3],
+      "micro": [2, 2, 2, 2],
+      "horizontalRibbon": [1.5, 1.5, 1.5, 1.5],
+      "miniStrip": [2, 1.5, 2, 1.5]
+    }
+  },
+  "sampling": {
+    "fastIntervalMs": 500,
+    "defaultIntervalMs": 1000,
+    "slowIntervalMs": 2000,
+    "historyWindowSeconds": 60
+  },
+  "typography": {
+    "windowsUiFont": "Segoe UI Variable Text, Segoe UI, Arial",
+    "windowsMonoFont": "Cascadia Mono, Consolas, Courier New",
+    "macosUiFont": "SF Pro Text",
+    "macosMonoFont": "SF Mono",
+    "heroFontSize": 24.0,
+    "cardTitleFontSize": 11.0,
+    "subMetricFontSize": 12.0,
+    "mutedLabelFontSize": 11.0
+  }
+}

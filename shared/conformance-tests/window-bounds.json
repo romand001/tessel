@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "default-centered",
+      "input": {
+        "savedLeft": null,
+        "savedTop": null,
+        "savedWidth": 1240,
+        "savedHeight": 780,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1920,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": 340,
+        "top": 150,
+        "width": 1240,
+        "height": 780
+      }
+    },
+    {
+      "name": "offscreen-right-bottom",
+      "input": {
+        "savedLeft": 2500,
+        "savedTop": 1500,
+        "savedWidth": 800,
+        "savedHeight": 600,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1920,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": 1840,
+        "top": 1000,
+        "width": 800,
+        "height": 600
+      }
+    },
+    {
+      "name": "offscreen-left-top",
+      "input": {
+        "savedLeft": -1000,
+        "savedTop": -200,
+        "savedWidth": 800,
+        "savedHeight": 600,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1920,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": -720,
+        "top": 0,
+        "width": 800,
+        "height": 600
+      }
+    },
+    {
+      "name": "too-small-clamped-to-min",
+      "input": {
+        "savedLeft": 100,
+        "savedTop": 100,
+        "savedWidth": 100,
+        "savedHeight": 150,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1920,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": 100,
+        "top": 100,
+        "width": 240,
+        "height": 320
+      }
+    },
+    {
+      "name": "oversized-clamped-to-screen",
+      "input": {
+        "savedLeft": 50,
+        "savedTop": 50,
+        "savedWidth": 3000,
+        "savedHeight": 2000,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1440,
+        "virtualHeight": 900
+      },
+      "expected": {
+        "left": 50,
+        "top": 50,
+        "width": 1440,
+        "height": 900
+      }
+    },
+    {
+      "name": "secondary-negative-monitor",
+      "input": {
+        "savedLeft": -1600,
+        "savedTop": 100,
+        "savedWidth": 1200,
+        "savedHeight": 760,
+        "virtualLeft": -1920,
+        "virtualTop": 0,
+        "virtualWidth": 3840,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": -1600,
+        "top": 100,
+        "width": 1200,
+        "height": 760
+      }
+    },
+    {
+      "name": "ministrip-valid",
+      "input": {
+        "savedLeft": 1600,
+        "savedTop": 40,
+        "savedWidth": 300,
+        "savedHeight": 700,
+        "virtualLeft": 0,
+        "virtualTop": 0,
+        "virtualWidth": 1920,
+        "virtualHeight": 1080
+      },
+      "expected": {
+        "left": 1600,
+        "top": 40,
+        "width": 300,
+        "height": 700
+      }
+    }
+  ]
+}

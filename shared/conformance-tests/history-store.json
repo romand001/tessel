@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "ringBuffer": {
+    "afterWrap": [
+      20,
+      null,
+      40,
+      50
+    ],
+    "afterShrinkTo2": [
+      40,
+      50
+    ],
+    "afterGrowTo5AndAdd60": [
+      40,
+      50,
+      60
+    ]
+  },
+  "windowCalculatorCases": [
+    {
+      "windowSeconds": 60,
+      "intervalMs": 500,
+      "expectedCount": 120
+    },
+    {
+      "windowSeconds": 60,
+      "intervalMs": 1000,
+      "expectedCount": 60
+    },
+    {
+      "windowSeconds": 60,
+      "intervalMs": 2000,
+      "expectedCount": 30
+    },
+    {
+      "windowSeconds": 1,
+      "intervalMs": 1000,
+      "expectedCount": 2
+    },
+    {
+      "windowSeconds": 5,
+      "intervalMs": 2000,
+      "expectedCount": 3
+    }
+  ],
+  "historyStore": {
+    "beforeResize": {
+      "capacity": 60,
+      "cpu": [
+        25,
+        100
+      ],
+      "gpu": [
+        40,
+        null
+      ],
+      "storageRead": [
+        1000,
+        null
+      ],
+      "storageWrite": [
+        2000,
+        4000
+      ],
+      "npu": [
+        60,
+        null
+      ],
+      "physCore0": [
+        30,
+        85
+      ],
+      "physCore1": [
+        20,
+        null
+      ]
+    },
+    "capacityAt500ms": 120,
+    "capacityAt2000ms": 30,
+    "cpuAfterResize": [
+      25,
+      100
+    ]
+  }
+}

@@ -1,0 +1,371 @@
+{
+  "schemaVersion": 1,
+  "layoutModeCases": [
+    {
+      "width": 0,
+      "expected": "MiniStrip"
+    },
+    {
+      "width": 240,
+      "expected": "MiniStrip"
+    },
+    {
+      "width": 379.9,
+      "expected": "MiniStrip"
+    },
+    {
+      "width": 380,
+      "expected": "Compact"
+    },
+    {
+      "width": 500,
+      "expected": "Compact"
+    },
+    {
+      "width": 679.9,
+      "expected": "Compact"
+    },
+    {
+      "width": 680,
+      "expected": "Medium"
+    },
+    {
+      "width": 900,
+      "expected": "Medium"
+    },
+    {
+      "width": 1079.9,
+      "expected": "Medium"
+    },
+    {
+      "width": 1080,
+      "expected": "Wide"
+    },
+    {
+      "width": 1440,
+      "expected": "Wide"
+    }
+  ],
+  "coreMatrixColumnCases": [
+    {
+      "width": 1200,
+      "tileCount": 0,
+      "expected": 1
+    },
+    {
+      "width": 1200,
+      "tileCount": 1,
+      "expected": 1
+    },
+    {
+      "width": 1200,
+      "tileCount": 4,
+      "expected": 4
+    },
+    {
+      "width": 1200,
+      "tileCount": 12,
+      "expected": 6
+    },
+    {
+      "width": 1200,
+      "tileCount": 24,
+      "expected": 6
+    },
+    {
+      "width": 800,
+      "tileCount": 12,
+      "expected": 4
+    },
+    {
+      "width": 500,
+      "tileCount": 12,
+      "expected": 3
+    },
+    {
+      "width": 350,
+      "tileCount": 12,
+      "expected": 2
+    }
+  ],
+  "tempSeverityCases": [
+    {
+      "tempC": null,
+      "expected": "Unknown"
+    },
+    {
+      "tempC": 35,
+      "expected": "Nominal"
+    },
+    {
+      "tempC": 69.9,
+      "expected": "Nominal"
+    },
+    {
+      "tempC": 70,
+      "expected": "Warm"
+    },
+    {
+      "tempC": 84.9,
+      "expected": "Warm"
+    },
+    {
+      "tempC": 85,
+      "expected": "Hot"
+    },
+    {
+      "tempC": 95,
+      "expected": "Hot"
+    }
+  ],
+  "loadSeverityCases": [
+    {
+      "percent": null,
+      "expected": "Unknown"
+    },
+    {
+      "percent": 0,
+      "expected": "Nominal"
+    },
+    {
+      "percent": 69.9,
+      "expected": "Nominal"
+    },
+    {
+      "percent": 70,
+      "expected": "Warm"
+    },
+    {
+      "percent": 89.9,
+      "expected": "Warm"
+    },
+    {
+      "percent": 90,
+      "expected": "Hot"
+    },
+    {
+      "percent": 100,
+      "expected": "Hot"
+    }
+  ],
+  "thermalBarRatioCases": [
+    {
+      "tempC": null,
+      "expected": 0
+    },
+    {
+      "tempC": 10,
+      "expected": 0.05
+    },
+    {
+      "tempC": 20,
+      "expected": 0.06
+    },
+    {
+      "tempC": 40,
+      "expected": 0.295
+    },
+    {
+      "tempC": 60,
+      "expected": 0.53
+    },
+    {
+      "tempC": 80,
+      "expected": 0.7649999999999999
+    },
+    {
+      "tempC": 100,
+      "expected": 1
+    },
+    {
+      "tempC": 115,
+      "expected": 1
+    }
+  ],
+  "tileDensityCases": [
+    {
+      "tileId": "Cpu",
+      "width": 300,
+      "height": 300,
+      "expected": "Full"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 230,
+      "height": 200,
+      "expected": "Full"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 229.9,
+      "height": 200,
+      "expected": "Compact"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 230,
+      "height": 199.9,
+      "expected": "Compact"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 175,
+      "height": 125,
+      "expected": "Compact"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 174.9,
+      "height": 125,
+      "expected": "Micro"
+    },
+    {
+      "tileId": "Gpu",
+      "width": 175,
+      "height": 124.9,
+      "expected": "Micro"
+    },
+    {
+      "tileId": "ThermalsPower",
+      "width": 200,
+      "height": 145,
+      "expected": "Compact"
+    },
+    {
+      "tileId": "ThermalsPower",
+      "width": 200,
+      "height": 144.9,
+      "expected": "Micro"
+    },
+    {
+      "tileId": "ThermalsPower",
+      "width": 240,
+      "height": 210,
+      "expected": "Full"
+    },
+    {
+      "tileId": "Memory",
+      "width": 0,
+      "height": 200,
+      "expected": "Micro"
+    },
+    {
+      "tileId": "Network",
+      "width": 200,
+      "height": -10,
+      "expected": "Micro"
+    }
+  ],
+  "integratedGpuCases": [
+    {
+      "gpuName": null,
+      "expected": false
+    },
+    {
+      "gpuName": "",
+      "expected": false
+    },
+    {
+      "gpuName": "AMD Radeon(TM) 890M Graphics",
+      "expected": true
+    },
+    {
+      "gpuName": "AMD Radeon 780M",
+      "expected": true
+    },
+    {
+      "gpuName": "AMD Radeon(TM) Graphics",
+      "expected": true
+    },
+    {
+      "gpuName": "Intel(R) Iris(R) Xe Graphics",
+      "expected": true
+    },
+    {
+      "gpuName": "Intel(R) Arc(TM) Graphics",
+      "expected": true
+    },
+    {
+      "gpuName": "Intel(R) UHD Graphics",
+      "expected": true
+    },
+    {
+      "gpuName": "Apple M4 Max GPU",
+      "expected": true
+    },
+    {
+      "gpuName": "Apple M3 Pro",
+      "expected": true
+    },
+    {
+      "gpuName": "Apple GPU",
+      "expected": true
+    },
+    {
+      "gpuName": "NVIDIA GeForce RTX 4080",
+      "expected": false
+    },
+    {
+      "gpuName": "AMD Radeon RX 7900 XTX",
+      "expected": false
+    },
+    {
+      "gpuName": "AMD Radeon Graphics RX 7600",
+      "expected": false
+    },
+    {
+      "gpuName": "AMD Radeon(TM) Pro W7900",
+      "expected": false
+    },
+    {
+      "gpuName": "Intel(R) Arc(TM) A770 Graphics",
+      "expected": false
+    },
+    {
+      "gpuName": "Intel(R) Graphics (Arc B580)",
+      "expected": false
+    }
+  ],
+  "samplingIntervalCases": [
+    {
+      "inputMs": 0,
+      "expectedMs": 500
+    },
+    {
+      "inputMs": 250,
+      "expectedMs": 500
+    },
+    {
+      "inputMs": 500,
+      "expectedMs": 500
+    },
+    {
+      "inputMs": 750,
+      "expectedMs": 500
+    },
+    {
+      "inputMs": 751,
+      "expectedMs": 1000
+    },
+    {
+      "inputMs": 1000,
+      "expectedMs": 1000
+    },
+    {
+      "inputMs": 1499,
+      "expectedMs": 1000
+    },
+    {
+      "inputMs": 1500,
+      "expectedMs": 2000
+    },
+    {
+      "inputMs": 2000,
+      "expectedMs": 2000
+    },
+    {
+      "inputMs": 5000,
+      "expectedMs": 2000
+    }
+  ]
+}

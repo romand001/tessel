@@ -1,0 +1,124 @@
+{
+  "name": "apple-silicon-unified",
+  "description": "Apple M4 Max 16-core (12P + 4E, no SMT) with independent IOReport CPU/GPU/ANE rails, unified memory, fans, and battery (7 tiles)",
+  "snapshot": {
+    "timestampUtc": "2026-12-18T18:15:00Z",
+    "uptimeSeconds": 172985,
+    "processCount": 428,
+    "threadCount": 2940,
+    "isElevated": false,
+    "hasHardwareSensors": true,
+    "cpu": {
+      "name": "Apple M4 Max",
+      "totalLoadPercent": 46.2,
+      "clockMHz": 3840,
+      "packageTempC": 62.5,
+      "powerWatts": 19.4,
+      "physicalCoreCount": 16,
+      "logicalThreadCount": 16,
+      "physicalCores": [
+        { "index": 0, "label": "E0", "loadPercent": 32.0, "clockMHz": 2590, "temperatureC": 55.0, "powerWatts": null },
+        { "index": 1, "label": "E1", "loadPercent": 28.0, "clockMHz": 2590, "temperatureC": 55.0, "powerWatts": null },
+        { "index": 2, "label": "E2", "loadPercent": 24.0, "clockMHz": 2590, "temperatureC": 54.0, "powerWatts": null },
+        { "index": 3, "label": "E3", "loadPercent": 21.0, "clockMHz": 2590, "temperatureC": 54.0, "powerWatts": null },
+        { "index": 4, "label": "P0", "loadPercent": 78.0, "clockMHz": 4320, "temperatureC": 64.0, "powerWatts": null },
+        { "index": 5, "label": "P1", "loadPercent": 74.0, "clockMHz": 4320, "temperatureC": 64.0, "powerWatts": null },
+        { "index": 6, "label": "P2", "loadPercent": 68.0, "clockMHz": 4180, "temperatureC": 63.0, "powerWatts": null },
+        { "index": 7, "label": "P3", "loadPercent": 62.0, "clockMHz": 4180, "temperatureC": 62.0, "powerWatts": null },
+        { "index": 8, "label": "P4", "loadPercent": 56.0, "clockMHz": 4050, "temperatureC": 61.0, "powerWatts": null },
+        { "index": 9, "label": "P5", "loadPercent": 51.0, "clockMHz": 4050, "temperatureC": 61.0, "powerWatts": null },
+        { "index": 10, "label": "P6", "loadPercent": 49.0, "clockMHz": 3900, "temperatureC": 60.0, "powerWatts": null },
+        { "index": 11, "label": "P7", "loadPercent": 44.0, "clockMHz": 3900, "temperatureC": 60.0, "powerWatts": null },
+        { "index": 12, "label": "P8", "loadPercent": 41.0, "clockMHz": 3850, "temperatureC": 59.0, "powerWatts": null },
+        { "index": 13, "label": "P9", "loadPercent": 39.0, "clockMHz": 3850, "temperatureC": 59.0, "powerWatts": null },
+        { "index": 14, "label": "P10", "loadPercent": 36.0, "clockMHz": 3800, "temperatureC": 58.0, "powerWatts": null },
+        { "index": 15, "label": "P11", "loadPercent": 35.0, "clockMHz": 3800, "temperatureC": 58.0, "powerWatts": null }
+      ],
+      "logicalThreads": [
+        { "index": 0, "label": "E0", "loadPercent": 32.0, "clockMHz": 2590, "temperatureC": 55.0, "powerWatts": null },
+        { "index": 1, "label": "E1", "loadPercent": 28.0, "clockMHz": 2590, "temperatureC": 55.0, "powerWatts": null },
+        { "index": 2, "label": "E2", "loadPercent": 24.0, "clockMHz": 2590, "temperatureC": 54.0, "powerWatts": null },
+        { "index": 3, "label": "E3", "loadPercent": 21.0, "clockMHz": 2590, "temperatureC": 54.0, "powerWatts": null },
+        { "index": 4, "label": "P0", "loadPercent": 78.0, "clockMHz": 4320, "temperatureC": 64.0, "powerWatts": null },
+        { "index": 5, "label": "P1", "loadPercent": 74.0, "clockMHz": 4320, "temperatureC": 64.0, "powerWatts": null },
+        { "index": 6, "label": "P2", "loadPercent": 68.0, "clockMHz": 4180, "temperatureC": 63.0, "powerWatts": null },
+        { "index": 7, "label": "P3", "loadPercent": 62.0, "clockMHz": 4180, "temperatureC": 62.0, "powerWatts": null },
+        { "index": 8, "label": "P4", "loadPercent": 56.0, "clockMHz": 4050, "temperatureC": 61.0, "powerWatts": null },
+        { "index": 9, "label": "P5", "loadPercent": 51.0, "clockMHz": 4050, "temperatureC": 61.0, "powerWatts": null },
+        { "index": 10, "label": "P6", "loadPercent": 49.0, "clockMHz": 3900, "temperatureC": 60.0, "powerWatts": null },
+        { "index": 11, "label": "P7", "loadPercent": 44.0, "clockMHz": 3900, "temperatureC": 60.0, "powerWatts": null },
+        { "index": 12, "label": "P8", "loadPercent": 41.0, "clockMHz": 3850, "temperatureC": 59.0, "powerWatts": null },
+        { "index": 13, "label": "P9", "loadPercent": 39.0, "clockMHz": 3850, "temperatureC": 59.0, "powerWatts": null },
+        { "index": 14, "label": "P10", "loadPercent": 36.0, "clockMHz": 3800, "temperatureC": 58.0, "powerWatts": null },
+        { "index": 15, "label": "P11", "loadPercent": 35.0, "clockMHz": 3800, "temperatureC": 58.0, "powerWatts": null }
+      ]
+    },
+    "gpu": {
+      "name": "Apple M4 Max GPU",
+      "utilizationPercent": 58.0,
+      "coreClockMHz": 1580,
+      "temperatureC": 61.0,
+      "hotspotTempC": 66.0,
+      "powerWatts": 14.6,
+      "vramUsedMB": 4096,
+      "vramTotalMB": null,
+      "sharedMemoryUsedMB": 6144,
+      "isSharedPackagePower": false
+    },
+    "memory": {
+      "usedGB": 34.2,
+      "totalGB": 64.0,
+      "availableGB": 29.8,
+      "committedGB": 1.2,
+      "commitLimitGB": 64.0,
+      "cachedGB": 19.4,
+      "usedPercent": 53.4
+    },
+    "temperatures": [
+      { "source": "SoC", "label": "CPU Die", "temperatureC": 62.5 },
+      { "source": "SoC", "label": "GPU Die", "temperatureC": 61.0 },
+      { "source": "SSD", "label": "NAND", "temperatureC": 39.0 }
+    ],
+    "powerCooling": {
+      "cpuPowerWatts": 19.4,
+      "gpuPowerWatts": 14.6,
+      "totalSystemWatts": 42.8,
+      "fans": [
+        { "name": "Left Fan", "rpm": 1920 },
+        { "name": "Right Fan", "rpm": 1940 }
+      ],
+      "battery": {
+        "isPresent": true,
+        "chargePercent": 88.0,
+        "powerWatts": 12.4,
+        "isCharging": true,
+        "statusText": "Charging"
+      }
+    },
+    "storage": {
+      "totalReadBytesPerSec": 536870912,
+      "totalWriteBytesPerSec": 184549376,
+      "maxActivePercent": 31.0,
+      "drives": [
+        { "name": "APPLE SSD AP2048Z", "temperatureC": 39.0, "readBytesPerSec": 536870912, "writeBytesPerSec": 184549376, "activePercent": 31.0 }
+      ]
+    },
+    "network": {
+      "adapterName": "en0 (Wi-Fi)",
+      "downloadBytesPerSec": 41943040,
+      "uploadBytesPerSec": 6291456,
+      "linkSpeedText": "1.2 Gbps",
+      "isConnected": true
+    },
+    "npu": {
+      "isAvailable": true,
+      "name": "Apple Neural Engine",
+      "utilizationPercent": 38.0
+    }
+  },
+  "processes": [
+    { "pid": 512, "parentPid": 1, "name": "WindowServer", "cpuPercent": 9.4, "workingSetBytes": 524288000, "privateBytes": 398458880, "diskBytesPerSec": 0, "gpuPercent": 16.2, "threadCount": 26, "handleCount": 480, "uptimeSeconds": 172980, "isExited": false },
+    { "pid": 1420, "parentPid": 1, "name": "Xcode", "cpuPercent": 31.8, "workingSetBytes": 3221225472, "privateBytes": 2684354560, "diskBytesPerSec": 67108864, "gpuPercent": 5.4, "threadCount": 88, "handleCount": 1620, "uptimeSeconds": 14400, "isExited": false },
+    { "pid": 2210, "parentPid": 1, "name": "Safari", "cpuPercent": 6.1, "workingSetBytes": 838860800, "privateBytes": 629145600, "diskBytesPerSec": 2097152, "gpuPercent": 4.8, "threadCount": 34, "handleCount": 710, "uptimeSeconds": 28800, "isExited": false }
+  ]
+}

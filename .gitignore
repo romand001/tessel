@@ -19,5 +19,10 @@ Thumbs.db
 # Packaging & installer outputs
 dist/
 dist-fd/
+dist-macos/
 artifacts/
 packaging/Output/
+
+# macOS / SwiftPM
+macos/.build/
+.swiftpm/

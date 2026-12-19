@@ -1,0 +1,721 @@
+import Combine
+import Foundation
+import TesselCore
+
+/// ViewModel item for a single core/thread tile inside the Silicon Die Core Matrix.
+public struct CoreTileItem: Identifiable, Equatable, Sendable {
+    public var id: Int { index }
+    public let index: Int
+    public let label: String
+    public let loadPercent: Double
+    public let loadText: String
+    public let severity: MetricSeverity
+    public let clockMHz: Double?
+    public let temperatureC: Double?
+    public let powerWatts: Double?
+    public let clockText: String
+    public let tempText: String
+    public let powerText: String
+    public let tooltipText: String
+    public let history: [Double?]
+    public let heatmapVisual: HeatmapCellVisual
+
+    public init(sample: CoreSample, history: [Double?]) {
+        let safeLoad = sample.loadPercent.isFinite ? min(max(sample.loadPercent, 0.0), 100.0) : 0.0
+        self.index = sample.index
+        self.label = sample.label
+        self.loadPercent = safeLoad
+        self.loadText = TelemetryFormatter.percent(safeLoad)
+        self.severity = ThermalThresholdClassifier.classifyLoad(safeLoad)
+        self.clockMHz = sample.clockMHz
+        self.temperatureC = sample.temperatureC
+        self.powerWatts = sample.powerWatts
+        self.clockText = TelemetryFormatter.frequencyMHz(sample.clockMHz)
+        self.tempText = TelemetryFormatter.temperature(sample.temperatureC)
+        self.powerText = TelemetryFormatter.watts(sample.powerWatts)
+        let sanitized = CoreSample(
+            index: sample.index,
+            label: sample.label,
+            loadPercent: safeLoad,
+            clockMHz: sample.clockMHz,
+            temperatureC: sample.temperatureC,
+            powerWatts: sample.powerWatts
+        )
+        self.tooltipText = CoreTooltipFormatter.format(sanitized)
+        self.history = history
+        self.heatmapVisual = SiliconDieHeatmapMapper.map(safeLoad)
+    }
+}
+
+/// Read-only display item for the unified Thermals & Power card.
+public struct TemperatureDisplayItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let source: String
+    public let label: String
+    public let temperatureC: Double
+    public let tempText: String
+    public let severity: MetricSeverity
+    public let thermalBarRatio: Double
+
+    public init(index: Int, reading: TemperatureReading) {
+        self.id = "\(index)-\(reading.source)-\(reading.label)"
+        self.source = reading.source
+        self.label = reading.label
+        self.temperatureC = reading.temperatureC
+        self.tempText = TelemetryFormatter.temperature(reading.temperatureC)
+        self.severity = ThermalThresholdClassifier.classifyTemperature(reading.temperatureC)
+        self.thermalBarRatio = ThermalThresholdClassifier.computeThermalBarRatio(reading.temperatureC)
+    }
+}
+
+/// Read-only display item for a physical storage drive.
+public struct StorageDriveDisplayItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let tempText: String
+    public let tempSeverity: MetricSeverity
+    public let activeText: String
+
+    public init(index: Int, drive: StorageDriveTelemetry) {
+        self.id = "\(index)-\(drive.name)"
+        self.name = drive.name
+        self.tempText = TelemetryFormatter.temperature(drive.temperatureC)
+        self.tempSeverity = ThermalThresholdClassifier.classifyTemperature(drive.temperatureC)
+        self.activeText = TelemetryFormatter.percent(drive.activePercent)
+    }
+}
+
+/// Read-only display item for a cooling fan tachometer.
+public struct FanDisplayItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let rpmText: String
+
+    public init(index: Int, fan: FanReading) {
+        self.id = "\(index)-\(fan.name)"
+        self.name = fan.name
+        self.rpmText = TelemetryFormatter.rpm(fan.rpm)
+    }
+}
+
+/// Formatted row item for the Process Picker list.
+public struct ProcessRowItem: Identifiable, Equatable, Sendable {
+    public var id: Int { pid }
+    public let snapshot: ProcessMetricsSnapshot
+    public var pid: Int { snapshot.pid }
+    public var name: String { snapshot.name }
+    public let pidText: String
+    public let cpuText: String
+    public let cpuSeverity: MetricSeverity
+    public let memoryText: String
+    public let diskText: String
+    public let gpuText: String
+
+    public init(snapshot: ProcessMetricsSnapshot) {
+        self.snapshot = snapshot
+        self.pidText = String(snapshot.pid)
+        self.cpuText = TelemetryFormatter.percent(snapshot.cpuPercent, decimals: 1)
+        self.cpuSeverity = ThermalThresholdClassifier.classifyLoad(snapshot.cpuPercent)
+        self.memoryText = TelemetryFormatter.bytes(snapshot.workingSetBytes)
+        self.diskText = TelemetryFormatter.bytesPerSec(snapshot.diskBytesPerSec)
+        self.gpuText = snapshot.gpuPercent.map { TelemetryFormatter.percent($0, decimals: 1) } ?? TelemetryFormatter.unavailable
+    }
+}
+
+/// ViewModel for the keyboard-first Process Picker modal (`Cmd+P`).
+@MainActor
+public final class ProcessPickerViewModel: ObservableObject {
+    private let processProvider: ProcessTelemetryProviding
+    private var allProcesses: [ProcessMetricsSnapshot] = []
+
+    @Published public var searchQuery: String = "" {
+        didSet {
+            if oldValue != searchQuery {
+                rebuildFilteredList()
+            }
+        }
+    }
+    @Published public private(set) var sortColumn: ProcessSortColumn = .name
+    @Published public private(set) var filteredProcesses: [ProcessRowItem] = []
+    @Published public var selectedPid: Int?
+    @Published public private(set) var totalProcessCount: Int = 0
+    @Published public private(set) var isLoading: Bool = false
+
+    public var filteredCount: Int { filteredProcesses.count }
+
+    public init(processProvider: ProcessTelemetryProviding) {
+        self.processProvider = processProvider
+    }
+
+    public func refresh() async {
+        isLoading = allProcesses.isEmpty
+        defer { isLoading = false }
+        do {
+            let sampled = try await processProvider.sampleProcesses()
+            allProcesses = sampled
+            totalProcessCount = sampled.count
+            rebuildFilteredList()
+        } catch {
+            // Keep prior list cleanly on transient cancellation/sampling failure
+        }
+    }
+
+    public func cycleSortLeft() {
+        sortColumn = ProcessQueryEngine.cycleSort(sortColumn, delta: -1)
+        rebuildFilteredList()
+    }
+
+    public func cycleSortRight() {
+        sortColumn = ProcessQueryEngine.cycleSort(sortColumn, delta: 1)
+        rebuildFilteredList()
+    }
+
+    public func setSortColumn(_ column: ProcessSortColumn) {
+        sortColumn = column
+        rebuildFilteredList()
+    }
+
+    public func selectNext() {
+        guard !filteredProcesses.isEmpty else { return }
+        if let currentPid = selectedPid,
+           let idx = filteredProcesses.firstIndex(where: { $0.pid == currentPid }) {
+            let nextIdx = min(idx + 1, filteredProcesses.count - 1)
+            selectedPid = filteredProcesses[nextIdx].pid
+        } else {
+            selectedPid = filteredProcesses[0].pid
+        }
+    }
+
+    public func selectPrevious() {
+        guard !filteredProcesses.isEmpty else { return }
+        if let currentPid = selectedPid,
+           let idx = filteredProcesses.firstIndex(where: { $0.pid == currentPid }) {
+            let prevIdx = max(idx - 1, 0)
+            selectedPid = filteredProcesses[prevIdx].pid
+        } else {
+            selectedPid = filteredProcesses[0].pid
+        }
+    }
+
+    public func snapshot(for pid: Int) -> ProcessMetricsSnapshot? {
+        allProcesses.first(where: { $0.pid == pid })
+    }
+
+    private func rebuildFilteredList() {
+        let sorted = ProcessQueryEngine.filterAndSort(
+            processes: allProcesses,
+            query: searchQuery,
+            sortColumn: sortColumn
+        )
+        filteredProcesses = sorted.map(ProcessRowItem.init)
+
+        if let current = selectedPid, filteredProcesses.contains(where: { $0.pid == current }) {
+            return
+        }
+        selectedPid = filteredProcesses.first?.pid
+    }
+}
+
+/// ViewModel for the read-only live Process Detail modal (`Enter`).
+@MainActor
+public final class ProcessDetailViewModel: ObservableObject {
+    private let processProvider: ProcessTelemetryProviding
+    private var targetPid: Int?
+    private var lastKnown: ProcessMetricsSnapshot?
+
+    @Published public private(set) var name: String = TelemetryFormatter.unavailable
+    @Published public private(set) var pidText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var parentPidText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuSeverity: MetricSeverity = .unknown
+    @Published public private(set) var gpuText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var workingSetText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var privateRamText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var diskIoText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var uptimeText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var threadCountText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var handleCountText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var isExited: Bool = false
+
+    public var statusText: String { isExited ? "EXITED" : "RUNNING" }
+
+    public init(processProvider: ProcessTelemetryProviding) {
+        self.processProvider = processProvider
+    }
+
+    public func load(pid: Int, known: ProcessMetricsSnapshot?) async {
+        targetPid = pid
+        lastKnown = known
+        if let known {
+            apply(snapshot: known)
+        } else {
+            pidText = String(pid)
+        }
+        await refresh()
+    }
+
+    public func refresh() async {
+        guard let pid = targetPid else { return }
+        do {
+            if let sampled = try await processProvider.sampleSingleProcess(pid: pid, lastKnown: lastKnown) {
+                lastKnown = sampled
+                apply(snapshot: sampled)
+            } else if let prior = lastKnown {
+                let exited = prior.withExited(true)
+                lastKnown = exited
+                apply(snapshot: exited)
+            } else {
+                isExited = true
+            }
+        } catch {
+            // Preserve last known metrics on transient error
+        }
+    }
+
+    private func apply(snapshot: ProcessMetricsSnapshot) {
+        name = snapshot.name
+        pidText = String(snapshot.pid)
+        parentPidText = snapshot.parentPid.map(String.init) ?? TelemetryFormatter.unavailable
+        cpuText = TelemetryFormatter.percent(snapshot.cpuPercent, decimals: 1)
+        cpuSeverity = ThermalThresholdClassifier.classifyLoad(snapshot.cpuPercent)
+        gpuText = snapshot.gpuPercent.map { TelemetryFormatter.percent($0, decimals: 1) } ?? TelemetryFormatter.unavailable
+        workingSetText = TelemetryFormatter.bytes(snapshot.workingSetBytes)
+        privateRamText = TelemetryFormatter.bytes(snapshot.privateBytes)
+        diskIoText = TelemetryFormatter.bytesPerSec(snapshot.diskBytesPerSec)
+        uptimeText = TelemetryFormatter.uptime(snapshot.uptimeSeconds)
+        threadCountText = String(snapshot.threadCount)
+        handleCountText = String(snapshot.handleCount)
+        isExited = snapshot.isExited
+    }
+}
+
+/// Primary dashboard ViewModel matching Windows `DashboardViewModel` behavior identically.
+@MainActor
+public final class DashboardViewModel: ObservableObject {
+    private let telemetryProvider: TelemetryProviding
+    private let settingsStore: SettingsStoring
+    private var pollingTask: Task<Void, Never>?
+    private var latestSnapshot: SystemTelemetrySnapshot?
+    private var viewportWidth: Double = 1240.0
+    private var viewportHeight: Double = 720.0
+    private var contentSurfaceWidth: Double = 1240.0
+    private var contentSurfaceHeight: Double = 720.0
+
+    public var settings: AppSettings
+    public let historyStore: TelemetryHistoryStore
+    public let processPicker: ProcessPickerViewModel
+    public let processDetail: ProcessDetailViewModel
+
+    // Window & Preferences
+    @Published public private(set) var samplingIntervalMs: Int
+    @Published public private(set) var alwaysOnTop: Bool
+    @Published public private(set) var coreDisplayMode: CoreDisplayMode
+    @Published public private(set) var layoutMode: DashboardLayoutMode = .wide
+    @Published public private(set) var layoutDisposition: PackingDisposition = .leftAnchored
+    @Published public private(set) var currentPackingPlan: BentoPackingPlan = BentoGridPackingSolver.solve(viewportWidth: 1240, viewportHeight: 720, includeNpu: false)
+    @Published public private(set) var isPickerOpen: Bool = false
+    @Published public private(set) var isDetailOpen: Bool = false
+
+    // CPU
+    @Published public private(set) var cpuName: String = "CPU"
+    @Published public private(set) var coreCountSummary: String = TelemetryFormatter.unavailable
+    @Published public private(set) var hasDistinctLogicalThreads: Bool = false
+    @Published public private(set) var cpuLoadText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuSeverity: MetricSeverity = .unknown
+    @Published public private(set) var cpuClockText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuTempText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuTempSeverity: MetricSeverity = .unknown
+    @Published public private(set) var cpuPowerText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var cpuHistory: [Double?] = []
+    @Published public private(set) var coreTiles: [CoreTileItem] = []
+
+    // GPU
+    @Published public private(set) var gpuName: String = "GPU"
+    @Published public private(set) var gpuUtilText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuSeverity: MetricSeverity = .unknown
+    @Published public private(set) var gpuClockText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuTempText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuTempSeverity: MetricSeverity = .unknown
+    @Published public private(set) var gpuHotspotTempText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuPowerText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuVramText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuSharedMemText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var gpuHistory: [Double?] = []
+
+    // Memory
+    @Published public private(set) var memoryPercentText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var memorySeverity: MetricSeverity = .unknown
+    @Published public private(set) var memoryUsedTotalText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var memoryAvailableText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var memoryCommittedText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var memoryCachedText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var memoryHistory: [Double?] = []
+
+    // Thermals & Power
+    @Published public private(set) var peakTempText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var peakTempSeverity: MetricSeverity = .unknown
+    @Published public private(set) var peakTempBarRatio: Double = 0.0
+    @Published public private(set) var temperatures: [TemperatureDisplayItem] = []
+    @Published public private(set) var powerCpuText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var powerGpuText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var powerTotalText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var thermalsPowerMicroWattText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var fans: [FanDisplayItem] = []
+    @Published public private(set) var fansSummaryText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var batterySummaryText: String = "AC / Desktop"
+    @Published public private(set) var batteryPowerText: String = TelemetryFormatter.unavailable
+
+    // Storage
+    @Published public private(set) var storageReadText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var storageWriteText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var storageActiveText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var storageSeverity: MetricSeverity = .unknown
+    @Published public private(set) var storageDrives: [StorageDriveDisplayItem] = []
+    @Published public private(set) var storageReadHistory: [Double?] = []
+    @Published public private(set) var storageWriteHistory: [Double?] = []
+
+    // Network
+    @Published public private(set) var networkAdapterName: String = TelemetryFormatter.unavailable
+    @Published public private(set) var networkDownloadText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var networkUploadText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var networkLinkSpeedText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var networkStatusText: String = "Disconnected"
+    @Published public private(set) var networkDownloadHistory: [Double?] = []
+    @Published public private(set) var networkUploadHistory: [Double?] = []
+
+    // NPU
+    @Published public private(set) var hasNpu: Bool = false
+    @Published public private(set) var npuName: String = "NPU / AI Accelerator"
+    @Published public private(set) var npuUtilText: String = TelemetryFormatter.unavailable
+    @Published public private(set) var npuSeverity: MetricSeverity = .unknown
+    @Published public private(set) var npuHistory: [Double?] = []
+
+    // Collapsed-tile hover tooltips
+    @Published public private(set) var cpuTileTooltip: String = "CPU"
+    @Published public private(set) var gpuTileTooltip: String = "GPU"
+    @Published public private(set) var memoryTileTooltip: String = "Memory"
+    @Published public private(set) var thermalsPowerTileTooltip: String = "Thermals & Power"
+    @Published public private(set) var storageTileTooltip: String = "Storage"
+    @Published public private(set) var networkTileTooltip: String = "Network"
+    @Published public private(set) var npuTileTooltip: String = "NPU / AI"
+
+    public var isMiniStrip: Bool { layoutMode == .miniStrip }
+    public var isAnyModalOpen: Bool { isPickerOpen || isDetailOpen }
+    public var isFastCadence: Bool { samplingIntervalMs == AppSettings.fastIntervalMs }
+    public var isDefaultCadence: Bool { samplingIntervalMs == AppSettings.defaultIntervalMs }
+    public var isSlowCadence: Bool { samplingIntervalMs == AppSettings.slowIntervalMs }
+
+    public init(
+        telemetryProvider: TelemetryProviding,
+        processProvider: ProcessTelemetryProviding,
+        settingsStore: SettingsStoring,
+        autoStartPolling: Bool = true
+    ) {
+        self.telemetryProvider = telemetryProvider
+        self.settingsStore = settingsStore
+
+        var loaded = settingsStore.load()
+        loaded.samplingIntervalMs = AppSettings.normalizeSamplingIntervalMs(loaded.samplingIntervalMs)
+        self.settings = loaded
+        self.samplingIntervalMs = loaded.samplingIntervalMs
+        self.alwaysOnTop = loaded.alwaysOnTop
+        self.coreDisplayMode = loaded.coreDisplayMode
+
+        self.historyStore = TelemetryHistoryStore(samplingIntervalMs: loaded.samplingIntervalMs)
+        self.processPicker = ProcessPickerViewModel(processProvider: processProvider)
+        self.processDetail = ProcessDetailViewModel(processProvider: processProvider)
+
+        updateViewportSize(width: loaded.windowWidth, height: max(1.0, loaded.windowHeight - 34.0))
+
+        if autoStartPolling {
+            startPolling()
+        }
+    }
+
+    public func startPolling() {
+        guard pollingTask == nil else { return }
+        pollingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { break }
+                await self.sampleOnce()
+                let intervalMs = self.samplingIntervalMs
+                try? await Task.sleep(nanoseconds: UInt64(intervalMs) * 1_000_000)
+            }
+        }
+    }
+
+    public func stopPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
+    public func sampleOnce() async {
+        do {
+            let snapshot = try await telemetryProvider.sample()
+            applyTelemetrySnapshot(snapshot)
+
+            if isPickerOpen {
+                await processPicker.refresh()
+            } else if isDetailOpen {
+                await processDetail.refresh()
+            }
+        } catch {
+            // Keep prior snapshot intact on transient errors
+        }
+    }
+
+    public func setSamplingInterval(_ ms: Int) {
+        let normalized = AppSettings.normalizeSamplingIntervalMs(ms)
+        let changed = normalized != samplingIntervalMs
+        samplingIntervalMs = normalized
+        settings.samplingIntervalMs = normalized
+        historyStore.resizeForInterval(normalized)
+        refreshHistoriesFromStore()
+        settingsStore.save(settings)
+
+        if changed && pollingTask != nil {
+            stopPolling()
+            startPolling()
+        }
+    }
+
+    public func toggleAlwaysOnTop() {
+        alwaysOnTop.toggle()
+        settings.alwaysOnTop = alwaysOnTop
+        settingsStore.save(settings)
+    }
+
+    public func setCoreDisplayMode(_ mode: CoreDisplayMode) {
+        coreDisplayMode = mode
+        settings.coreDisplayMode = mode
+        settingsStore.save(settings)
+        if let latest = latestSnapshot {
+            refreshCoreTiles(latest)
+        }
+    }
+
+    public func openProcessPicker() async {
+        isDetailOpen = false
+        isPickerOpen = true
+        await processPicker.refresh()
+    }
+
+    public func openProcessDetail(pid: Int) async {
+        let known = processPicker.snapshot(for: pid)
+        isPickerOpen = false
+        isDetailOpen = true
+        await processDetail.load(pid: pid, known: known)
+    }
+
+    public func closeActiveModal() {
+        if isDetailOpen {
+            isDetailOpen = false
+        } else if isPickerOpen {
+            isPickerOpen = false
+        }
+    }
+
+    public func updateViewportSize(width: Double, height: Double) {
+        viewportWidth = (width.isFinite && width > 0) ? width : 1240.0
+        viewportHeight = (height.isFinite && height > 0) ? height : 720.0
+        contentSurfaceWidth = viewportWidth
+        contentSurfaceHeight = viewportHeight
+        layoutMode = LayoutModeResolver.resolve(width: viewportWidth)
+        updatePackingPlan()
+    }
+
+    public func updateContentSurfaceSize(width: Double, height: Double) {
+        contentSurfaceWidth = (width.isFinite && width > 0) ? width : viewportWidth
+        contentSurfaceHeight = (height.isFinite && height > 0) ? height : viewportHeight
+        updatePackingPlan()
+    }
+
+    public func saveWindowBounds(left: Double, top: Double, width: Double, height: Double) {
+        guard left.isFinite, top.isFinite, width.isFinite, height.isFinite else { return }
+        settings.windowLeft = left
+        settings.windowTop = top
+        settings.windowWidth = max(WindowBoundsClamper.minWidth, width)
+        settings.windowHeight = max(WindowBoundsClamper.minHeight, height)
+        settingsStore.save(settings)
+    }
+
+    public func applyTelemetrySnapshot(_ snapshot: SystemTelemetrySnapshot) {
+        latestSnapshot = snapshot
+        historyStore.recordSnapshot(snapshot)
+
+        // CPU
+        let cpu = snapshot.cpu
+        cpuName = cpu.name
+        hasDistinctLogicalThreads = cpu.logicalThreadCount > cpu.physicalCoreCount && cpu.physicalCoreCount > 0
+        coreCountSummary = cpu.physicalCoreCount == cpu.logicalThreadCount
+            ? "\(cpu.physicalCoreCount)C"
+            : "\(cpu.physicalCoreCount)C / \(cpu.logicalThreadCount)T"
+        cpuLoadText = TelemetryFormatter.percent(cpu.totalLoadPercent)
+        cpuSeverity = ThermalThresholdClassifier.classifyLoad(cpu.totalLoadPercent)
+        cpuClockText = TelemetryFormatter.frequencyMHz(cpu.clockMHz)
+        cpuTempText = TelemetryFormatter.temperature(cpu.packageTempC)
+        cpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(cpu.packageTempC)
+        cpuPowerText = TelemetryFormatter.watts(cpu.powerWatts)
+        refreshCoreTiles(snapshot)
+
+        // GPU
+        let gpu = snapshot.gpu
+        gpuName = gpu.name
+        gpuUtilText = TelemetryFormatter.percent(gpu.utilizationPercent)
+        gpuSeverity = ThermalThresholdClassifier.classifyLoad(gpu.utilizationPercent)
+        gpuClockText = TelemetryFormatter.frequencyMHz(gpu.coreClockMHz)
+        gpuTempText = TelemetryFormatter.temperature(gpu.temperatureC)
+        gpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(gpu.temperatureC)
+        gpuHotspotTempText = TelemetryFormatter.temperature(gpu.hotspotTempC)
+        gpuPowerText = TelemetryFormatter.gpuPower(gpu.powerWatts, isSharedPackagePower: gpu.isSharedPackagePower, compact: false)
+        gpuVramText = Self.formatVram(usedMb: gpu.vramUsedMB, totalMb: gpu.vramTotalMB)
+        gpuSharedMemText = TelemetryFormatter.megabytes(gpu.sharedMemoryUsedMB)
+
+        // Memory
+        let mem = snapshot.memory
+        memoryPercentText = TelemetryFormatter.percent(mem.usedPercent)
+        memorySeverity = ThermalThresholdClassifier.classifyLoad(mem.usedPercent)
+        memoryUsedTotalText = "\(TelemetryFormatter.formatFixedAwayFromZero(mem.usedGB, decimals: 1)) / \(TelemetryFormatter.formatFixedAwayFromZero(mem.totalGB, decimals: 1)) GB"
+        memoryAvailableText = "\(TelemetryFormatter.formatFixedAwayFromZero(mem.availableGB, decimals: 1)) GB"
+        memoryCommittedText = Self.formatCommitted(committedGb: mem.committedGB, limitGb: mem.commitLimitGB)
+        memoryCachedText = mem.cachedGB.map { "\(TelemetryFormatter.formatFixedAwayFromZero($0, decimals: 1)) GB" } ?? TelemetryFormatter.unavailable
+
+        // Thermals & Power
+        temperatures = snapshot.temperatures.enumerated().map { TemperatureDisplayItem(index: $0.offset, reading: $0.element) }
+        let peakTemp = snapshot.temperatures.map(\.temperatureC).max() ?? cpu.packageTempC ?? gpu.temperatureC
+        peakTempText = TelemetryFormatter.temperature(peakTemp)
+        peakTempSeverity = ThermalThresholdClassifier.classifyTemperature(peakTemp)
+        peakTempBarRatio = ThermalThresholdClassifier.computeThermalBarRatio(peakTemp)
+
+        let power = snapshot.powerCooling
+        powerCpuText = TelemetryFormatter.watts(power.cpuPowerWatts)
+        powerGpuText = TelemetryFormatter.gpuPower(power.gpuPowerWatts ?? gpu.powerWatts, isSharedPackagePower: gpu.isSharedPackagePower, compact: true)
+        powerTotalText = TelemetryFormatter.watts(power.totalSystemWatts)
+        let microWattValue = power.totalSystemWatts ?? power.cpuPowerWatts ?? power.gpuPowerWatts
+        thermalsPowerMicroWattText = TelemetryFormatter.watts(microWattValue)
+
+        fans = power.fans.enumerated().map { FanDisplayItem(index: $0.offset, fan: $0.element) }
+        fansSummaryText = fans.first?.rpmText ?? TelemetryFormatter.unavailable
+
+        let bat = power.battery
+        let batChargeText = bat.isPresent ? TelemetryFormatter.percent(bat.chargePercent) : TelemetryFormatter.unavailable
+        let batStatusText: String
+        if bat.isPresent, let status = bat.statusText, !status.trimmingCharacters(in: .whitespaces).isEmpty {
+            batStatusText = status
+        } else if bat.isPresent {
+            batStatusText = (bat.isCharging == true) ? "Charging" : "Discharging"
+        } else {
+            batStatusText = "AC Power"
+        }
+        batteryPowerText = (bat.isPresent && bat.powerWatts != nil) ? TelemetryFormatter.watts(abs(bat.powerWatts!)) : TelemetryFormatter.unavailable
+        batterySummaryText = bat.isPresent ? "\(batChargeText) (\(batStatusText))" : "AC / Desktop"
+
+        // Storage
+        let sto = snapshot.storage
+        storageReadText = TelemetryFormatter.bytesPerSec(sto.totalReadBytesPerSec)
+        storageWriteText = TelemetryFormatter.bytesPerSec(sto.totalWriteBytesPerSec)
+        storageActiveText = TelemetryFormatter.percent(sto.maxActivePercent)
+        storageSeverity = ThermalThresholdClassifier.classifyLoad(sto.maxActivePercent)
+        storageDrives = sto.drives.enumerated().map { StorageDriveDisplayItem(index: $0.offset, drive: $0.element) }
+
+        // Network
+        let net = snapshot.network
+        networkAdapterName = net.adapterName
+        networkDownloadText = TelemetryFormatter.networkRate(net.downloadBytesPerSec)
+        networkUploadText = TelemetryFormatter.networkRate(net.uploadBytesPerSec)
+        networkLinkSpeedText = net.linkSpeedText ?? TelemetryFormatter.unavailable
+        networkStatusText = net.isConnected ? "Connected" : "Disconnected"
+
+        // NPU
+        let npu = snapshot.npu
+        hasNpu = npu.isAvailable
+        npuName = (npu.isAvailable && !(npu.name ?? "").isEmpty) ? npu.name! : "NPU / AI Accelerator"
+        npuUtilText = npu.isAvailable ? TelemetryFormatter.percent(npu.utilizationPercent) : TelemetryFormatter.unavailable
+        npuSeverity = npu.isAvailable ? ThermalThresholdClassifier.classifyLoad(npu.utilizationPercent) : .unknown
+
+        refreshHistoriesFromStore()
+        updatePackingPlan()
+        updateTileTooltips()
+    }
+
+    private func refreshCoreTiles(_ snapshot: SystemTelemetrySnapshot) {
+        let sourceCores: [CoreSample]
+        if coreDisplayMode == .physical {
+            sourceCores = !snapshot.cpu.physicalCores.isEmpty
+                ? snapshot.cpu.physicalCores
+                : CoreAggregator.aggregatePhysicalCores(logicalThreads: snapshot.cpu.logicalThreads, physicalCoreCount: snapshot.cpu.physicalCoreCount)
+        } else {
+            sourceCores = snapshot.cpu.logicalThreads
+        }
+
+        coreTiles = sourceCores.map { sample in
+            CoreTileItem(sample: sample, history: historyStore.getCoreHistory(mode: coreDisplayMode, coreIndex: sample.index))
+        }
+    }
+
+    private func refreshHistoriesFromStore() {
+        cpuHistory = historyStore.getCpuHistory()
+        gpuHistory = historyStore.getGpuHistory()
+        memoryHistory = historyStore.getMemoryHistory()
+        storageReadHistory = historyStore.getStorageReadHistory()
+        storageWriteHistory = historyStore.getStorageWriteHistory()
+        networkDownloadHistory = historyStore.getNetworkDownloadHistory()
+        networkUploadHistory = historyStore.getNetworkUploadHistory()
+        npuHistory = historyStore.getNpuHistory()
+    }
+
+    private func updatePackingPlan() {
+        let allowMini = layoutMode == .miniStrip
+        let plan = BentoGridPackingSolver.solve(
+            viewportWidth: contentSurfaceWidth,
+            viewportHeight: contentSurfaceHeight,
+            includeNpu: hasNpu,
+            allowMiniStrip: allowMini
+        )
+        currentPackingPlan = plan
+        layoutDisposition = plan.disposition
+    }
+
+    private func updateTileTooltips() {
+        let isSharedApu = latestSnapshot.map {
+            ($0.powerCooling.gpuPowerWatts ?? $0.gpu.powerWatts) == nil && $0.gpu.isSharedPackagePower
+        } ?? false
+
+        let gpuPowerTip = isSharedApu ? "Shared with CPU Package (\(powerCpuText))" : gpuPowerText
+
+        cpuTileTooltip = "\(cpuName) (\(coreCountSummary))\nLoad: \(cpuLoadText)  •  Clock: \(cpuClockText)  •  Temp: \(cpuTempText)  •  Power: \(cpuPowerText)"
+        gpuTileTooltip = "\(gpuName)\nUtil: \(gpuUtilText)  •  Temp: \(gpuTempText) (Hotspot: \(gpuHotspotTempText))\nClock: \(gpuClockText)  •  Power: \(gpuPowerTip)\nVRAM: \(gpuVramText)  •  Shared: \(gpuSharedMemText)"
+        memoryTileTooltip = "Memory: \(memoryPercentText) (\(memoryUsedTotalText))\nAvailable: \(memoryAvailableText)  •  Committed: \(memoryCommittedText)  •  Cached: \(memoryCachedText)"
+
+        let tempLines = temperatures.isEmpty
+            ? "  No thermal sensors exposed (—)"
+            : temperatures.map { "  \($0.source) • \($0.label): \($0.tempText)" }.joined(separator: "\n")
+        let fanLines = fans.isEmpty
+            ? TelemetryFormatter.unavailable
+            : fans.map { "\($0.name): \($0.rpmText)" }.joined(separator: ", ")
+        thermalsPowerTileTooltip = "Thermals & Power (Peak \(peakTempText))\nCPU: \(powerCpuText)  •  GPU: \(gpuPowerTip)  •  System: \(powerTotalText)\nSensors:\n\(tempLines)\nFans: \(fanLines)\nBattery: \(batterySummaryText) (\(batteryPowerText))"
+
+        let driveLines = storageDrives.isEmpty
+            ? ""
+            : "\n" + storageDrives.map { "  \($0.name): Active \($0.activeText) • \($0.tempText)" }.joined(separator: "\n")
+        storageTileTooltip = "Storage (Active \(storageActiveText))\nRead: \(storageReadText)  •  Write: \(storageWriteText)\(driveLines)"
+
+        networkTileTooltip = "Network (\(networkStatusText))\nDown: \(networkDownloadText)  •  Up: \(networkUploadText)\nAdapter: \(networkAdapterName)  •  Link: \(networkLinkSpeedText)"
+        npuTileTooltip = "\(npuName)\nUtilization: \(npuUtilText)"
+    }
+
+    private static func formatVram(usedMb: Double?, totalMb: Double?) -> String {
+        let used = TelemetryFormatter.megabytes(usedMb)
+        if used == TelemetryFormatter.unavailable { return TelemetryFormatter.unavailable }
+        let total = TelemetryFormatter.megabytes(totalMb)
+        return total == TelemetryFormatter.unavailable ? used : "\(used) / \(total)"
+    }
+
+    private static func formatCommitted(committedGb: Double?, limitGb: Double?) -> String {
+        guard let c = committedGb, c.isFinite, c >= 0 else { return TelemetryFormatter.unavailable }
+        if let l = limitGb, l.isFinite, l > 0 {
+            return "\(TelemetryFormatter.formatFixedAwayFromZero(c, decimals: 1)) / \(TelemetryFormatter.formatFixedAwayFromZero(l, decimals: 1)) GB"
+        }
+        return "\(TelemetryFormatter.formatFixedAwayFromZero(c, decimals: 1)) GB"
+    }
+}

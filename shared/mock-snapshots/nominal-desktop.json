@@ -1,0 +1,128 @@
+{
+  "name": "nominal-desktop",
+  "description": "Balanced 12-core/24-thread desktop workload without NPU (6 tiles)",
+  "snapshot": {
+    "timestampUtc": "2026-12-18T18:00:00Z",
+    "uptimeSeconds": 18432,
+    "processCount": 248,
+    "threadCount": 3120,
+    "isElevated": true,
+    "hasHardwareSensors": true,
+    "cpu": {
+      "name": "AMD Ryzen 9 9900X",
+      "totalLoadPercent": 34.5,
+      "clockMHz": 4650,
+      "packageTempC": 58.2,
+      "powerWatts": 64.8,
+      "physicalCoreCount": 12,
+      "logicalThreadCount": 24,
+      "physicalCores": [
+        { "index": 0, "label": "C0", "loadPercent": 62.0, "clockMHz": 4950, "temperatureC": 61.0, "powerWatts": 6.4 },
+        { "index": 1, "label": "C1", "loadPercent": 48.0, "clockMHz": 4800, "temperatureC": 59.0, "powerWatts": 5.2 },
+        { "index": 2, "label": "C2", "loadPercent": 41.0, "clockMHz": 4750, "temperatureC": 58.0, "powerWatts": 4.9 },
+        { "index": 3, "label": "C3", "loadPercent": 35.0, "clockMHz": 4700, "temperatureC": 57.0, "powerWatts": 4.5 },
+        { "index": 4, "label": "C4", "loadPercent": 29.0, "clockMHz": 4600, "temperatureC": 56.0, "powerWatts": 4.1 },
+        { "index": 5, "label": "C5", "loadPercent": 24.0, "clockMHz": 4550, "temperatureC": 55.0, "powerWatts": 3.8 },
+        { "index": 6, "label": "C6", "loadPercent": 52.0, "clockMHz": 4850, "temperatureC": 60.0, "powerWatts": 5.7 },
+        { "index": 7, "label": "C7", "loadPercent": 38.0, "clockMHz": 4720, "temperatureC": 57.0, "powerWatts": 4.6 },
+        { "index": 8, "label": "C8", "loadPercent": 26.0, "clockMHz": 4500, "temperatureC": 55.0, "powerWatts": 3.9 },
+        { "index": 9, "label": "C9", "loadPercent": 19.0, "clockMHz": 4400, "temperatureC": 54.0, "powerWatts": 3.2 },
+        { "index": 10, "label": "C10", "loadPercent": 22.0, "clockMHz": 4450, "temperatureC": 54.0, "powerWatts": 3.5 },
+        { "index": 11, "label": "C11", "loadPercent": 18.0, "clockMHz": 4380, "temperatureC": 53.0, "powerWatts": 3.1 }
+      ],
+      "logicalThreads": [
+        { "index": 0, "label": "T0", "loadPercent": 70.0, "clockMHz": 4950, "temperatureC": 61.0, "powerWatts": 6.4 },
+        { "index": 1, "label": "T1", "loadPercent": 54.0, "clockMHz": 4950, "temperatureC": 61.0, "powerWatts": 6.4 },
+        { "index": 2, "label": "T2", "loadPercent": 52.0, "clockMHz": 4800, "temperatureC": 59.0, "powerWatts": 5.2 },
+        { "index": 3, "label": "T3", "loadPercent": 44.0, "clockMHz": 4800, "temperatureC": 59.0, "powerWatts": 5.2 },
+        { "index": 4, "label": "T4", "loadPercent": 45.0, "clockMHz": 4750, "temperatureC": 58.0, "powerWatts": 4.9 },
+        { "index": 5, "label": "T5", "loadPercent": 37.0, "clockMHz": 4750, "temperatureC": 58.0, "powerWatts": 4.9 },
+        { "index": 6, "label": "T6", "loadPercent": 40.0, "clockMHz": 4700, "temperatureC": 57.0, "powerWatts": 4.5 },
+        { "index": 7, "label": "T7", "loadPercent": 30.0, "clockMHz": 4700, "temperatureC": 57.0, "powerWatts": 4.5 },
+        { "index": 8, "label": "T8", "loadPercent": 34.0, "clockMHz": 4600, "temperatureC": 56.0, "powerWatts": 4.1 },
+        { "index": 9, "label": "T9", "loadPercent": 24.0, "clockMHz": 4600, "temperatureC": 56.0, "powerWatts": 4.1 },
+        { "index": 10, "label": "T10", "loadPercent": 28.0, "clockMHz": 4550, "temperatureC": 55.0, "powerWatts": 3.8 },
+        { "index": 11, "label": "T11", "loadPercent": 20.0, "clockMHz": 4550, "temperatureC": 55.0, "powerWatts": 3.8 },
+        { "index": 12, "label": "T12", "loadPercent": 58.0, "clockMHz": 4850, "temperatureC": 60.0, "powerWatts": 5.7 },
+        { "index": 13, "label": "T13", "loadPercent": 46.0, "clockMHz": 4850, "temperatureC": 60.0, "powerWatts": 5.7 },
+        { "index": 14, "label": "T14", "loadPercent": 42.0, "clockMHz": 4720, "temperatureC": 57.0, "powerWatts": 4.6 },
+        { "index": 15, "label": "T15", "loadPercent": 34.0, "clockMHz": 4720, "temperatureC": 57.0, "powerWatts": 4.6 },
+        { "index": 16, "label": "T16", "loadPercent": 30.0, "clockMHz": 4500, "temperatureC": 55.0, "powerWatts": 3.9 },
+        { "index": 17, "label": "T17", "loadPercent": 22.0, "clockMHz": 4500, "temperatureC": 55.0, "powerWatts": 3.9 },
+        { "index": 18, "label": "T18", "loadPercent": 22.0, "clockMHz": 4400, "temperatureC": 54.0, "powerWatts": 3.2 },
+        { "index": 19, "label": "T19", "loadPercent": 16.0, "clockMHz": 4400, "temperatureC": 54.0, "powerWatts": 3.2 },
+        { "index": 20, "label": "T20", "loadPercent": 26.0, "clockMHz": 4450, "temperatureC": 54.0, "powerWatts": 3.5 },
+        { "index": 21, "label": "T21", "loadPercent": 18.0, "clockMHz": 4450, "temperatureC": 54.0, "powerWatts": 3.5 },
+        { "index": 22, "label": "T22", "loadPercent": 20.0, "clockMHz": 4380, "temperatureC": 53.0, "powerWatts": 3.1 },
+        { "index": 23, "label": "T23", "loadPercent": 16.0, "clockMHz": 4380, "temperatureC": 53.0, "powerWatts": 3.1 }
+      ]
+    },
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 4080",
+      "utilizationPercent": 42.0,
+      "coreClockMHz": 2520,
+      "temperatureC": 54.0,
+      "hotspotTempC": 66.0,
+      "powerWatts": 128.4,
+      "vramUsedMB": 5120,
+      "vramTotalMB": 16384,
+      "sharedMemoryUsedMB": 512,
+      "isSharedPackagePower": false
+    },
+    "memory": {
+      "usedGB": 21.4,
+      "totalGB": 64.0,
+      "availableGB": 42.6,
+      "committedGB": 26.2,
+      "commitLimitGB": 72.0,
+      "cachedGB": 14.8,
+      "usedPercent": 33.4
+    },
+    "temperatures": [
+      { "source": "CPU", "label": "Package", "temperatureC": 58.2 },
+      { "source": "GPU", "label": "Core", "temperatureC": 54.0 },
+      { "source": "NVMe", "label": "Samsung 990 PRO", "temperatureC": 41.0 }
+    ],
+    "powerCooling": {
+      "cpuPowerWatts": 64.8,
+      "gpuPowerWatts": 128.4,
+      "totalSystemWatts": null,
+      "fans": [
+        { "name": "CPU Fan", "rpm": 1280 },
+        { "name": "GPU Fan", "rpm": 1450 }
+      ],
+      "battery": {
+        "isPresent": false,
+        "chargePercent": null,
+        "powerWatts": null,
+        "isCharging": null,
+        "statusText": null
+      }
+    },
+    "storage": {
+      "totalReadBytesPerSec": 148897792,
+      "totalWriteBytesPerSec": 54525952,
+      "maxActivePercent": 18.0,
+      "drives": [
+        { "name": "Samsung 990 PRO 2TB", "temperatureC": 41.0, "readBytesPerSec": 148897792, "writeBytesPerSec": 54525952, "activePercent": 18.0 }
+      ]
+    },
+    "network": {
+      "adapterName": "Ethernet 2.5GbE",
+      "downloadBytesPerSec": 15728640,
+      "uploadBytesPerSec": 2621440,
+      "linkSpeedText": "2.5 Gbps",
+      "isConnected": true
+    },
+    "npu": {
+      "isAvailable": false,
+      "name": null,
+      "utilizationPercent": null
+    }
+  },
+  "processes": [
+    { "pid": 1024, "parentPid": 1, "name": "Code", "cpuPercent": 12.4, "workingSetBytes": 985661440, "privateBytes": 734003200, "diskBytesPerSec": 4194304, "gpuPercent": 8.2, "threadCount": 42, "handleCount": 1420, "uptimeSeconds": 7200, "isExited": false },
+    { "pid": 2048, "parentPid": 1, "name": "Chrome", "cpuPercent": 18.6, "workingSetBytes": 1610612736, "privateBytes": 1288490188, "diskBytesPerSec": 12582912, "gpuPercent": 14.5, "threadCount": 64, "handleCount": 2180, "uptimeSeconds": 10800, "isExited": false },
+    { "pid": 3096, "parentPid": 1024, "name": "dotnet", "cpuPercent": 24.1, "workingSetBytes": 429496729, "privateBytes": 314572800, "diskBytesPerSec": 18874368, "gpuPercent": null, "threadCount": 28, "handleCount": 640, "uptimeSeconds": 900, "isExited": false }
+  ]
+}

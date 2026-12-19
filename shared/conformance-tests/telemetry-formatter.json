@@ -1,0 +1,476 @@
+{
+  "schemaVersion": 1,
+  "percentCases": [
+    {
+      "value": null,
+      "decimals": 0,
+      "expected": "\u2014"
+    },
+    {
+      "value": -5,
+      "decimals": 0,
+      "expected": "0%"
+    },
+    {
+      "value": 0,
+      "decimals": 0,
+      "expected": "0%"
+    },
+    {
+      "value": 12.45,
+      "decimals": 0,
+      "expected": "12%"
+    },
+    {
+      "value": 12.5,
+      "decimals": 0,
+      "expected": "12%"
+    },
+    {
+      "value": 12.55,
+      "decimals": 1,
+      "expected": "12.6%"
+    },
+    {
+      "value": 45.67,
+      "decimals": 1,
+      "expected": "45.7%"
+    },
+    {
+      "value": 99.96,
+      "decimals": 1,
+      "expected": "100.0%"
+    },
+    {
+      "value": 100,
+      "decimals": 0,
+      "expected": "100%"
+    },
+    {
+      "value": 120,
+      "decimals": 0,
+      "expected": "100%"
+    }
+  ],
+  "temperatureCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0\u00B0C"
+    },
+    {
+      "value": 41.4,
+      "expected": "41\u00B0C"
+    },
+    {
+      "value": 41.5,
+      "expected": "42\u00B0C"
+    },
+    {
+      "value": 42.5,
+      "expected": "42\u00B0C"
+    },
+    {
+      "value": 58.6,
+      "expected": "59\u00B0C"
+    },
+    {
+      "value": 87.5,
+      "expected": "88\u00B0C"
+    },
+    {
+      "value": 100,
+      "expected": "100\u00B0C"
+    }
+  ],
+  "wattsCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0.0 W"
+    },
+    {
+      "value": 3.25,
+      "expected": "3.3 W"
+    },
+    {
+      "value": 12.34,
+      "expected": "12.3 W"
+    },
+    {
+      "value": 48.2,
+      "expected": "48.2 W"
+    },
+    {
+      "value": 128.46,
+      "expected": "128.5 W"
+    }
+  ],
+  "gpuPowerCases": [
+    {
+      "watts": 45.2,
+      "isSharedPackagePower": false,
+      "compact": false,
+      "expected": "45.2 W"
+    },
+    {
+      "watts": 45.2,
+      "isSharedPackagePower": true,
+      "compact": true,
+      "expected": "45.2 W"
+    },
+    {
+      "watts": null,
+      "isSharedPackagePower": true,
+      "compact": false,
+      "expected": "Shared (APU)"
+    },
+    {
+      "watts": null,
+      "isSharedPackagePower": true,
+      "compact": true,
+      "expected": "APU"
+    },
+    {
+      "watts": null,
+      "isSharedPackagePower": false,
+      "compact": false,
+      "expected": "\u2014"
+    },
+    {
+      "watts": null,
+      "isSharedPackagePower": false,
+      "compact": true,
+      "expected": "\u2014"
+    }
+  ],
+  "frequencyCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -100,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "\u2014"
+    },
+    {
+      "value": 850,
+      "expected": "850 MHz"
+    },
+    {
+      "value": 999.4,
+      "expected": "999 MHz"
+    },
+    {
+      "value": 1000,
+      "expected": "1.00 GHz"
+    },
+    {
+      "value": 1580,
+      "expected": "1.58 GHz"
+    },
+    {
+      "value": 4650,
+      "expected": "4.65 GHz"
+    },
+    {
+      "value": 5425,
+      "expected": "5.43 GHz"
+    }
+  ],
+  "bytesCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -1,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0 B"
+    },
+    {
+      "value": 512,
+      "expected": "512 B"
+    },
+    {
+      "value": 1024,
+      "expected": "1 KB"
+    },
+    {
+      "value": 15360,
+      "expected": "15 KB"
+    },
+    {
+      "value": 1048576,
+      "expected": "1.0 MB"
+    },
+    {
+      "value": 62914560,
+      "expected": "60.0 MB"
+    },
+    {
+      "value": 1073741824,
+      "expected": "1.00 GB"
+    },
+    {
+      "value": 9663676416,
+      "expected": "9.00 GB"
+    }
+  ],
+  "megabytesCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -5,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0 MB"
+    },
+    {
+      "value": 512,
+      "expected": "512 MB"
+    },
+    {
+      "value": 1023,
+      "expected": "1023 MB"
+    },
+    {
+      "value": 1024,
+      "expected": "1.0 GB"
+    },
+    {
+      "value": 2048,
+      "expected": "2.0 GB"
+    },
+    {
+      "value": 3584,
+      "expected": "3.5 GB"
+    },
+    {
+      "value": 16384,
+      "expected": "16.0 GB"
+    }
+  ],
+  "bytesPerSecCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -1,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0 B/s"
+    },
+    {
+      "value": 750,
+      "expected": "750 B/s"
+    },
+    {
+      "value": 1024,
+      "expected": "1 KB/s"
+    },
+    {
+      "value": 512000,
+      "expected": "500 KB/s"
+    },
+    {
+      "value": 1048576,
+      "expected": "1.0 MB/s"
+    },
+    {
+      "value": 54525952,
+      "expected": "52.0 MB/s"
+    },
+    {
+      "value": 1073741824,
+      "expected": "1.00 GB/s"
+    },
+    {
+      "value": 1825361100,
+      "expected": "1.70 GB/s"
+    }
+  ],
+  "networkRateCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -1,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0 bps"
+    },
+    {
+      "value": 50,
+      "expected": "400 bps"
+    },
+    {
+      "value": 125,
+      "expected": "1 Kbps"
+    },
+    {
+      "value": 64000,
+      "expected": "512 Kbps"
+    },
+    {
+      "value": 125000,
+      "expected": "1.0 Mbps"
+    },
+    {
+      "value": 15728640,
+      "expected": "125.8 Mbps"
+    },
+    {
+      "value": 125000000,
+      "expected": "1.00 Gbps"
+    },
+    {
+      "value": 312500000,
+      "expected": "2.50 Gbps"
+    }
+  ],
+  "rpmCases": [
+    {
+      "value": null,
+      "expected": "\u2014"
+    },
+    {
+      "value": -10,
+      "expected": "\u2014"
+    },
+    {
+      "value": 0,
+      "expected": "0 RPM"
+    },
+    {
+      "value": 850,
+      "expected": "850 RPM"
+    },
+    {
+      "value": 1280,
+      "expected": "1,280 RPM"
+    },
+    {
+      "value": 1850.5,
+      "expected": "1,850 RPM"
+    },
+    {
+      "value": 1851.5,
+      "expected": "1,852 RPM"
+    },
+    {
+      "value": 3850,
+      "expected": "3,850 RPM"
+    }
+  ],
+  "uptimeCases": [
+    {
+      "seconds": null,
+      "expected": "\u2014"
+    },
+    {
+      "seconds": -5,
+      "expected": "\u2014"
+    },
+    {
+      "seconds": 0,
+      "expected": "00:00:00"
+    },
+    {
+      "seconds": 65,
+      "expected": "00:01:05"
+    },
+    {
+      "seconds": 3661,
+      "expected": "01:01:01"
+    },
+    {
+      "seconds": 86400,
+      "expected": "1d 00:00:00"
+    },
+    {
+      "seconds": 172985,
+      "expected": "2d 00:03:05"
+    }
+  ],
+  "coreTooltipCases": [
+    {
+      "sample": {
+        "index": 0,
+        "label": "C0",
+        "loadPercent": 62,
+        "clockMHz": 4950,
+        "temperatureC": 61,
+        "powerWatts": 6.4
+      },
+      "expected": "C0  \u2022  Load: 62%  \u2022  Clock: 4.95 GHz  \u2022  Temp: 61\u00B0C  \u2022  Power: 6.4 W"
+    },
+    {
+      "sample": {
+        "index": 1,
+        "label": "C1",
+        "loadPercent": 91.5,
+        "clockMHz": 4700,
+        "temperatureC": null,
+        "powerWatts": 4.6
+      },
+      "expected": "C1  \u2022  Load: 92%  \u2022  Clock: 4.70 GHz  \u2022  Power: 4.6 W"
+    },
+    {
+      "sample": {
+        "index": 2,
+        "label": "E0",
+        "loadPercent": 24,
+        "clockMHz": 2590,
+        "temperatureC": 54,
+        "powerWatts": null
+      },
+      "expected": "E0  \u2022  Load: 24%  \u2022  Clock: 2.59 GHz  \u2022  Temp: 54\u00B0C"
+    },
+    {
+      "sample": {
+        "index": 3,
+        "label": "T3",
+        "loadPercent": 12,
+        "clockMHz": null,
+        "temperatureC": null,
+        "powerWatts": null
+      },
+      "expected": "T3  \u2022  Load: 12%  \u2022  Clock: \u2014"
+    },
+    {
+      "sample": {
+        "index": 4,
+        "label": "C4",
+        "loadPercent": 50,
+        "clockMHz": 3800,
+        "temperatureC": null,
+        "powerWatts": 0
+      },
+      "expected": "C4  \u2022  Load: 50%  \u2022  Clock: 3.80 GHz"
+    }
+  ]
+}

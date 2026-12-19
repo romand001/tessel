@@ -1,0 +1,89 @@
+{
+  "name": "missing-sensors",
+  "description": "Unprivileged or virtualized host with unavailable thermal, wattage, fan, GPU, battery, and NPU sensors degrading cleanly to em-dash",
+  "snapshot": {
+    "timestampUtc": "2026-12-18T18:10:00Z",
+    "uptimeSeconds": 640,
+    "processCount": 96,
+    "threadCount": 780,
+    "isElevated": false,
+    "hasHardwareSensors": false,
+    "cpu": {
+      "name": "Virtual CPU",
+      "totalLoadPercent": 12.0,
+      "clockMHz": null,
+      "packageTempC": null,
+      "powerWatts": null,
+      "physicalCoreCount": 4,
+      "logicalThreadCount": 4,
+      "physicalCores": [
+        { "index": 0, "label": "C0", "loadPercent": 18.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 1, "label": "C1", "loadPercent": 12.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 2, "label": "C2", "loadPercent": 10.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 3, "label": "C3", "loadPercent": 8.0, "clockMHz": null, "temperatureC": null, "powerWatts": null }
+      ],
+      "logicalThreads": [
+        { "index": 0, "label": "T0", "loadPercent": 18.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 1, "label": "T1", "loadPercent": 12.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 2, "label": "T2", "loadPercent": 10.0, "clockMHz": null, "temperatureC": null, "powerWatts": null },
+        { "index": 3, "label": "T3", "loadPercent": 8.0, "clockMHz": null, "temperatureC": null, "powerWatts": null }
+      ]
+    },
+    "gpu": {
+      "name": "GPU",
+      "utilizationPercent": null,
+      "coreClockMHz": null,
+      "temperatureC": null,
+      "hotspotTempC": null,
+      "powerWatts": null,
+      "vramUsedMB": null,
+      "vramTotalMB": null,
+      "sharedMemoryUsedMB": null,
+      "isSharedPackagePower": false
+    },
+    "memory": {
+      "usedGB": 4.5,
+      "totalGB": 16.0,
+      "availableGB": 11.5,
+      "committedGB": null,
+      "commitLimitGB": null,
+      "cachedGB": null,
+      "usedPercent": 28.1
+    },
+    "temperatures": [],
+    "powerCooling": {
+      "cpuPowerWatts": null,
+      "gpuPowerWatts": null,
+      "totalSystemWatts": null,
+      "fans": [],
+      "battery": {
+        "isPresent": false,
+        "chargePercent": null,
+        "powerWatts": null,
+        "isCharging": null,
+        "statusText": null
+      }
+    },
+    "storage": {
+      "totalReadBytesPerSec": 0,
+      "totalWriteBytesPerSec": 0,
+      "maxActivePercent": null,
+      "drives": []
+    },
+    "network": {
+      "adapterName": "en0",
+      "downloadBytesPerSec": 0,
+      "uploadBytesPerSec": 0,
+      "linkSpeedText": null,
+      "isConnected": false
+    },
+    "npu": {
+      "isAvailable": false,
+      "name": null,
+      "utilizationPercent": null
+    }
+  },
+  "processes": [
+    { "pid": 1, "parentPid": 0, "name": "launchd", "cpuPercent": 0.0, "workingSetBytes": 0, "privateBytes": 0, "diskBytesPerSec": 0, "gpuPercent": null, "threadCount": 0, "handleCount": 0, "uptimeSeconds": null, "isExited": false }
+  ]
+}

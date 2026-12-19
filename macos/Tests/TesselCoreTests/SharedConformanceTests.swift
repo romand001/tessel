@@ -1,0 +1,498 @@
+import Foundation
+import XCTest
+@testable import TesselCore
+
+/// Executes 100% of the shared cross-platform JSON truth pack (`shared/design-tokens.json`,
+/// `shared/conformance-tests/*.json`, and `shared/mock-snapshots/*.json`) against Swift `TesselCore`.
+final class SharedConformanceTests: XCTestCase {
+    private static func resolveSharedURL(_ relativeParts: String...) throws -> URL {
+        // Walk up from this test source file path to locate the repository root `shared/` directory
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("shared", isDirectory: true)
+                .appendingPathComponent("design-tokens.json")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                var result = dir.appendingPathComponent("shared", isDirectory: true)
+                for part in relativeParts {
+                    result.appendPathComponent(part)
+                }
+                return result
+            }
+            let parent = dir.deletingLastPathComponent()
+            if parent.path == dir.path { break }
+            dir = parent
+        }
+        throw NSError(domain: "SharedConformanceTests", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not locate shared/ directory"])
+    }
+
+    private static func loadJSON(_ relativeParts: String...) throws -> [String: Any] {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<8 {
+            let candidate = dir.appendingPathComponent("shared/design-tokens.json")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                var target = dir.appendingPathComponent("shared", isDirectory: true)
+                for p in relativeParts { target.appendPathComponent(p) }
+                let data = try Data(contentsOf: target)
+                guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw NSError(domain: "SharedConformanceTests", code: 2)
+                }
+                return obj
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        throw NSError(domain: "SharedConformanceTests", code: 1)
+    }
+
+    func testDesignTokensMatchSwiftCore() throws {
+        let root = try Self.loadJSON("design-tokens.json")
+        let palette = root["palette"] as! [String: Any]
+        let severity = root["severity"] as! [String: Any]
+        let fillAlpha = root["sparklineFillAlpha"] as! [String: Any]
+        let thresholds = root["thresholds"] as! [String: Any]
+        let layout = root["layout"] as! [String: Any]
+        let density = layout["tileDensity"] as! [String: Any]
+        let sampling = root["sampling"] as! [String: Any]
+        let heatmap = root["siliconDieHeatmap"] as! [String: Any]
+
+        XCTAssertEqual(ObsidianDesignTokens.canvasHex, palette["canvas"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.cardSurfaceHex, palette["cardSurface"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.secondarySurfaceHex, palette["secondarySurface"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.elevatedSurfaceHex, palette["elevatedSurface"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.hairlineBorderHex, palette["hairlineBorder"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.activeBorderHex, palette["activeBorder"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.primaryTextHex, palette["primaryText"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.secondaryTextHex, palette["secondaryText"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.mutedTextHex, palette["mutedText"] as? String)
+
+        XCTAssertEqual(ObsidianDesignTokens.severityUnknownHex, severity["unknown"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.severityNominalHex, severity["nominal"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.severityWarmHex, severity["warm"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.severityHotHex, severity["hot"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.secondaryAccentHex, severity["secondaryAccent"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.emeraldAccentHex, severity["emeraldAccent"] as? String)
+
+        XCTAssertEqual(ObsidianDesignTokens.themeFillAlphaHex, fillAlpha["themeFillAlphaHex"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.brushUnknownAlphaHex, fillAlpha["brushUnknownAlphaHex"] as? String)
+        XCTAssertEqual(ObsidianDesignTokens.brushSeverityAlphaHex, fillAlpha["brushSeverityAlphaHex"] as? String)
+
+        XCTAssertEqual(ThermalThresholdClassifier.warmTempC, thresholds["warmTempC"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(ThermalThresholdClassifier.hotTempC, thresholds["hotTempC"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(ThermalThresholdClassifier.warmLoadPercent, thresholds["warmLoadPercent"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(ThermalThresholdClassifier.hotLoadPercent, thresholds["hotLoadPercent"] as! Double, accuracy: 1e-9)
+
+        XCTAssertEqual(WindowBoundsClamper.minWidth, layout["minWindowWidth"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(WindowBoundsClamper.minHeight, layout["minWindowHeight"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(LayoutModeResolver.miniStripMaxWidth, layout["miniStripMaxWidth"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(LayoutModeResolver.compactMaxWidth, layout["compactMaxWidth"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(LayoutModeResolver.mediumMaxWidth, layout["mediumMaxWidth"] as! Double, accuracy: 1e-9)
+
+        XCTAssertEqual(TileDensityResolver.microMaxWidth, density["microMaxWidth"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(TileDensityResolver.microMaxHeight, density["microMaxHeight"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(TileDensityResolver.thermalsPowerMicroMaxHeight, density["thermalsPowerMicroMaxHeight"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(TileDensityResolver.compactMaxWidth, density["compactMaxWidth"] as! Double, accuracy: 1e-9)
+        XCTAssertEqual(TileDensityResolver.compactMaxHeight, density["compactMaxHeight"] as! Double, accuracy: 1e-9)
+
+        XCTAssertEqual(AppSettings.fastIntervalMs, sampling["fastIntervalMs"] as! Int)
+        XCTAssertEqual(AppSettings.defaultIntervalMs, sampling["defaultIntervalMs"] as! Int)
+        XCTAssertEqual(AppSettings.slowIntervalMs, sampling["slowIntervalMs"] as! Int)
+        XCTAssertEqual(HistoryWindowCalculator.defaultHistoryWindowSeconds, sampling["historyWindowSeconds"] as! Double, accuracy: 1e-9)
+
+        // Verify Silicon Die idle and gradient stops
+        let idle = SiliconDieHeatmapMapper.map(nil)
+        assertRgb(heatmap["idleFill"] as! [Int], idle.fillColor)
+        assertRgb(heatmap["idleBorder"] as! [Int], idle.borderColor)
+        assertRgb(heatmap["mutedText"] as! [Int], idle.textColor)
+
+        for stop in heatmap["stops"] as! [[String: Any]] {
+            let pct = (stop["stop"] as! Double) * 100.0
+            let mapped = SiliconDieHeatmapMapper.map(pct)
+            assertRgb(stop["fill"] as! [Int], mapped.fillColor)
+            assertRgb(stop["border"] as! [Int], mapped.borderColor)
+        }
+    }
+
+    func testConformanceBentoPacking() throws {
+        let root = try Self.loadJSON("conformance-tests", "bento-packing.json")
+        let cases = root["cases"] as! [[String: Any]]
+        XCTAssertGreaterThanOrEqual(cases.count, 25)
+
+        for tc in cases {
+            let name = tc["name"] as! String
+            let input = tc["input"] as! [String: Any]
+            let expected = tc["expected"] as! [String: Any]
+
+            let actual = BentoGridPackingSolver.solve(
+                viewportWidth: input["viewportWidth"] as! Double,
+                viewportHeight: input["viewportHeight"] as! Double,
+                includeNpu: input["includeNpu"] as! Bool,
+                allowMiniStrip: input["allowMiniStrip"] as! Bool
+            )
+
+            XCTAssertEqual(actual.disposition.rawValue, expected["disposition"] as? String, "Case \(name)")
+            XCTAssertEqual(actual.viewportWidth, expected["viewportWidth"] as! Double, accuracy: 1e-6, "Case \(name)")
+            XCTAssertEqual(actual.viewportHeight, expected["viewportHeight"] as! Double, accuracy: 1e-6, "Case \(name)")
+
+            let expPlacements = expected["placements"] as! [[String: Any]]
+            XCTAssertEqual(actual.placements.count, expPlacements.count, "Case \(name)")
+
+            for (idx, ep) in expPlacements.enumerated() {
+                let ap = actual.placements[idx]
+                XCTAssertEqual(ap.tileId.rawValue, ep["tileId"] as? String, "Case \(name)[\(idx)]")
+                XCTAssertEqual(ap.x, ep["x"] as! Double, accuracy: 1e-6, "Case \(name)[\(idx)] x")
+                XCTAssertEqual(ap.y, ep["y"] as! Double, accuracy: 1e-6, "Case \(name)[\(idx)] y")
+                XCTAssertEqual(ap.width, ep["width"] as! Double, accuracy: 1e-6, "Case \(name)[\(idx)] w")
+                XCTAssertEqual(ap.height, ep["height"] as! Double, accuracy: 1e-6, "Case \(name)[\(idx)] h")
+                XCTAssertEqual(ap.densityTier.rawValue, ep["densityTier"] as? String, "Case \(name)[\(idx)] tier")
+            }
+        }
+    }
+
+    func testConformanceSiliconDieHeatmap() throws {
+        let root = try Self.loadJSON("conformance-tests", "silicon-die-heatmap.json")
+
+        for tc in root["mapCases"] as! [[String: Any]] {
+            let load = tc["loadPercent"] as? Double
+            let expected = tc["expected"] as! [String: Any]
+            let actual = SiliconDieHeatmapMapper.map(load)
+
+            XCTAssertEqual(actual.normalizedLoad, expected["normalizedLoad"] as! Double, accuracy: 1e-6)
+            XCTAssertEqual(actual.relativeLuminance, expected["relativeLuminance"] as! Double, accuracy: 1e-6)
+            assertRgb(expected["fillColor"] as! [Int], actual.fillColor)
+            assertRgb(expected["borderColor"] as! [Int], actual.borderColor)
+            assertRgb(expected["textColor"] as! [Int], actual.textColor)
+            XCTAssertEqual(actual.glowOpacity, expected["glowOpacity"] as! Double, accuracy: 1e-6)
+        }
+
+        for gc in root["gridCases"] as! [[String: Any]] {
+            let input = gc["input"] as! [String: Any]
+            let expected = gc["expected"] as! [String: Any]
+            let actual = SiliconDieHeatmapMapper.computeGrid(
+                tileCount: input["tileCount"] as! Int,
+                availableWidth: input["availableWidth"] as! Double,
+                availableHeight: input["availableHeight"] as! Double
+            )
+            XCTAssertEqual(actual.columns, expected["columns"] as! Int)
+            XCTAssertEqual(actual.rows, expected["rows"] as! Int)
+        }
+    }
+
+    func testConformanceTelemetryFormatterAndTooltips() throws {
+        let root = try Self.loadJSON("conformance-tests", "telemetry-formatter.json")
+
+        for c in root["percentCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.percent(c["value"] as? Double, decimals: c["decimals"] as! Int), c["expected"] as? String)
+        }
+        for c in root["temperatureCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.temperature(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["wattsCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.watts(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["gpuPowerCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                TelemetryFormatter.gpuPower(
+                    c["watts"] as? Double,
+                    isSharedPackagePower: c["isSharedPackagePower"] as! Bool,
+                    compact: c["compact"] as! Bool
+                ),
+                c["expected"] as? String
+            )
+        }
+        for c in root["frequencyCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.frequencyMHz(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["bytesCases"] as! [[String: Any]] {
+            let val = (c["value"] as? NSNumber)?.int64Value
+            XCTAssertEqual(TelemetryFormatter.bytes(val), c["expected"] as? String)
+        }
+        for c in root["megabytesCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.megabytes(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["bytesPerSecCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.bytesPerSec(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["networkRateCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.networkRate(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["rpmCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.rpm(c["value"] as? Double), c["expected"] as? String)
+        }
+        for c in root["uptimeCases"] as! [[String: Any]] {
+            XCTAssertEqual(TelemetryFormatter.uptime(c["seconds"] as? Double), c["expected"] as? String)
+        }
+        for c in root["coreTooltipCases"] as! [[String: Any]] {
+            let s = parseCoreSample(c["sample"] as! [String: Any])
+            XCTAssertEqual(CoreTooltipFormatter.format(s), c["expected"] as? String)
+        }
+    }
+
+    func testConformanceClassifiersAndLayout() throws {
+        let root = try Self.loadJSON("conformance-tests", "classifiers-and-layout.json")
+
+        for c in root["layoutModeCases"] as! [[String: Any]] {
+            XCTAssertEqual(LayoutModeResolver.resolve(width: c["width"] as! Double).rawValue, c["expected"] as? String)
+        }
+        for c in root["coreMatrixColumnCases"] as! [[String: Any]] {
+            XCTAssertEqual(LayoutModeResolver.resolveCoreMatrixColumns(width: c["width"] as! Double, tileCount: c["tileCount"] as! Int), c["expected"] as! Int)
+        }
+        for c in root["tempSeverityCases"] as! [[String: Any]] {
+            XCTAssertEqual(ThermalThresholdClassifier.classifyTemperature(c["tempC"] as? Double).rawValue, c["expected"] as? String)
+        }
+        for c in root["loadSeverityCases"] as! [[String: Any]] {
+            XCTAssertEqual(ThermalThresholdClassifier.classifyLoad(c["percent"] as? Double).rawValue, c["expected"] as? String)
+        }
+        for c in root["thermalBarRatioCases"] as! [[String: Any]] {
+            XCTAssertEqual(ThermalThresholdClassifier.computeThermalBarRatio(c["tempC"] as? Double), c["expected"] as! Double, accuracy: 1e-6)
+        }
+        for c in root["tileDensityCases"] as! [[String: Any]] {
+            let tileId = DashboardTileId(rawValue: c["tileId"] as! String)!
+            XCTAssertEqual(TileDensityResolver.resolve(tileId: tileId, width: c["width"] as! Double, height: c["height"] as! Double).rawValue, c["expected"] as? String)
+        }
+        for c in root["integratedGpuCases"] as! [[String: Any]] {
+            let name = c["gpuName"] as? String
+            XCTAssertEqual(IntegratedGpuClassifier.isLikelyIntegratedGpu(name), c["expected"] as! Bool, "GPU name: \(name ?? "nil")")
+        }
+        for c in root["samplingIntervalCases"] as! [[String: Any]] {
+            XCTAssertEqual(AppSettings.normalizeSamplingIntervalMs(c["inputMs"] as! Int), c["expectedMs"] as! Int)
+        }
+    }
+
+    func testConformanceCoreAggregator() throws {
+        let root = try Self.loadJSON("conformance-tests", "core-aggregator.json")
+
+        for tc in root["cases"] as! [[String: Any]] {
+            let threads = (tc["logicalThreads"] as! [[String: Any]]).map(parseCoreSample)
+            let clocks = parseOptionalDoubles(tc["physicalCoreClocksMHz"])
+            let temps = parseOptionalDoubles(tc["physicalCoreTempsC"])
+            let powers = parseOptionalDoubles(tc["physicalCorePowersWatts"])
+            let actual = CoreAggregator.aggregatePhysicalCores(
+                logicalThreads: threads,
+                physicalCoreCount: tc["physicalCoreCount"] as! Int,
+                physicalCoreClocksMHz: clocks,
+                physicalCoreTempsC: temps,
+                physicalCorePowersWatts: powers
+            )
+            let expected = (tc["expected"] as! [[String: Any]]).map(parseCoreSample)
+            XCTAssertEqual(actual.count, expected.count)
+            for (a, e) in zip(actual, expected) {
+                XCTAssertEqual(a.index, e.index)
+                XCTAssertEqual(a.label, e.label)
+                XCTAssertEqual(a.loadPercent, e.loadPercent, accuracy: 1e-6)
+                assertOptionalDoubleEqual(a.clockMHz, e.clockMHz)
+                assertOptionalDoubleEqual(a.temperatureC, e.temperatureC)
+                assertOptionalDoubleEqual(a.powerWatts, e.powerWatts)
+            }
+        }
+    }
+
+    func testConformanceProcessQuery() throws {
+        let root = try Self.loadJSON("conformance-tests", "process-query.json")
+        let processes: [ProcessMetricsSnapshot] = (root["processes"] as! [[String: Any]]).map { p in
+            ProcessMetricsSnapshot(
+                pid: p["pid"] as! Int,
+                parentPid: p["parentPid"] as? Int,
+                name: p["name"] as! String,
+                cpuPercent: p["cpuPercent"] as! Double,
+                workingSetBytes: (p["workingSetBytes"] as! NSNumber).int64Value,
+                privateBytes: (p["privateBytes"] as! NSNumber).int64Value,
+                diskBytesPerSec: p["diskBytesPerSec"] as! Double,
+                gpuPercent: p["gpuPercent"] as? Double,
+                threadCount: p["threadCount"] as! Int,
+                handleCount: p["handleCount"] as! Int,
+                uptimeSeconds: p["uptimeSeconds"] as? Double,
+                isExited: p["isExited"] as! Bool
+            )
+        }
+
+        for c in root["cycleCases"] as! [[String: Any]] {
+            let current = ProcessSortColumn(rawValue: c["current"] as! String)!
+            XCTAssertEqual(ProcessQueryEngine.cycleSort(current, delta: c["delta"] as! Int).rawValue, c["expected"] as? String)
+        }
+        for c in root["columnMetaCases"] as! [[String: Any]] {
+            let col = ProcessSortColumn(rawValue: c["column"] as! String)!
+            XCTAssertEqual(ProcessQueryEngine.isDescendingByDefault(col), c["expectedDescending"] as! Bool)
+            XCTAssertEqual(ProcessQueryEngine.columnLabel(col), c["expectedLabel"] as? String)
+        }
+        for c in root["filterSortCases"] as! [[String: Any]] {
+            let query = c["query"] as? String
+            let sort = ProcessSortColumn(rawValue: c["sortColumn"] as! String)!
+            let expectedPids = c["expectedPids"] as! [Int]
+            let actualPids = ProcessQueryEngine.filterAndSort(processes: processes, query: query, sortColumn: sort).map(\.pid)
+            XCTAssertEqual(actualPids, expectedPids, "Query case \(c["name"] as! String)")
+        }
+    }
+
+    func testConformanceHistoryStoreAndWindowBounds() throws {
+        let hRoot = try Self.loadJSON("conformance-tests", "history-store.json")
+        let rbExpected = hRoot["ringBuffer"] as! [String: Any]
+
+        let rb = RingBuffer<Double?>(capacity: 4)
+        rb.add(10.0)
+        rb.add(20.0)
+        rb.add(nil)
+        rb.add(40.0)
+        rb.add(50.0)
+        assertOptionalDoubleArrayEqual(rb.toArray(), parseOptionalDoubles(rbExpected["afterWrap"])!)
+
+        rb.resize(2)
+        assertOptionalDoubleArrayEqual(rb.toArray(), parseOptionalDoubles(rbExpected["afterShrinkTo2"])!)
+
+        rb.resize(5)
+        rb.add(60.0)
+        assertOptionalDoubleArrayEqual(rb.toArray(), parseOptionalDoubles(rbExpected["afterGrowTo5AndAdd60"])!)
+
+        for wc in hRoot["windowCalculatorCases"] as! [[String: Any]] {
+            let actual = HistoryWindowCalculator.sampleCountForWindow(
+                historyWindowSeconds: wc["windowSeconds"] as! Double,
+                samplingIntervalMs: wc["intervalMs"] as! Double
+            )
+            XCTAssertEqual(actual, wc["expectedCount"] as! Int)
+        }
+
+        // Verify TelemetryHistoryStore matches history-store.json sequence
+        let store = TelemetryHistoryStore(samplingIntervalMs: 1000)
+        let snap1 = SystemTelemetrySnapshot(
+            timestampUtc: Date(timeIntervalSince1970: 0),
+            uptimeSeconds: 10,
+            processCount: 10,
+            threadCount: 50,
+            isElevated: true,
+            hasHardwareSensors: true,
+            cpu: CpuTelemetry(
+                name: "CPU", totalLoadPercent: 25.0, clockMHz: 4000, packageTempC: 55, powerWatts: 20,
+                physicalCoreCount: 2, logicalThreadCount: 2,
+                logicalThreads: [CoreSample(index: 0, label: "T0", loadPercent: 30, clockMHz: 4000, temperatureC: 55), CoreSample(index: 1, label: "T1", loadPercent: 20, clockMHz: 4000, temperatureC: 54)],
+                physicalCores: [CoreSample(index: 0, label: "C0", loadPercent: 30, clockMHz: 4000, temperatureC: 55), CoreSample(index: 1, label: "C1", loadPercent: 20, clockMHz: 4000, temperatureC: 54)]
+            ),
+            gpu: GpuTelemetry(name: "GPU", utilizationPercent: 40.0, coreClockMHz: 2000, temperatureC: 50, hotspotTempC: 55, powerWatts: 30, vramUsedMB: 1024, vramTotalMB: 8192, sharedMemoryUsedMB: 256),
+            memory: MemoryTelemetry(usedGB: 8, totalGB: 32, availableGB: 24, committedGB: 10, commitLimitGB: 36, cachedGB: 4, usedPercent: 25.0),
+            temperatures: [],
+            powerCooling: PowerCoolingTelemetry(cpuPowerWatts: 20, gpuPowerWatts: 30, totalSystemWatts: nil, fans: [], battery: BatteryTelemetry(isPresent: false, chargePercent: nil, powerWatts: nil, isCharging: nil, statusText: nil)),
+            storage: StorageTelemetry(totalReadBytesPerSec: 1000, totalWriteBytesPerSec: 2000, maxActivePercent: 5, drives: []),
+            network: NetworkTelemetry(adapterName: "eth0", downloadBytesPerSec: 500, uploadBytesPerSec: 250, linkSpeedText: "1 Gbps", isConnected: true),
+            npu: NpuTelemetry(isAvailable: true, name: "NPU", utilizationPercent: 60.0)
+        )
+        let snap2 = SystemTelemetrySnapshot(
+            timestampUtc: snap1.timestampUtc,
+            uptimeSeconds: snap1.uptimeSeconds,
+            processCount: snap1.processCount,
+            threadCount: snap1.threadCount,
+            isElevated: snap1.isElevated,
+            hasHardwareSensors: snap1.hasHardwareSensors,
+            cpu: CpuTelemetry(
+                name: "CPU", totalLoadPercent: 120.0, clockMHz: 4000, packageTempC: 55, powerWatts: 20,
+                physicalCoreCount: 2, logicalThreadCount: 1,
+                logicalThreads: [CoreSample(index: 0, label: "T0", loadPercent: 85, clockMHz: 4200, temperatureC: 60)],
+                physicalCores: [CoreSample(index: 0, label: "C0", loadPercent: 85, clockMHz: 4200, temperatureC: 60)]
+            ),
+            gpu: GpuTelemetry(name: "GPU", utilizationPercent: nil, coreClockMHz: 2000, temperatureC: 50, hotspotTempC: 55, powerWatts: 30, vramUsedMB: 1024, vramTotalMB: 8192, sharedMemoryUsedMB: 256),
+            memory: snap1.memory,
+            temperatures: [],
+            powerCooling: snap1.powerCooling,
+            storage: StorageTelemetry(totalReadBytesPerSec: -5, totalWriteBytesPerSec: 4000, maxActivePercent: 5, drives: []),
+            network: snap1.network,
+            npu: NpuTelemetry(isAvailable: false, name: nil, utilizationPercent: 99.0)
+        )
+        store.recordSnapshot(snap1)
+        store.recordSnapshot(snap2)
+
+        let hs = hRoot["historyStore"] as! [String: Any]
+        let before = hs["beforeResize"] as! [String: Any]
+        XCTAssertEqual(store.capacity, before["capacity"] as! Int)
+        assertOptionalDoubleArrayEqual(store.getCpuHistory(), parseOptionalDoubles(before["cpu"])!)
+        assertOptionalDoubleArrayEqual(store.getGpuHistory(), parseOptionalDoubles(before["gpu"])!)
+        assertOptionalDoubleArrayEqual(store.getStorageReadHistory(), parseOptionalDoubles(before["storageRead"])!)
+        assertOptionalDoubleArrayEqual(store.getStorageWriteHistory(), parseOptionalDoubles(before["storageWrite"])!)
+        assertOptionalDoubleArrayEqual(store.getNpuHistory(), parseOptionalDoubles(before["npu"])!)
+        assertOptionalDoubleArrayEqual(store.getPhysicalCoreHistory(0), parseOptionalDoubles(before["physCore0"])!)
+        assertOptionalDoubleArrayEqual(store.getPhysicalCoreHistory(1), parseOptionalDoubles(before["physCore1"])!)
+
+        store.resizeForInterval(500)
+        XCTAssertEqual(store.capacity, hs["capacityAt500ms"] as! Int)
+        store.resizeForInterval(2000)
+        XCTAssertEqual(store.capacity, hs["capacityAt2000ms"] as! Int)
+        assertOptionalDoubleArrayEqual(store.getCpuHistory(), parseOptionalDoubles(hs["cpuAfterResize"])!)
+
+        let wbRoot = try Self.loadJSON("conformance-tests", "window-bounds.json")
+        for c in wbRoot["cases"] as! [[String: Any]] {
+            let input = c["input"] as! [String: Any]
+            let expected = c["expected"] as! [String: Any]
+            let actual = WindowBoundsClamper.clamp(
+                savedLeft: input["savedLeft"] as? Double,
+                savedTop: input["savedTop"] as? Double,
+                savedWidth: input["savedWidth"] as! Double,
+                savedHeight: input["savedHeight"] as! Double,
+                virtualLeft: input["virtualLeft"] as! Double,
+                virtualTop: input["virtualTop"] as! Double,
+                virtualWidth: input["virtualWidth"] as! Double,
+                virtualHeight: input["virtualHeight"] as! Double
+            )
+            XCTAssertEqual(actual.left, expected["left"] as! Double, accuracy: 1e-6)
+            XCTAssertEqual(actual.top, expected["top"] as! Double, accuracy: 1e-6)
+            XCTAssertEqual(actual.width, expected["width"] as! Double, accuracy: 1e-6)
+            XCTAssertEqual(actual.height, expected["height"] as! Double, accuracy: 1e-6)
+        }
+    }
+
+    func testMockSnapshotsLoadCleanly() throws {
+        let fixtures: [(String, Bool)] = [
+            ("nominal-desktop.json", false),
+            ("peak-npu-load.json", true),
+            ("missing-sensors.json", false),
+            ("apple-silicon-unified.json", true)
+        ]
+
+        for (fileName, expectedNpu) in fixtures {
+            let url = try Self.resolveSharedURL("mock-snapshots", fileName)
+            let loaded = try MockSnapshotLoader.load(from: url)
+            XCTAssertEqual(loaded.snapshot.npu.isAvailable, expectedNpu, "Fixture \(fileName)")
+            XCTAssertFalse(loaded.processes.isEmpty, "Fixture \(fileName)")
+            let plan = BentoGridPackingSolver.solve(viewportWidth: 1240, viewportHeight: 746, includeNpu: loaded.snapshot.npu.isAvailable)
+            XCTAssertEqual(plan.placements.count, expectedNpu ? 7 : 6)
+        }
+    }
+
+    private func parseCoreSample(_ dict: [String: Any]) -> CoreSample {
+        CoreSample(
+            index: dict["index"] as! Int,
+            label: dict["label"] as! String,
+            loadPercent: dict["loadPercent"] as! Double,
+            clockMHz: dict["clockMHz"] as? Double,
+            temperatureC: dict["temperatureC"] as? Double,
+            powerWatts: dict["powerWatts"] as? Double
+        )
+    }
+
+    private func parseOptionalDoubles(_ raw: Any?) -> [Double?]? {
+        guard let arr = raw as? [Any] else { return nil }
+        return arr.map { elem -> Double? in
+            if elem is NSNull { return nil }
+            return elem as? Double
+        }
+    }
+
+    private func assertRgb(_ expected: [Int], _ actual: RgbColor) {
+        XCTAssertEqual(expected.count, 3)
+        XCTAssertEqual(actual.r, UInt8(expected[0]))
+        XCTAssertEqual(actual.g, UInt8(expected[1]))
+        XCTAssertEqual(actual.b, UInt8(expected[2]))
+    }
+
+    private func assertOptionalDoubleEqual(_ a: Double?, _ b: Double?) {
+        switch (a, b) {
+        case (nil, nil):
+            return
+        case let (lhs?, rhs?):
+            XCTAssertEqual(lhs, rhs, accuracy: 1e-6)
+        default:
+            XCTFail("Optional double mismatch: \(String(describing: a)) vs \(String(describing: b))")
+        }
+    }
+
+    private func assertOptionalDoubleArrayEqual(_ a: [Double?], _ b: [Double?]) {
+        XCTAssertEqual(a.count, b.count)
+        for (lhs, rhs) in zip(a, b) {
+            assertOptionalDoubleEqual(lhs, rhs)
+        }
+    }
+}

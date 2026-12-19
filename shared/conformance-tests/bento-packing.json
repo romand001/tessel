@@ -1,0 +1,1909 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "name": "wide-1920x1080-6tiles",
+      "input": {
+        "viewportWidth": 1920,
+        "viewportHeight": 1080,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 1920,
+        "viewportHeight": 1080,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 787.1999999999999,
+            "height": 1080,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 787.1999999999999,
+            "y": 0,
+            "width": 566.4000000000001,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 1353.6,
+            "y": 0,
+            "width": 566.4000000000001,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 787.1999999999999,
+            "y": 540,
+            "width": 407.80800000000005,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 1195.008,
+            "y": 540,
+            "width": 362.49600000000004,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 1557.5040000000001,
+            "y": 540,
+            "width": 362.49599999999987,
+            "height": 540,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-1920x1080-7tiles",
+      "input": {
+        "viewportWidth": 1920,
+        "viewportHeight": 1080,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 1920,
+        "viewportHeight": 1080,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 748.8000000000001,
+            "height": 1080,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 748.8000000000001,
+            "y": 0,
+            "width": 456.768,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 1205.568,
+            "y": 0,
+            "width": 456.768,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Npu",
+            "x": 1662.336,
+            "y": 0,
+            "width": 257.664,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 748.8000000000001,
+            "y": 540,
+            "width": 421.6319999999999,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 1170.432,
+            "y": 540,
+            "width": 374.78399999999993,
+            "height": 540,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 1545.216,
+            "y": 540,
+            "width": 374.7840000000001,
+            "height": 540,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-1240x746-6tiles",
+      "input": {
+        "viewportWidth": 1240,
+        "viewportHeight": 746,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 1240,
+        "viewportHeight": 746,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 508.4,
+            "height": 746,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 508.4,
+            "y": 0,
+            "width": 365.8,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 874.2,
+            "y": 0,
+            "width": 365.79999999999995,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 508.4,
+            "y": 373,
+            "width": 263.376,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 771.776,
+            "y": 373,
+            "width": 234.11200000000002,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 1005.8879999999999,
+            "y": 373,
+            "width": 234.11200000000008,
+            "height": 373,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-1240x746-7tiles",
+      "input": {
+        "viewportWidth": 1240,
+        "viewportHeight": 746,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 1240,
+        "viewportHeight": 746,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 483.6,
+            "height": 746,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 483.6,
+            "y": 0,
+            "width": 294.996,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 778.596,
+            "y": 0,
+            "width": 294.996,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Npu",
+            "x": 1073.592,
+            "y": 0,
+            "width": 166.4079999999999,
+            "height": 373,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 483.6,
+            "y": 373,
+            "width": 272.304,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 755.904,
+            "y": 373,
+            "width": 242.048,
+            "height": 373,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 997.952,
+            "y": 373,
+            "width": 242.048,
+            "height": 373,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-1080x864-exact-1.25-6tiles",
+      "input": {
+        "viewportWidth": 1080,
+        "viewportHeight": 864,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 1080,
+        "viewportHeight": 864,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 442.79999999999995,
+            "height": 864,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 442.79999999999995,
+            "y": 0,
+            "width": 318.6,
+            "height": 432,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 761.4,
+            "y": 0,
+            "width": 318.6,
+            "height": 432,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 442.79999999999995,
+            "y": 432,
+            "width": 229.392,
+            "height": 432,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 672.192,
+            "y": 432,
+            "width": 203.90400000000002,
+            "height": 432,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 876.096,
+            "y": 432,
+            "width": 203.904,
+            "height": 432,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wide-760x500-aspect-1.52-7tiles",
+      "input": {
+        "viewportWidth": 760,
+        "viewportHeight": 500,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "LeftAnchored",
+        "viewportWidth": 760,
+        "viewportHeight": 500,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 296.40000000000003,
+            "height": 500,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 296.40000000000003,
+            "y": 0,
+            "width": 180.804,
+            "height": 250,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Memory",
+            "x": 477.20400000000006,
+            "y": 0,
+            "width": 180.804,
+            "height": 250,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Npu",
+            "x": 658.008,
+            "y": 0,
+            "width": 101.99199999999996,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 296.40000000000003,
+            "y": 250,
+            "width": 166.896,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 463.29600000000005,
+            "y": 250,
+            "width": 148.352,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 611.648,
+            "y": 250,
+            "width": 148.35199999999998,
+            "height": 250,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "square-1080x1080-6tiles",
+      "input": {
+        "viewportWidth": 1080,
+        "viewportHeight": 1080,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 1080,
+        "viewportHeight": 1080,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 1080,
+            "height": 432,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 432,
+            "width": 540,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 540,
+            "y": 432,
+            "width": 540,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 756,
+            "width": 388.8,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 388.8,
+            "y": 756,
+            "width": 345.6,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 734.4000000000001,
+            "y": 756,
+            "width": 345.5999999999999,
+            "height": 324,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "square-1080x1080-7tiles",
+      "input": {
+        "viewportWidth": 1080,
+        "viewportHeight": 1080,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 1080,
+        "viewportHeight": 1080,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 1080,
+            "height": 432,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 432,
+            "width": 421.2,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 421.2,
+            "y": 432,
+            "width": 421.2,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Npu",
+            "x": 842.4,
+            "y": 432,
+            "width": 237.60000000000002,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 756,
+            "width": 388.8,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 388.8,
+            "y": 756,
+            "width": 345.6,
+            "height": 324,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 734.4000000000001,
+            "y": 756,
+            "width": 345.5999999999999,
+            "height": 324,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tall-800x1000-6tiles",
+      "input": {
+        "viewportWidth": 800,
+        "viewportHeight": 1000,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 800,
+        "viewportHeight": 1000,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 400,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 400,
+            "width": 400,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 400,
+            "y": 400,
+            "width": 400,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 700,
+            "width": 288,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 288,
+            "y": 700,
+            "width": 256,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 544,
+            "y": 700,
+            "width": 256,
+            "height": 300,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tall-800x1000-7tiles",
+      "input": {
+        "viewportWidth": 800,
+        "viewportHeight": 1000,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 800,
+        "viewportHeight": 1000,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 400,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 400,
+            "width": 312,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 312,
+            "y": 400,
+            "width": 312,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Npu",
+            "x": 624,
+            "y": 400,
+            "width": 176,
+            "height": 300,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 700,
+            "width": 288,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Storage",
+            "x": 288,
+            "y": 700,
+            "width": 256,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Network",
+            "x": 544,
+            "y": 700,
+            "width": 256,
+            "height": 300,
+            "densityTier": "Full"
+          }
+        ]
+      }
+    },
+    {
+      "name": "medium-600x700-6tiles",
+      "input": {
+        "viewportWidth": 600,
+        "viewportHeight": 700,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 600,
+        "viewportHeight": 700,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 600,
+            "height": 280,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 280,
+            "width": 300,
+            "height": 210,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 300,
+            "y": 280,
+            "width": 300,
+            "height": 210,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 490,
+            "width": 216,
+            "height": 210,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 216,
+            "y": 490,
+            "width": 192,
+            "height": 210,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 408,
+            "y": 490,
+            "width": 192,
+            "height": 210,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "medium-600x700-7tiles",
+      "input": {
+        "viewportWidth": 600,
+        "viewportHeight": 700,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 600,
+        "viewportHeight": 700,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 600,
+            "height": 280,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 280,
+            "width": 234,
+            "height": 210,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 234,
+            "y": 280,
+            "width": 234,
+            "height": 210,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Npu",
+            "x": 468,
+            "y": 280,
+            "width": 132,
+            "height": 210,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 490,
+            "width": 216,
+            "height": 210,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 216,
+            "y": 490,
+            "width": 192,
+            "height": 210,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 408,
+            "y": 490,
+            "width": 192,
+            "height": 210,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "narrow-top-500x800-6tiles",
+      "input": {
+        "viewportWidth": 500,
+        "viewportHeight": 800,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 500,
+        "viewportHeight": 800,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 500,
+            "height": 272,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 272,
+            "width": 250,
+            "height": 264,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 536,
+            "width": 250,
+            "height": 264,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Memory",
+            "x": 250,
+            "y": 272,
+            "width": 250,
+            "height": 190.07999999999998,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 250,
+            "y": 462.08,
+            "width": 250,
+            "height": 168.96,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 250,
+            "y": 631.04,
+            "width": 250,
+            "height": 168.96000000000004,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "narrow-top-500x800-7tiles",
+      "input": {
+        "viewportWidth": 500,
+        "viewportHeight": 800,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 500,
+        "viewportHeight": 800,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 500,
+            "height": 272,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 272,
+            "width": 250,
+            "height": 179.52,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Memory",
+            "x": 250,
+            "y": 272,
+            "width": 250,
+            "height": 179.52,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 451.52,
+            "width": 270,
+            "height": 179.52,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 270,
+            "y": 451.52,
+            "width": 230,
+            "height": 179.52,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 631.04,
+            "width": 280,
+            "height": 168.96,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Npu",
+            "x": 280,
+            "y": 631.04,
+            "width": 220,
+            "height": 168.96,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "narrow-top-380x600-6tiles",
+      "input": {
+        "viewportWidth": 380,
+        "viewportHeight": 600,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 380,
+        "viewportHeight": 600,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 380,
+            "height": 204.00000000000003,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 204.00000000000003,
+            "width": 190,
+            "height": 198,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 402,
+            "width": 190,
+            "height": 198,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Memory",
+            "x": 190,
+            "y": 204.00000000000003,
+            "width": 190,
+            "height": 142.56,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 190,
+            "y": 346.56000000000006,
+            "width": 190,
+            "height": 126.72,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Network",
+            "x": 190,
+            "y": 473.2800000000001,
+            "width": 190,
+            "height": 126.71999999999991,
+            "densityTier": "Compact"
+          }
+        ]
+      }
+    },
+    {
+      "name": "narrow-top-380x600-7tiles",
+      "input": {
+        "viewportWidth": 380,
+        "viewportHeight": 600,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 380,
+        "viewportHeight": 600,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 380,
+            "height": 204.00000000000003,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 204.00000000000003,
+            "width": 190,
+            "height": 134.64000000000001,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Memory",
+            "x": 190,
+            "y": 204.00000000000003,
+            "width": 190,
+            "height": 134.64000000000001,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 338.64000000000004,
+            "width": 205.20000000000002,
+            "height": 134.64000000000001,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 205.20000000000002,
+            "y": 338.64000000000004,
+            "width": 174.79999999999998,
+            "height": 134.64000000000001,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 473.2800000000001,
+            "width": 212.8,
+            "height": 126.72,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Npu",
+            "x": 212.8,
+            "y": 473.2800000000001,
+            "width": 167.2,
+            "height": 126.72,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ribbon-1200x300-6tiles",
+      "input": {
+        "viewportWidth": 1200,
+        "viewportHeight": 300,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "HorizontalRibbon",
+        "viewportWidth": 1200,
+        "viewportHeight": 300,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 336.00000000000006,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 336.00000000000006,
+            "y": 0,
+            "width": 180,
+            "height": 300,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Memory",
+            "x": 516,
+            "y": 0,
+            "width": 180,
+            "height": 300,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 696,
+            "y": 0,
+            "width": 192,
+            "height": 300,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 888,
+            "y": 0,
+            "width": 156,
+            "height": 300,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 1044,
+            "y": 0,
+            "width": 156,
+            "height": 300,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ribbon-1200x300-7tiles",
+      "input": {
+        "viewportWidth": 1200,
+        "viewportHeight": 300,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "HorizontalRibbon",
+        "viewportWidth": 1200,
+        "viewportHeight": 300,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 300,
+            "height": 300,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 300,
+            "y": 0,
+            "width": 156,
+            "height": 300,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 456,
+            "y": 0,
+            "width": 156,
+            "height": 300,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 612,
+            "y": 0,
+            "width": 180,
+            "height": 300,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Storage",
+            "x": 792,
+            "y": 0,
+            "width": 138,
+            "height": 300,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 930,
+            "y": 0,
+            "width": 138,
+            "height": 300,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 1068,
+            "y": 0,
+            "width": 132,
+            "height": 300,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ribbon-600x339-6tiles",
+      "input": {
+        "viewportWidth": 600,
+        "viewportHeight": 339,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "HorizontalRibbon",
+        "viewportWidth": 600,
+        "viewportHeight": 339,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 168.00000000000003,
+            "height": 339,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 168.00000000000003,
+            "y": 0,
+            "width": 90,
+            "height": 339,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 258,
+            "y": 0,
+            "width": 90,
+            "height": 339,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 348,
+            "y": 0,
+            "width": 96,
+            "height": 339,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 444,
+            "y": 0,
+            "width": 78,
+            "height": 339,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 522,
+            "y": 0,
+            "width": 78,
+            "height": 339,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ribbon-380x280-7tiles",
+      "input": {
+        "viewportWidth": 380,
+        "viewportHeight": 280,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "HorizontalRibbon",
+        "viewportWidth": 380,
+        "viewportHeight": 280,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 95,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 95,
+            "y": 0,
+            "width": 49.4,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 144.4,
+            "y": 0,
+            "width": 49.4,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 193.8,
+            "y": 0,
+            "width": 57,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 250.8,
+            "y": 0,
+            "width": 43.7,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 294.5,
+            "y": 0,
+            "width": 43.7,
+            "height": 280,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 338.2,
+            "y": 0,
+            "width": 41.80000000000001,
+            "height": 280,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-379x700-6tiles",
+      "input": {
+        "viewportWidth": 379,
+        "viewportHeight": 700,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 379,
+        "viewportHeight": 700,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 379,
+            "height": 157.3643410852713,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 157.3643410852713,
+            "width": 379,
+            "height": 108.52713178294573,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 265.891472868217,
+            "width": 379,
+            "height": 108.52713178294573,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 374.41860465116275,
+            "width": 379,
+            "height": 108.52713178294573,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 482.9457364341085,
+            "width": 379,
+            "height": 108.52713178294573,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 591.4728682170542,
+            "width": 379,
+            "height": 108.52713178294584,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-379x700-7tiles",
+      "input": {
+        "viewportWidth": 379,
+        "viewportHeight": 700,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 379,
+        "viewportHeight": 700,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 379,
+            "height": 137.16216216216216,
+            "densityTier": "Compact"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 137.16216216216216,
+            "width": 379,
+            "height": 94.59459459459458,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 231.75675675675674,
+            "width": 379,
+            "height": 94.59459459459458,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 326.35135135135135,
+            "width": 379,
+            "height": 94.59459459459458,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 420.94594594594594,
+            "width": 379,
+            "height": 94.59459459459458,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 515.5405405405405,
+            "width": 379,
+            "height": 94.59459459459458,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 0,
+            "y": 610.1351351351351,
+            "width": 379,
+            "height": 89.8648648648649,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-240x320-6tiles",
+      "input": {
+        "viewportWidth": 240,
+        "viewportHeight": 320,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 240,
+        "viewportHeight": 320,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 240,
+            "height": 71.93798449612403,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 71.93798449612403,
+            "width": 240,
+            "height": 49.6124031007752,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 121.55038759689923,
+            "width": 240,
+            "height": 49.6124031007752,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 171.16279069767444,
+            "width": 240,
+            "height": 49.6124031007752,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 220.77519379844964,
+            "width": 240,
+            "height": 49.6124031007752,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 270.38759689922483,
+            "width": 240,
+            "height": 49.61240310077517,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-240x320-7tiles",
+      "input": {
+        "viewportWidth": 240,
+        "viewportHeight": 320,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 240,
+        "viewportHeight": 320,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 240,
+            "height": 62.7027027027027,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 62.7027027027027,
+            "width": 240,
+            "height": 43.243243243243235,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 105.94594594594594,
+            "width": 240,
+            "height": 43.243243243243235,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 149.18918918918916,
+            "width": 240,
+            "height": 43.243243243243235,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 192.4324324324324,
+            "width": 240,
+            "height": 43.243243243243235,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 235.67567567567562,
+            "width": 240,
+            "height": 43.243243243243235,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 0,
+            "y": 278.91891891891885,
+            "width": 240,
+            "height": 41.08108108108115,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-disallowed-320x600-6tiles",
+      "input": {
+        "viewportWidth": 320,
+        "viewportHeight": 600,
+        "includeNpu": false,
+        "allowMiniStrip": false
+      },
+      "expected": {
+        "disposition": "TopAnchored",
+        "viewportWidth": 320,
+        "viewportHeight": 600,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 320,
+            "height": 204.00000000000003,
+            "densityTier": "Full"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 204.00000000000003,
+            "width": 160,
+            "height": 198,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 402,
+            "width": 160,
+            "height": 198,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 160,
+            "y": 204.00000000000003,
+            "width": 160,
+            "height": 142.56,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 160,
+            "y": 346.56000000000006,
+            "width": 160,
+            "height": 126.72,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 160,
+            "y": 473.2800000000001,
+            "width": 160,
+            "height": 126.71999999999991,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ministrip-disallowed-320x250-7tiles",
+      "input": {
+        "viewportWidth": 320,
+        "viewportHeight": 250,
+        "includeNpu": true,
+        "allowMiniStrip": false
+      },
+      "expected": {
+        "disposition": "HorizontalRibbon",
+        "viewportWidth": 320,
+        "viewportHeight": 250,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 80,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 80,
+            "y": 0,
+            "width": 41.6,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 121.6,
+            "y": 0,
+            "width": 41.6,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 163.2,
+            "y": 0,
+            "width": 48,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 211.2,
+            "y": 0,
+            "width": 36.800000000000004,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 248,
+            "y": 0,
+            "width": 36.800000000000004,
+            "height": 250,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 284.8,
+            "y": 0,
+            "width": 35.19999999999999,
+            "height": 250,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "collapsed-zero-6tiles",
+      "input": {
+        "viewportWidth": 0,
+        "viewportHeight": 0,
+        "includeNpu": false,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 1,
+        "viewportHeight": 1,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.22480620155038758,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 0.22480620155038758,
+            "width": 1,
+            "height": 0.15503875968992248,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 0.3798449612403101,
+            "width": 1,
+            "height": 0.15503875968992248,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 0.5348837209302326,
+            "width": 1,
+            "height": 0.15503875968992248,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 0.6899224806201552,
+            "width": 1,
+            "height": 0.15503875968992248,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 0.8449612403100777,
+            "width": 1,
+            "height": 0.1550387596899223,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    },
+    {
+      "name": "collapsed-negative-7tiles",
+      "input": {
+        "viewportWidth": -50,
+        "viewportHeight": -20,
+        "includeNpu": true,
+        "allowMiniStrip": true
+      },
+      "expected": {
+        "disposition": "MiniStrip",
+        "viewportWidth": 1,
+        "viewportHeight": 1,
+        "placements": [
+          {
+            "tileId": "Cpu",
+            "x": 0,
+            "y": 0,
+            "width": 1,
+            "height": 0.19594594594594594,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Gpu",
+            "x": 0,
+            "y": 0.19594594594594594,
+            "width": 1,
+            "height": 0.13513513513513511,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Memory",
+            "x": 0,
+            "y": 0.33108108108108103,
+            "width": 1,
+            "height": 0.13513513513513511,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "ThermalsPower",
+            "x": 0,
+            "y": 0.4662162162162161,
+            "width": 1,
+            "height": 0.13513513513513511,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Storage",
+            "x": 0,
+            "y": 0.6013513513513512,
+            "width": 1,
+            "height": 0.13513513513513511,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Network",
+            "x": 0,
+            "y": 0.7364864864864863,
+            "width": 1,
+            "height": 0.13513513513513511,
+            "densityTier": "Micro"
+          },
+          {
+            "tileId": "Npu",
+            "x": 0,
+            "y": 0.8716216216216214,
+            "width": 1,
+            "height": 0.12837837837837862,
+            "densityTier": "Micro"
+          }
+        ]
+      }
+    }
+  ]
+}
