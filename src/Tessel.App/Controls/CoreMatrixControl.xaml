@@ -1,0 +1,145 @@
+<UserControl x:Class="Tessel.App.Controls.CoreMatrixControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Tessel.App.Controls"
+             xmlns:core="clr-namespace:Tessel.Core;assembly=Tessel.Core"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels"
+             x:Name="Root">
+
+    <Grid>
+        <!-- Full Silicon Die Heatmap Grid Mode -->
+        <Grid Visibility="{Binding IsSpectrumMode, ElementName=Root, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Compact Header with Physical | Logical Toggle -->
+            <Grid Grid.Row="0" Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Column="0"
+                           Text="{Binding SummaryText, ElementName=Root}"
+                           Style="{StaticResource MutedLabelStyle}"
+                           FontSize="10.5"
+                           VerticalAlignment="Center"
+                           Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=UserControl}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=NotMicro}" />
+
+                <Viewbox Grid.Column="1"
+                         StretchDirection="DownOnly"
+                         HorizontalAlignment="Right"
+                         VerticalAlignment="Center">
+                    <Border Background="{StaticResource CanvasBrush}"
+                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="2">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Physical"
+                                    Command="{Binding SetDisplayModeCommand, ElementName=Root}"
+                                    CommandParameter="{x:Static core:CoreDisplayMode.Physical}"
+                                    Padding="6,2"
+                                    FontSize="10"
+                                    Cursor="Hand"
+                                    Focusable="False">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CoreDisplayMode, ElementName=Root}" Value="{x:Static core:CoreDisplayMode.Physical}">
+                                                <Setter Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Content="Logical"
+                                    Command="{Binding SetDisplayModeCommand, ElementName=Root}"
+                                    CommandParameter="{x:Static core:CoreDisplayMode.Logical}"
+                                    Padding="6,2"
+                                    FontSize="10"
+                                    Cursor="Hand"
+                                    Focusable="False">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CoreDisplayMode, ElementName=Root}" Value="{x:Static core:CoreDisplayMode.Logical}">
+                                                <Setter Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
+                                                <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Viewbox>
+            </Grid>
+
+            <!-- Tightly Packed Luminous Intensity Heatmap Grid -->
+            <ItemsControl x:Name="MatrixItemsControl"
+                          Grid.Row="1"
+                          ItemsSource="{Binding Cores, ElementName=Root}"
+                          SizeChanged="OnMatrixItemsSizeChanged"
+                          ClipToBounds="True">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="{Binding ComputedColumns, ElementName=Root}"
+                                     Rows="{Binding ComputedRows, ElementName=Root}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:CoreTileViewModel}">
+                        <Border Margin="1.5"
+                                CornerRadius="3"
+                                BorderThickness="1"
+                                Background="{Binding HeatmapVisual.FillColor, Converter={x:Static vm:HeatmapRgbToBrushConverter.Instance}}"
+                                BorderBrush="{Binding HeatmapVisual.BorderColor, Converter={x:Static vm:HeatmapRgbToBrushConverter.Instance}}"
+                                ToolTip="{Binding TooltipText}"
+                                ClipToBounds="True">
+                            <Grid>
+                                <!-- Inner luminous peak glow stroke -->
+                                <Border CornerRadius="2"
+                                        BorderThickness="1.5"
+                                        BorderBrush="{Binding HeatmapVisual.BorderColor, Converter={x:Static vm:HeatmapRgbToBrushConverter.Instance}}"
+                                        Opacity="{Binding HeatmapVisual.GlowOpacity}"
+                                        IsHitTestVisible="False" />
+
+                                <Viewbox StretchDirection="DownOnly"
+                                         Margin="3,2"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Label}"
+                                                   Style="{StaticResource TabularMonoTextStyle}"
+                                                   FontSize="9.5"
+                                                   Opacity="0.88"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{Binding HeatmapVisual.TextColor, Converter={x:Static vm:HeatmapRgbToBrushConverter.Instance}}" />
+                                        <TextBlock Text="{Binding LoadText}"
+                                                   Style="{StaticResource TabularMonoTextStyle}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{Binding HeatmapVisual.TextColor, Converter={x:Static vm:HeatmapRgbToBrushConverter.Instance}}" />
+                                    </StackPanel>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+
+        <!-- Compact Bar-Spectrum Mode (< 380px Mini Strip) -->
+        <controls:CoreSpectrumControl Cores="{Binding Cores, ElementName=Root}"
+                                      Visibility="{Binding IsSpectrumMode, ElementName=Root, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+    </Grid>
+</UserControl>

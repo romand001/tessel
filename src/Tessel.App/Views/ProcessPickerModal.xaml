@@ -1,0 +1,330 @@
+<UserControl x:Class="Tessel.App.Views.ProcessPickerModal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:Tessel.Core;assembly=Tessel.Core"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels"
+             PreviewKeyDown="OnModalPreviewKeyDown">
+
+    <Grid Background="{StaticResource ModalScrimBrush}"
+          MouseLeftButtonDown="OnBackdropMouseDown">
+        <Border MaxWidth="760"
+                MaxHeight="580"
+                Margin="16,38,16,16"
+                VerticalAlignment="Top"
+                Background="{StaticResource CardSurfaceBrush}"
+                BorderBrush="{StaticResource ActiveBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                MouseLeftButtonDown="OnCardMouseDown">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Search Input Bar -->
+                <Border Grid.Row="0"
+                        Padding="12,10"
+                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Grid Grid.Column="0">
+                            <TextBox x:Name="SearchTextBox"
+                                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource ObsidianTextBoxStyle}" />
+                            <TextBlock Text="Filter processes by name or PID..."
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="12.5"
+                                       Margin="12,0,0,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedLabelStyle}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SearchTextBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource TabularMonoTextStyle}"
+                                       FontSize="11"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       VerticalAlignment="Center">
+                                <Run Text="{Binding FilteredCount, Mode=OneWay}" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <Run Text="/" />
+                                <Run Text="{Binding TotalProcessCount, Mode=OneWay}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Sortable Column Header Bar -->
+                <Border Grid.Row="1"
+                        Background="{StaticResource SecondarySurfaceBrush}"
+                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,5">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2.4*" />
+                            <ColumnDefinition Width="64" />
+                            <ColumnDefinition Width="66" />
+                            <ColumnDefinition Width="74" />
+                            <ColumnDefinition Width="82" />
+                            <ColumnDefinition Width="64" />
+                        </Grid.ColumnDefinitions>
+
+                        <Button Grid.Column="0"
+                                HorizontalContentAlignment="Left"
+                                HorizontalAlignment="Left"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Name}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="NAME" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsNameSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="NAME ▲" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Pid}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="PID" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsPidSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="PID ▲" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Cpu}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="CPU" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCpuSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="CPU ▼" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="3"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Memory}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="MEM" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMemorySort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="MEM ▼" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="4"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Disk}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="DISK" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDiskSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="DISK ▼" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="5"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Gpu}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="GPU" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsGpuSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="GPU ▼" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- Virtualized Process List -->
+                <ListBox x:Name="ProcessListBox"
+                         Grid.Row="2"
+                         ItemsSource="{Binding FilteredProcesses}"
+                         SelectedItem="{Binding SelectedProcess, Mode=TwoWay}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="4"
+                         MaxHeight="420"
+                         VirtualizingStackPanel.IsVirtualizing="True"
+                         VirtualizingStackPanel.VirtualizationMode="Recycling"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.CanContentScroll="True"
+                         Focusable="False">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,6" />
+                            <Setter Property="Margin" Value="0,1" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderThickness" Value="0" />
+                            <Setter Property="Cursor" Value="Hand" />
+                            <Setter Property="Focusable" Value="False" />
+                            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnProcessRowMouseUp" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="RowBd"
+                                                Background="{TemplateBinding Background}"
+                                                CornerRadius="4"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="RowBd" Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="RowBd" Property="Background" Value="{StaticResource ElevatedSurfaceBrush}" />
+                                                <Setter TargetName="RowBd" Property="BorderBrush" Value="{StaticResource SeverityNominalBrush}" />
+                                                <Setter TargetName="RowBd" Property="BorderThickness" Value="1,0,0,0" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:ProcessRowViewModel}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2.4*" />
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="66" />
+                                    <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="82" />
+                                    <ColumnDefinition Width="64" />
+                                </Grid.ColumnDefinitions>
+
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Name}"
+                                           Style="{StaticResource BaseTextStyle}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding PidText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding CpuText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{Binding CpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="3"
+                                           Text="{Binding MemoryText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="4"
+                                           Text="{Binding DiskText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="5"
+                                           Text="{Binding GpuText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Footer Shortcut Hints -->
+                <Border Grid.Row="3"
+                        Background="{StaticResource CanvasBrush}"
+                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,8,8"
+                        Padding="12,6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left"
+                                   Style="{StaticResource MutedLabelStyle}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="10.5"
+                                   Text="Alt+←/→ Sort  •  ↑/↓ Select  •  Enter Detail" />
+                        <TextBlock DockPanel.Dock="Right"
+                                   HorizontalAlignment="Right"
+                                   Style="{StaticResource MutedLabelStyle}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="10.5"
+                                   Text="Esc / Ctrl+W Close" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

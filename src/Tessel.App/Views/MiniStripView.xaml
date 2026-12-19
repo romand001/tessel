@@ -1,0 +1,206 @@
+<UserControl x:Class="Tessel.App.Views.MiniStripView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Tessel.App.Controls"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels">
+
+    <Grid Margin="2" ClipToBounds="True">
+        <controls:BentoPackingPanel x:Name="PackingPanel"
+                                    IncludeNpu="{Binding HasNpu}"
+                                    AllowMiniStrip="True"
+                                    SizeChanged="OnPackingPanelSizeChanged">
+
+            <!-- 1. CPU Strip + Compact Core Bar Spectrum -->
+            <Border controls:BentoPackingPanel.TileId="Cpu"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding CpuTileTooltip}"
+                    ClipToBounds="True">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,3">
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="CPU"
+                                   Style="{StaticResource MutedLabelStyle}"
+                                   FontSize="10"
+                                   Width="28"
+                                   VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Left"
+                                   Text="{Binding CpuLoadText}"
+                                   Style="{StaticResource TabularMonoTextStyle}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{Binding CpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                                   Margin="2,0,6,0"
+                                   VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Right"
+                                   Text="{Binding CpuTempText}"
+                                   Style="{StaticResource TabularMonoTextStyle}"
+                                   FontSize="10.5"
+                                   Foreground="{Binding CpuTempSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding CpuClockText}"
+                                   Style="{StaticResource SubMetricValueStyle}"
+                                   FontSize="10"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,0,6,0"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+
+                    <controls:CoreMatrixControl Grid.Row="1"
+                                                Cores="{Binding CoreTiles}"
+                                                IsSpectrumMode="True"
+                                                MinHeight="10" />
+                </Grid>
+            </Border>
+
+            <!-- 2. GPU Strip -->
+            <Border controls:BentoPackingPanel.TileId="Gpu"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding GpuTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="GPU" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding GpuUtilText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding GpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               Margin="2,0,6,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Right"
+                               Text="{Binding GpuTempText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="10.5"
+                               Foreground="{Binding GpuTempSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding GpuVramText}"
+                               Style="{StaticResource SubMetricValueStyle}"
+                               FontSize="10"
+                               HorizontalAlignment="Right"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+            <!-- 3. Memory Strip -->
+            <Border controls:BentoPackingPanel.TileId="Memory"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding MemoryTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="MEM" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding MemoryPercentText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding MemorySeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               Margin="2,0,6,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding MemoryUsedTotalText}"
+                               Style="{StaticResource SubMetricValueStyle}"
+                               FontSize="10"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+            <!-- 4. Unified Thermals & Power Strip -->
+            <Border controls:BentoPackingPanel.TileId="ThermalsPower"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding ThermalsPowerTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="PWR" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding PeakTempText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding PeakTempSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               Margin="2,0,6,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Right"
+                               Text="{Binding FansSummaryText}"
+                               Style="{StaticResource SubMetricValueStyle}"
+                               FontSize="10"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding PowerCpuText}"
+                               Style="{StaticResource SubMetricValueStyle}"
+                               FontSize="10"
+                               HorizontalAlignment="Right"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+            <!-- 5. Storage Strip -->
+            <Border controls:BentoPackingPanel.TileId="Storage"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding StorageTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="DSK" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding StorageActiveText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding StorageSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               Margin="2,0,6,0"
+                               VerticalAlignment="Center" />
+                    <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock TextAlignment="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubMetricValueStyle}" FontSize="10">
+                            <Run Text="R " Foreground="{StaticResource SeverityNominalBrush}" /><Run Text="{Binding StorageReadText, Mode=OneWay}" /><Run Text=" · W " Foreground="{StaticResource SecondaryAccentBrush}" /><Run Text="{Binding StorageWriteText, Mode=OneWay}" />
+                        </TextBlock>
+                    </Viewbox>
+                </DockPanel>
+            </Border>
+
+            <!-- 6. Network Strip -->
+            <Border controls:BentoPackingPanel.TileId="Network"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding NetworkTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="NET" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock TextAlignment="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubMetricValueStyle}" FontSize="10">
+                            <Run Text="↓ " Foreground="{StaticResource SeverityNominalBrush}" /><Run Text="{Binding NetworkDownloadText, Mode=OneWay}" /><Run Text=" · ↑ " Foreground="{StaticResource EmeraldAccentBrush}" /><Run Text="{Binding NetworkUploadText, Mode=OneWay}" />
+                        </TextBlock>
+                    </Viewbox>
+                </DockPanel>
+            </Border>
+
+            <!-- 7. Dynamic NPU Strip (Managed cleanly by BentoPackingPanel.IncludeNpu) -->
+            <Border controls:BentoPackingPanel.TileId="Npu"
+                    Style="{StaticResource MiniStripRowStyle}"
+                    ToolTip="{Binding NpuTileTooltip}"
+                    ClipToBounds="True">
+                <DockPanel VerticalAlignment="Center">
+                    <TextBlock DockPanel.Dock="Left" Text="NPU" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{Binding NpuUtilText}"
+                               Style="{StaticResource TabularMonoTextStyle}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{Binding NpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
+                               Margin="2,0,6,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding NpuName}"
+                               Style="{StaticResource SubMetricValueStyle}"
+                               FontSize="10"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+
+        </controls:BentoPackingPanel>
+    </Grid>
+</UserControl>

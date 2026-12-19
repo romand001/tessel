@@ -1,0 +1,23 @@
+# .NET / Visual Studio
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+publish/
+
+# Node / tooling
+node_modules/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+*.log
+
+# Packaging & installer outputs
+dist/
+dist-fd/
+artifacts/
+packaging/Output/

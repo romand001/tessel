@@ -1,0 +1,32 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  - Pure native Windows 11 desktop application built in C# / WPF on .NET 10 (LTS). No WebView or Electron.
+  - Application manifest requests Administrator elevation on startup so LibreHardwareMonitorLib (PawnIO driver) can read CPU/GPU/SSD temperatures, power draw (W), and fan RPMs. Missing sensors must degrade cleanly to "—".
+  - Main view is a single resizable, responsive page using the Obsidian Telemetry dark-first aesthetic (deep matte charcoal, 1px hairline borders, tabular monospace readouts, restrained functional thermal accents).
+  - Resizing uses an Adaptive Bento Grid that transitions automatically into an ultra-dense Mini Strip mode at narrow widths.
+  - Process management is keyboard-first via code-editor-style modals: Ctrl+P (live Process Picker, default sort Name, Alt+Left/Alt+Right sort cycle), Enter (live read-only Process Detail modal in v1), Esc/Ctrl+W (close active modal), Ctrl+P from anywhere returns to Process Picker.
+  - Keep pure logic (models, rolling history, layout breakpoints, filtering/sorting) in src/Tessel.Core so it stays 100% unit-testable without WPF/hardware dependencies.
+
+rules:
+  proposal:
+    - Always include explicit Out of Scope items to prevent scope creep.
+  specs:
+    - Write testable, observable requirements using SHALL / MUST phrasing and concrete scenarios.
+  design:
+    - Document key architectural tradeoffs and Windows hardware/sensor constraints.
+    - Include a "## Test Strategy & Design Decisions" section documenting test tiers, DI/mocking boundaries, and verification rubrics.
+  tasks:
+    - Include an Independent Spec Review Gate task (docs/spec-reviews/<change-id>.md) before implementation tasks.
+    - Include explicit automated test development tasks alongside implementation milestones.
+    - Include an Independent Verification Gate task before archiving.
+    - End every task list with running scripts/verify.ps1 to confirm build, tests, OpenSpec validation, and Spec Process Gate pass.
+
+operations:
+  apply:
+    guidance:
+      - Run scripts/verify.ps1 before considering implementation complete.
+  archive:
+    guidance:
+      - Confirm scripts/verify.ps1 passes and delta specs merged cleanly into openspec/specs/.
