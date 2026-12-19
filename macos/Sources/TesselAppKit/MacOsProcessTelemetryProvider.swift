@@ -36,13 +36,13 @@ public final class MacOsProcessTelemetryProvider: ProcessTelemetryProviding, @un
             try await Task.sleep(nanoseconds: 150_000_000)
         }
 
-        return try await Task.detached(priority: .utility) { [self] in
+        return await Task.detached(priority: .utility) { [self] in
             self.sampleAllSync()
         }.value
     }
 
     public func sampleSingleProcess(pid: Int, lastKnown: ProcessMetricsSnapshot?) async throws -> ProcessMetricsSnapshot? {
-        try await Task.detached(priority: .utility) { [self] in
+        await Task.detached(priority: .utility) { [self] in
             self.sampleSingleSync(pid: pid, lastKnown: lastKnown)
         }.value
     }

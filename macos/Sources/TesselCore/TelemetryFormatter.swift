@@ -6,11 +6,11 @@ public enum TelemetryFormatter {
 
     private static let posixLocale = Locale(identifier: "en_US_POSIX")
 
-    /// Formats a 0..100 percentage value matching .NET invariant formatting.
+    /// Formats a 0..100 percentage value matching .NET invariant F{decimals} (IEEE toNearestOrEven) formatting.
     public static func percent(_ value: Double?, decimals: Int = 0) -> String {
         guard let v = value, v.isFinite else { return unavailable }
         let clamped = min(max(v, 0.0), 100.0)
-        return "\(formatFixedAwayFromZero(clamped, decimals: decimals))%"
+        return "\(formatFixedToEven(clamped, decimals: decimals))%"
     }
 
     /// Formats a temperature reading in Celsius (matching .NET Math.Round banker's rounding).
@@ -134,7 +134,19 @@ public enum TelemetryFormatter {
         return String(format: "%02lld:%02lld:%02lld", locale: posixLocale, hours, minutes, seconds)
     }
 
-    /// Formats a floating-point number with AwayFromZero rounding (matching .NET numeric format strings).
+    /// Formats a floating-point number with IEEE banker's rounding (matching .NET standard F{n} format strings).
+    public static func formatFixedToEven(_ value: Double, decimals: Int) -> String {
+        let clampedDecimals = max(0, decimals)
+        let factor = pow(10.0, Double(clampedDecimals))
+        let scaled = (value * factor).rounded(.toNearestOrEven)
+        let rounded = normalizeZero(scaled / factor)
+        if clampedDecimals == 0 {
+            return String(Int64(rounded))
+        }
+        return String(format: "%.\(clampedDecimals)f", locale: posixLocale, rounded)
+    }
+
+    /// Formats a floating-point number with AwayFromZero rounding (matching .NET custom 0/0.0/0.00 format strings).
     public static func formatFixedAwayFromZero(_ value: Double, decimals: Int) -> String {
         let clampedDecimals = max(0, decimals)
         let factor = pow(10.0, Double(clampedDecimals))

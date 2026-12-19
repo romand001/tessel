@@ -33,7 +33,7 @@ public final class MacOsTelemetryProvider: TelemetryProviding, @unchecked Sendab
     }
 
     public func sample() async throws -> SystemTelemetrySnapshot {
-        try await Task.detached(priority: .utility) { [self] in
+        await Task.detached(priority: .utility) { [self] in
             self.sampleSync()
         }.value
     }

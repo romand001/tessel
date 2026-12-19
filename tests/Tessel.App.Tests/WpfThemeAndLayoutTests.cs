@@ -141,6 +141,14 @@ public sealed class WpfThemeAndLayoutTests
                     window.UpdateLayout();
                     StaTestHelper.FlushDispatcher();
 
+                    // Headless CI VMs (e.g., 1024x768) clamp HWND width via WM_GETMINMAXINFO; apply logical viewport width if OS-clamped
+                    if (Math.Abs(window.ActualWidth - width) > 1.0)
+                    {
+                        vm.UpdateViewportSize(width, Math.Max(1.0, 720.0 - 34.0));
+                        window.UpdateLayout();
+                        StaTestHelper.FlushDispatcher();
+                    }
+
                     Assert.Equal(expectedMode, vm.LayoutMode);
                     Assert.Equal(expectedCols, vm.BentoColumns);
                     Assert.Equal(expectedMini, vm.IsMiniStrip);

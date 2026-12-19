@@ -47,8 +47,8 @@ public sealed class SettingsAndProviderSmokeTests
                 {
                   "WindowLeft": 150,
                   "WindowTop": 110,
-                  "WindowWidth": 1120,
-                  "WindowHeight": 710,
+                  "WindowWidth": 960,
+                  "WindowHeight": 640,
                   "AlwaysOnTop": true,
                   "SamplingIntervalMs": 500,
                   "CoreDisplayMode": "Logical"
@@ -61,8 +61,8 @@ public sealed class SettingsAndProviderSmokeTests
 
             Assert.Equal(150, migrated.WindowLeft);
             Assert.Equal(110, migrated.WindowTop);
-            Assert.Equal(1120, migrated.WindowWidth);
-            Assert.Equal(710, migrated.WindowHeight);
+            Assert.Equal(960, migrated.WindowWidth);
+            Assert.Equal(640, migrated.WindowHeight);
             Assert.True(migrated.AlwaysOnTop);
             Assert.Equal(500, migrated.SamplingIntervalMs);
             Assert.Equal(CoreDisplayMode.Logical, migrated.CoreDisplayMode);
@@ -87,7 +87,7 @@ public sealed class SettingsAndProviderSmokeTests
             Assert.True(secondLoad.AlwaysOnTop);
             Assert.Equal(500, secondLoad.SamplingIntervalMs);
             Assert.Equal(CoreDisplayMode.Logical, secondLoad.CoreDisplayMode);
-            Assert.Equal(1120, secondLoad.WindowWidth);
+            Assert.Equal(960, secondLoad.WindowWidth);
         }
         finally
         {
