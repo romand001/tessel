@@ -47,27 +47,53 @@ private final class RemoteProcessProviderAdapter: ProcessTelemetryProviding, @un
         lock.unlock()
     }
 
-    func sampleProcesses() async throws -> [ProcessMetricsSnapshot] {
+    private func readCachedList() -> [ProcessMetricsSnapshot]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return latestList.isEmpty ? nil : latestList
+    }
+
+    private func readCachedSingle(pid: Int) -> ProcessMetricsSnapshot? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let s = latestSingle, s.pid == pid { return s }
+        return nil
+    }
+
+    private func registerListWaiter(_ cont: CheckedContinuation<[ProcessMetricsSnapshot], Never>) -> Bool {
         lock.lock()
         if !latestList.isEmpty {
             let cached = latestList
             lock.unlock()
+            cont.resume(returning: cached)
+            return false
+        }
+        pendingList = cont
+        lock.unlock()
+        return true
+    }
+
+    private func registerSingleWaiter(pid: Int, _ cont: CheckedContinuation<ProcessMetricsSnapshot?, Never>) -> Bool {
+        lock.lock()
+        if let s = latestSingle, s.pid == pid {
+            lock.unlock()
+            cont.resume(returning: s)
+            return false
+        }
+        pendingSingle = cont
+        lock.unlock()
+        return true
+    }
+
+    func sampleProcesses() async throws -> [ProcessMetricsSnapshot] {
+        if let cached = readCachedList() {
             return cached
         }
-        lock.unlock()
 
         guard client?.state == .connected else { return [] }
 
         return await withCheckedContinuation { cont in
-            lock.lock()
-            if !latestList.isEmpty {
-                let cached = latestList
-                lock.unlock()
-                cont.resume(returning: cached)
-                return
-            }
-            pendingList = cont
-            lock.unlock()
+            guard registerListWaiter(cont) else { return }
 
             Task {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -77,24 +103,14 @@ private final class RemoteProcessProviderAdapter: ProcessTelemetryProviding, @un
     }
 
     func sampleSingleProcess(pid: Int, lastKnown: ProcessMetricsSnapshot?) async throws -> ProcessMetricsSnapshot? {
-        lock.lock()
-        if let s = latestSingle, s.pid == pid {
-            lock.unlock()
-            return s
+        if let cached = readCachedSingle(pid: pid) {
+            return cached
         }
-        lock.unlock()
 
         guard client?.state == .connected else { return lastKnown }
 
         return await withCheckedContinuation { cont in
-            lock.lock()
-            if let s = latestSingle, s.pid == pid {
-                lock.unlock()
-                cont.resume(returning: s)
-                return
-            }
-            pendingSingle = cont
-            lock.unlock()
+            guard registerSingleWaiter(pid: pid, cont) else { return }
 
             Task {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
@@ -391,7 +407,7 @@ public final class DeviceSelectorViewModel: ObservableObject {
 /// Per-pane ViewModel wrapping a device's `DashboardViewModel` alongside remote connection state & reconnect loop.
 @MainActor
 public final class DevicePaneViewModel: ObservableObject, Identifiable {
-    public var id: String { deviceId }
+    public nonisolated var id: String { deviceId }
     public let deviceId: String
     public let isRemote: Bool
     public let dashboard: DashboardViewModel

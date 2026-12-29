@@ -128,14 +128,19 @@ public final class MacAgentIdentity: @unchecked Sendable {
     }
 
     private static func generateSelfSignedIdentity(hostname: String, certURL: URL, keyURL: URL, p12URL: URL) throws {
-        let safeHost = hostname.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
-        let cn = safeHost.isEmpty ? "tessel-mac" : safeHost
+        // Keep X.509 Common Name strictly within the 64-byte RFC 5280 ASN.1 limit
+        let filtered = hostname.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }
+        let truncated = String(filtered.prefix(40))
+        let cn = truncated.isEmpty ? "tessel-mac" : truncated
 
         try runOpenSSL([
-            "req", "-x509", "-newkey", "ec",
-            "-pkeyopt", "ec_paramgen_curve:prime256v1",
-            "-nodes",
-            "-keyout", keyURL.path,
+            "ecparam", "-name", "prime256v1", "-genkey", "-noout",
+            "-out", keyURL.path
+        ])
+
+        try runOpenSSL([
+            "req", "-new", "-x509",
+            "-key", keyURL.path,
             "-out", certURL.path,
             "-days", "3650",
             "-subj", "/CN=Tessel Agent (\(cn))"
@@ -211,23 +216,35 @@ private final class NWFrameChannel: @unchecked Sendable {
 
     func receiveExact(_ length: Int) async throws -> Data? {
         if length == 0 { return Data() }
-        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data?, Error>) in
-            connection.receive(minimumIncompleteLength: length, maximumLength: length) { data, _, isComplete, err in
-                if let err {
-                    cont.resume(throwing: err)
-                    return
+        var accumulated = Data()
+        accumulated.reserveCapacity(length)
+
+        while accumulated.count < length {
+            let remaining = length - accumulated.count
+            let chunk: Data? = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data?, Error>) in
+                connection.receive(minimumIncompleteLength: 1, maximumLength: remaining) { data, _, isComplete, err in
+                    if let err {
+                        cont.resume(throwing: err)
+                        return
+                    }
+                    if let data, !data.isEmpty {
+                        cont.resume(returning: data)
+                        return
+                    }
+                    if isComplete {
+                        cont.resume(returning: nil)
+                        return
+                    }
+                    cont.resume(throwing: CborFormatError.invalidData("Connection closed mid-frame."))
                 }
-                if let data, data.count == length {
-                    cont.resume(returning: data)
-                    return
-                }
-                if isComplete && (data == nil || data!.isEmpty) {
-                    cont.resume(returning: nil)
-                    return
-                }
-                cont.resume(throwing: CborFormatError.invalidData("Connection closed mid-frame."))
             }
+            guard let chunk else {
+                if accumulated.isEmpty { return nil }
+                throw CborFormatError.invalidData("Connection closed mid-frame.")
+            }
+            accumulated.append(chunk)
         }
+        return accumulated
     }
 
     func readFrame() async throws -> (WireFrameHeader, Data)? {
@@ -774,6 +791,11 @@ public final class MacRemoteAgentClient: RemoteAgentClientProtocol, @unchecked S
                 case .ready:
                     guard once.trySet() else { return }
                     cont.resume(returning: ())
+                case .waiting(let err):
+                    // Network.framework reports TLS verify failures & ECONNREFUSED via .waiting; fail fast for Tessel's reconnect loop
+                    guard once.trySet() else { return }
+                    conn.cancel()
+                    cont.resume(throwing: MacRemoteError.connectionFailed("Connection rejected/waiting: \(err)"))
                 case .failed(let err):
                     guard once.trySet() else { return }
                     cont.resume(throwing: MacRemoteError.connectionFailed("Connection failed: \(err)"))
@@ -797,6 +819,14 @@ public final class MacRemoteAgentClient: RemoteAgentClientProtocol, @unchecked S
     }
 
     private static func extractLeafFingerprint(_ trust: SecTrust) -> String? {
+        if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+           let leaf = chain.first {
+            let der = SecCertificateCopyData(leaf) as Data
+            let digest = Data(SHA256.hash(data: der))
+            return RemoteEndpointHelpers.formatFingerprintSha256(digest)
+        }
+        var evalError: CFError?
+        _ = SecTrustEvaluateWithError(trust, &evalError)
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first else {
             return nil
