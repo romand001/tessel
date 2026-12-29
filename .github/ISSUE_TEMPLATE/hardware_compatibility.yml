@@ -18,6 +18,8 @@ body:
         - Windows 10 (x64)
         - macOS (Apple Silicon)
         - macOS (Intel)
+        - Linux (x86_64)
+        - Linux (ARM64 / Raspberry Pi)
     validations:
       required: true
 
@@ -58,7 +60,7 @@ body:
     attributes:
       label: Windows PawnIO Driver Status (Windows only)
       options:
-        - Not applicable (macOS)
+        - Not applicable (macOS / Linux)
         - Installed and running elevated
         - Not installed (e.g., Portable ZIP or skipped in installer)
         - Unknown

@@ -55,6 +55,18 @@ public struct MainWindowView: View {
                             onConfirmPairing: {
                                 Task { _ = await workspace.confirmInlinePairing() }
                             },
+                            onConfirmDeploy: {
+                                Task { _ = await workspace.confirmSshDeploy() }
+                            },
+                            onForgetDevice: { deviceId in
+                                workspace.forgetSavedRemoteDevice(deviceId)
+                            },
+                            onRepairDevice: { deviceId in
+                                Task { await workspace.beginRepairSavedDevice(deviceId) }
+                            },
+                            onUpdateDevice: { deviceId in
+                                workspace.openSshUpdateForDevice(deviceId)
+                            },
                             onClose: { workspace.closeActiveModal() }
                         )
                     }
@@ -114,6 +126,7 @@ public struct MainWindowView: View {
         HStack(spacing: 8) {
             // Reserve space on the left for native macOS traffic lights (close / minimize / zoom)
             Color.clear.frame(width: 68, height: 1)
+                .layoutPriority(1)
 
             if !workspace.isWindowMiniStrip {
                 HStack(spacing: 7) {
@@ -123,6 +136,8 @@ public struct MainWindowView: View {
                         .font(ObsidianTheme.monoFont(size: 11.5, weight: .semibold))
                         .foregroundColor(ObsidianTheme.primaryText)
                 }
+                .fixedSize()
+                .layoutPriority(1)
             }
 
             // Sampling Cadence Pill (0.5s | 1s | 2s)
@@ -138,55 +153,64 @@ public struct MainWindowView: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
             )
+            .fixedSize()
+            .layoutPriority(1)
 
-            Spacer(minLength: 0)
-
-            // Cmd+N Devices Button (collapsed < 380pt)
+            // Cmd+N Devices & Cmd+P Processes Buttons (dynamically hidden when window is too narrow)
             if !workspace.isWindowMiniStrip {
-                Button(action: { workspace.openDeviceSelector() }) {
-                    HStack(spacing: 5) {
-                        Text("Devices")
-                            .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
-                            .foregroundColor(ObsidianTheme.secondaryText)
-                        Text("⌘N")
-                            .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                            .foregroundColor(ObsidianTheme.severityNominal)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(ObsidianTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .help("Open Device Selector (⌘N)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Button(action: { workspace.openDeviceSelector() }) {
+                            HStack(spacing: 5) {
+                                Text("Devices")
+                                    .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
+                                    .foregroundColor(ObsidianTheme.secondaryText)
+                                Text("⌘N")
+                                    .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
+                                    .foregroundColor(ObsidianTheme.severityNominal)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(ObsidianTheme.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open Device Selector (⌘N)")
 
-                // Cmd+P Processes Button (collapsed < 380pt)
-                Button(action: {
-                    Task { await workspace.openProcessPicker() }
-                }) {
-                    HStack(spacing: 5) {
-                        Text("Processes")
-                            .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
-                            .foregroundColor(ObsidianTheme.secondaryText)
-                        Text("⌘P")
-                            .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                            .foregroundColor(ObsidianTheme.severityNominal)
+                        Button(action: {
+                            Task { await workspace.openProcessPicker() }
+                        }) {
+                            HStack(spacing: 5) {
+                                Text("Processes")
+                                    .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
+                                    .foregroundColor(ObsidianTheme.secondaryText)
+                                Text("⌘P")
+                                    .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
+                                    .foregroundColor(ObsidianTheme.severityNominal)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(ObsidianTheme.cardSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Open Process Picker (⌘P)")
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(ObsidianTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
-                    )
+                    .fixedSize()
+
+                    Color.clear.frame(width: 0, height: 1)
                 }
-                .buttonStyle(.plain)
-                .help("Open Process Picker (⌘P)")
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            } else {
+                Spacer(minLength: 0)
             }
 
             // Cmd+T Always-on-Top Pin Button (unchanged)
@@ -205,6 +229,8 @@ public struct MainWindowView: View {
             }
             .buttonStyle(.plain)
             .help("Toggle Always-on-Top (⌘T)")
+            .fixedSize()
+            .layoutPriority(1)
             .padding(.trailing, 8)
         }
         .background(ObsidianTheme.canvas)
@@ -386,18 +412,36 @@ private struct MacWindowConfigurator: NSViewRepresentable {
                 }
 
                 if workspace.isDeviceSelectorOpen {
-                    if !workspace.deviceSelector.isPairingMode {
-                        if event.keyCode == 125 { workspace.deviceSelector.selectNext(); return true }
-                        if event.keyCode == 126 { workspace.deviceSelector.selectPrevious(); return true }
+                    if workspace.deviceSelector.isPairingMode {
                         if event.keyCode == 36 || event.keyCode == 76 {
-                            if let item = workspace.deviceSelector.selectedItem {
-                                let invert = flags.contains(.shift)
-                                Task { @MainActor in await workspace.activateDeviceSelectorItem(item, invertAxis: invert) }
-                            }
+                            Task { @MainActor in _ = await workspace.confirmInlinePairing() }
                             return true
                         }
-                    } else if event.keyCode == 36 || event.keyCode == 76 {
-                        Task { @MainActor in _ = await workspace.confirmInlinePairing() }
+                        return false
+                    }
+                    if workspace.deviceSelector.isDeployMode {
+                        if event.keyCode == 36 || event.keyCode == 76 {
+                            Task { @MainActor in _ = await workspace.confirmSshDeploy() }
+                            return true
+                        }
+                        return false
+                    }
+                    if event.keyCode == 125 { workspace.deviceSelector.selectNext(); return true }
+                    if event.keyCode == 126 { workspace.deviceSelector.selectPrevious(); return true }
+                    if (event.keyCode == 51 || event.keyCode == 117),
+                       workspace.deviceSelector.searchQuery.isEmpty,
+                       let item = workspace.deviceSelector.selectedItem,
+                       item.isSavedRemote {
+                        if workspace.deviceSelector.requestOrConfirmForget(item.deviceId) {
+                            workspace.forgetSavedRemoteDevice(item.deviceId)
+                        }
+                        return true
+                    }
+                    if event.keyCode == 36 || event.keyCode == 76 {
+                        if let item = workspace.deviceSelector.selectedItem {
+                            let invert = flags.contains(.shift)
+                            Task { @MainActor in await workspace.activateDeviceSelectorItem(item, invertAxis: invert) }
+                        }
                         return true
                     }
                     return false

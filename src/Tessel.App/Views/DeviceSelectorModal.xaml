@@ -59,7 +59,7 @@
                         BorderThickness="0,0,0,1"
                         Visibility="{Binding IsPairingMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
                     <StackPanel>
-                        <TextBlock Text="PAIR REMOTE AGENT (TLS 1.3 TOFU)"
+                        <TextBlock Text="PAIR REMOTE AGENT (TLS TOFU)"
                                    FontFamily="{StaticResource MonoFontFamily}"
                                    FontSize="11"
                                    FontWeight="SemiBold"
@@ -72,10 +72,36 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Body: Device List OR Inline TOFU Pairing -->
+                <!-- SSH Install / Update Mode Header -->
+                <Border Grid.Row="0"
+                        Padding="14,10"
+                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Visibility="{Binding IsDeployMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DeployTitleText}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource SeverityNominalBrush}" />
+                        <TextBlock Text="Deploys SHA-256 verified tessel-agent via SSH (keeps tessel-wire/1 strictly read-only)"
+                                   Style="{StaticResource MutedLabelStyle}"
+                                   FontSize="10.5"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Body: Device List OR Inline TOFU Pairing OR Inline SSH Deploy -->
                 <Grid Grid.Row="1">
                     <!-- Device List -->
                     <StackPanel Visibility="{Binding IsListMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                        <TextBlock Text="Probing remote agent TLS certificate..."
+                                   Foreground="{StaticResource SeverityNominalBrush}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11"
+                                   Margin="12,8,12,0"
+                                   Visibility="{Binding IsProbingOrPairing, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
                         <TextBlock Text="{Binding PairingError}"
                                    Foreground="{StaticResource SeverityHotBrush}"
                                    FontFamily="{StaticResource MonoFontFamily}"
@@ -131,6 +157,62 @@
                                 <DataTemplate DataType="{x:Type vm:DeviceSelectorItemViewModel}">
                                     <DockPanel>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <!-- Saved Device Management Actions: Update / Re-pair / Forget -->
+                                            <Button Content="Update"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,4,0"
+                                                    ToolTip="Update tessel-agent on this device via SSH"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowUpdateClick"
+                                                    Visibility="{Binding IsSavedRemote, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                                        <Setter Property="Background" Value="{StaticResource CanvasBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+                                                        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding HasUpdateAvailable}" Value="True">
+                                                                <Setter Property="Background" Value="#24F59E0B" />
+                                                                <Setter Property="BorderBrush" Value="{StaticResource SeverityWarmBrush}" />
+                                                                <Setter Property="Foreground" Value="{StaticResource SeverityWarmBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+
+                                            <Button Content="Re-pair"
+                                                    Style="{StaticResource PillToggleButtonStyle}"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,4,0"
+                                                    ToolTip="Re-verify TLS fingerprint and pairing token"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowRepairClick"
+                                                    Visibility="{Binding IsSavedRemote, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
+                                            <Button Content="{Binding ForgetButtonText}"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,6,0"
+                                                    ToolTip="Click twice (or press Delete twice) to forget saved device and delete stored token"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowForgetClick"
+                                                    Visibility="{Binding IsSavedRemote, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPendingForget}" Value="True">
+                                                                <Setter Property="Background" Value="#24EF4444" />
+                                                                <Setter Property="BorderBrush" Value="{StaticResource SeverityHotBrush}" />
+                                                                <Setter Property="Foreground" Value="{StaticResource SeverityHotBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+
                                             <Border Background="{StaticResource CanvasBrush}"
                                                     BorderBrush="{StaticResource HairlineBorderBrush}"
                                                     BorderThickness="1"
@@ -199,6 +281,13 @@
                                  Style="{StaticResource ObsidianTextBoxStyle}"
                                  Margin="0,4,0,8" />
 
+                        <TextBlock Text="Verifying token over pinned TLS..."
+                                   Foreground="{StaticResource SeverityNominalBrush}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11"
+                                   Margin="0,0,0,8"
+                                   Visibility="{Binding IsProbingOrPairing, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
                         <TextBlock Text="{Binding PairingError}"
                                    Foreground="{StaticResource SeverityHotBrush}"
                                    FontFamily="{StaticResource MonoFontFamily}"
@@ -215,6 +304,7 @@
                                     Click="OnCancelPairingClick" />
                             <Button Content="Trust &amp; Connect (Enter)"
                                     Padding="12,4"
+                                    IsEnabled="{Binding IsProbingOrPairing, Converter={x:Static vm:InvertBoolConverter.Instance}}"
                                     Click="OnConfirmPairingClick">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
@@ -225,6 +315,105 @@
                                 </Button.Style>
                             </Button>
                         </StackPanel>
+                    </StackPanel>
+
+                    <!-- Inline SSH Push-Install & Agent Update Form -->
+                    <StackPanel Margin="14,12"
+                                Visibility="{Binding IsDeployMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="1.2*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="70" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="80" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="TARGET HOST" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
+                                <TextBox x:Name="DeployHostTextBox"
+                                         Text="{Binding DeployHost, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource ObsidianTextBoxStyle}"
+                                         Margin="0,4,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="SSH USER" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
+                                <TextBox x:Name="DeployUserTextBox"
+                                         Text="{Binding DeployUsername, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource ObsidianTextBoxStyle}"
+                                         Margin="0,4,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="SSH PORT" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
+                                <TextBox Text="{Binding DeploySshPortText, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource ObsidianTextBoxStyle}"
+                                         Margin="0,4,0,0" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="AGENT PORT" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
+                                <TextBox Text="{Binding DeployAgentPortText, UpdateSourceTrigger=PropertyChanged}"
+                                         Style="{StaticResource ObsidianTextBoxStyle}"
+                                         Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="LOCAL AGENT ARCHIVE PATH (OPTIONAL — BLANK DOWNLOADS VERIFIED GITHUB RELEASE)"
+                                   Style="{StaticResource MutedLabelStyle}"
+                                   FontSize="10"
+                                   Margin="0,10,0,0" />
+                        <TextBox Text="{Binding DeployLocalArchivePath, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource ObsidianTextBoxStyle}"
+                                 Margin="0,4,0,8" />
+
+                        <TextBlock Text="{Binding DeployStatusMessage}"
+                                   Foreground="{StaticResource SeverityNominalBrush}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,6"
+                                   Visibility="{Binding HasDeployStatus, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
+                        <TextBlock Text="{Binding DeployError}"
+                                   Foreground="{StaticResource SeverityHotBrush}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8"
+                                   Visibility="{Binding HasDeployError, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
+                        <DockPanel Margin="0,4,0,0">
+                            <Button DockPanel.Dock="Left"
+                                    Content="Copy One-Liner (No SSH)"
+                                    Style="{StaticResource PillToggleButtonStyle}"
+                                    Padding="10,4"
+                                    ToolTip="Copy standalone install/update command to clipboard"
+                                    Click="OnCopyOneLinerClick" />
+
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Cancel"
+                                        Style="{StaticResource PillToggleButtonStyle}"
+                                        Padding="10,4"
+                                        Margin="0,0,8,0"
+                                        Click="OnCancelDeployClick" />
+                                <Button Content="{Binding DeployConfirmButtonText}"
+                                        Padding="12,4"
+                                        IsEnabled="{Binding IsDeploying, Converter={x:Static vm:InvertBoolConverter.Instance}}"
+                                        Click="OnConfirmDeployClick">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                            <Setter Property="Background" Value="#2438BDF8" />
+                                            <Setter Property="BorderBrush" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </DockPanel>
                     </StackPanel>
                 </Grid>
 
@@ -240,7 +429,7 @@
                                    Style="{StaticResource MutedLabelStyle}"
                                    FontFamily="{StaticResource MonoFontFamily}"
                                    FontSize="10.5"
-                                   Text="↑/↓ Select  •  Enter Open/Split  •  Shift+Enter Flip Axis" />
+                                   Text="↑/↓ Select  •  Enter Open/Install  •  Shift+Enter Flip Axis  •  Del Forget" />
                         <TextBlock DockPanel.Dock="Right"
                                    HorizontalAlignment="Right"
                                    Style="{StaticResource MutedLabelStyle}"

@@ -18,7 +18,9 @@ public sealed class MultiPaneWorkspaceTests
     private sealed class StubDiscoveryService : IDeviceDiscoveryService
     {
         private List<DiscoveredAgent> _agents = new();
+        private List<DiscoveredLanHost> _lanHosts = new();
         public IReadOnlyList<DiscoveredAgent> DiscoveredAgents => _agents;
+        public IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts => _lanHosts;
         public event EventHandler? DiscoveredAgentsChanged;
 
         public void SetAgents(params DiscoveredAgent[] agents)
@@ -27,9 +29,44 @@ public sealed class MultiPaneWorkspaceTests
             DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
         }
 
+        public void SetLanHosts(params DiscoveredLanHost[] hosts)
+        {
+            _lanHosts = [.. hosts];
+            DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         public void Start() { }
         public void Stop() { }
         public void Dispose() { }
+    }
+
+    private sealed class StubDeployerService : IRemoteAgentDeployerService
+    {
+        public List<RemoteDeployRequest> Requests { get; } = new();
+        public Func<RemoteDeployRequest, RemoteDeployResult>? Handler { get; set; }
+
+        public Task<RemoteDeployResult> DeployViaSshAsync(
+            RemoteDeployRequest request,
+            IProgress<string>? progress = null,
+            CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            progress?.Report($"Deploying to {request.Host}...");
+            if (Handler is not null)
+            {
+                return Task.FromResult(Handler(request));
+            }
+            return Task.FromResult(new RemoteDeployResult(
+                true,
+                "Deployed",
+                new ParsedAgentStatus(
+                    request.Host,
+                    "linux-ssh01",
+                    request.AgentPort,
+                    string.Join(':', Enumerable.Repeat("CC", 32)),
+                    "TESL-SSH1-2222-3333-4444"),
+                "ok"));
+        }
     }
 
     private sealed class StubRemoteClient : IRemoteAgentClient
@@ -407,5 +444,90 @@ public sealed class MultiPaneWorkspaceTests
         {
             if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public Task WorkspaceViewModel_ForgetRepairAgentUpdateAndSshDeployWorkflows()
+    {
+        return StaTestHelper.RunAsync(async () =>
+        {
+            var settings = new InMemorySettingsStore(new AppSettings { WindowWidth = 1200, WindowHeight = 800 });
+            var creds = new InMemoryCredentialStore();
+            var discovery = new StubDiscoveryService();
+            var factory = new StubClientFactory(() => new StubRemoteClient());
+            var deployer = new StubDeployerService();
+            var localProc = new FakeProcessTelemetryProvider();
+
+            using var localDash = new DashboardViewModel(new FakeTelemetryProvider(), localProc, settings, autoStartPolling: false);
+            await localDash.SampleOnceAsync();
+
+            using var workspace = new WorkspaceViewModel(
+                localDash, localProc, settings, creds, discovery, factory,
+                ownsLocalDashboard: false, startDiscovery: false, restoreSavedLayout: false,
+                dispatchToUi: action => action(),
+                deployerService: deployer,
+                appVersion: "1.2.0");
+
+            // 1. Bare LAN host discovered via _ssh._tcp appears with INSTALL badge -> SSH deploy auto-pairs & opens pane
+            discovery.SetLanHosts(new DiscoveredLanHost("rpi-cluster", "192.168.1.90", 22, "SSH"));
+            workspace.OpenDeviceSelector();
+            DeviceSelectorItemViewModel sshEntry = Assert.Single(workspace.DeviceSelector.FilteredItems, i => i.Kind == DeviceSelectorEntryKind.DiscoveredLanSsh);
+            Assert.Equal("INSTALL", sshEntry.StatusBadge);
+
+            await workspace.ActivateDeviceSelectorItemAsync(sshEntry);
+            Assert.True(workspace.DeviceSelector.IsDeployMode);
+            Assert.Equal("192.168.1.90", workspace.DeviceSelector.DeployHost);
+            workspace.DeviceSelector.DeployUsername = "pi-admin";
+            workspace.DeviceSelector.DeploySshPortText = "2222";
+
+            bool deployed = await workspace.ConfirmSshDeployAsync();
+            Assert.True(deployed);
+            Assert.Single(deployer.Requests);
+            Assert.Equal("1.2.0", deployer.Requests[0].TargetVersion);
+            Assert.Equal("TESL-SSH1-2222-3333-4444", creds.GetToken("remote:linux-ssh01"));
+            Assert.Equal("remote:linux-ssh01", workspace.FocusedPane.DeviceId);
+
+            // Saved SSH metadata is persisted for 1-click future updates
+            SavedRemoteDevice persisted = Assert.Single(workspace.Settings.SavedRemoteDevices, d => d.DeviceId == "remote:linux-ssh01");
+            Assert.Equal("pi-admin", persisted.SshUsername);
+            Assert.Equal(2222, persisted.SshPort);
+
+            // 2. Connected agent with older manifest version ("1.0.0" < appVersion "1.2.0") flags update available
+            await Task.Delay(50);
+            DevicePaneViewModel remotePane = workspace.GetPaneForDevice("remote:linux-ssh01")!;
+            Assert.True(remotePane.IsUpdateAvailable);
+
+            workspace.OpenSshUpdateForDevice("remote:linux-ssh01");
+            Assert.True(workspace.IsDeviceSelectorOpen);
+            Assert.True(workspace.DeviceSelector.IsDeployMode);
+            Assert.True(workspace.DeviceSelector.DeployIsUpdate);
+            Assert.Equal("pi-admin", workspace.DeviceSelector.DeployUsername);
+            Assert.Equal("2222", workspace.DeviceSelector.DeploySshPortText);
+            workspace.CloseActiveModal(); // First close backs out of deploy step to list
+            Assert.False(workspace.DeviceSelector.IsDeployMode);
+            Assert.True(workspace.IsDeviceSelectorOpen);
+
+            // 3. Re-pair saved device opens inline TOFU pairing step and preserves saved SSH metadata
+            await workspace.BeginRepairSavedDeviceAsync("remote:linux-ssh01");
+            Assert.True(workspace.DeviceSelector.IsPairingMode);
+            workspace.DeviceSelector.PairingTokenInput = "TESL-REPAIRED-9999";
+            bool repaired = await workspace.ConfirmInlinePairingAsync();
+            Assert.True(repaired);
+            SavedRemoteDevice afterRepair = Assert.Single(workspace.Settings.SavedRemoteDevices, d => d.DeviceId == "remote:linux-ssh01");
+            Assert.Equal("pi-admin", afterRepair.SshUsername);
+            Assert.Equal(2222, afterRepair.SshPort);
+
+            // 4. Inline two-step Forget confirmation ("✕" -> "Sure?") before deleting saved device
+            workspace.OpenDeviceSelector();
+            Assert.False(workspace.DeviceSelector.RequestOrConfirmForget("remote:linux-ssh01"));
+            DeviceSelectorItemViewModel armedRow = Assert.Single(workspace.DeviceSelector.FilteredItems, i => i.DeviceId == "remote:linux-ssh01");
+            Assert.True(armedRow.IsPendingForget);
+            Assert.Equal("Sure?", armedRow.ForgetButtonText);
+            Assert.True(workspace.DeviceSelector.RequestOrConfirmForget("remote:linux-ssh01"));
+
+            workspace.ForgetSavedRemoteDevice("remote:linux-ssh01");
+            Assert.Null(creds.GetToken("remote:linux-ssh01"));
+            Assert.DoesNotContain(workspace.Settings.SavedRemoteDevices, d => d.DeviceId == "remote:linux-ssh01");
+        });
     }
 }

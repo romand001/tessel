@@ -15,15 +15,15 @@ The repository MUST provide public-ready GitHub documentation and open-source li
 
 #### Scenario: Contributor or user files an issue or pull request
 - **WHEN** an external contributor opens an issue or pull request or reads `CONTRIBUTING.md` / `SECURITY.md`
-- **THEN** `.github/ISSUE_TEMPLATE/` provides structured bug, feature, and hardware-compatibility forms, `.github/PULL_REQUEST_TEMPLATE.md` and `CONTRIBUTING.md` document local verification (`scripts/verify.ps1`, `scripts/verify-macos.sh`), `shared/` parity, and `docs/SPEC_PROCESS.md`, and `SECURITY.md` documents responsible disclosure, Windows `requireAdministrator` + signed PawnIO usage, unprivileged macOS telemetry, and zero telemetry collection
+- **THEN** `.github/ISSUE_TEMPLATE/` provides structured bug, feature, and hardware-compatibility forms covering Windows, macOS, and Linux (`tessel-agent`), `.github/PULL_REQUEST_TEMPLATE.md` and `CONTRIBUTING.md` document local verification (`scripts/verify.ps1`, `scripts/verify-macos.sh`, `scripts/verify-linux-agent.sh`), `shared/` parity, and `docs/SPEC_PROCESS.md`, and `SECURITY.md` documents responsible disclosure, Windows `requireAdministrator` + signed PawnIO usage, unprivileged macOS telemetry, and zero telemetry collection
 
-### Requirement: Automated Dual-Platform GitHub Release Pipeline (`.github/workflows/release.yml`)
-The repository MUST provide `.github/workflows/release.yml` supporting `v*` version tag pushes and manual `workflow_dispatch` runs that execute full Windows and macOS verification, package platform deliverables, generate unified `SHA256SUMS.txt` checksums, and publish a GitHub Release on version tags without requiring committed code-signing secrets.
+### Requirement: Automated Triple-Platform GitHub Release Pipeline (`.github/workflows/release.yml`)
+The repository MUST provide `.github/workflows/release.yml` supporting `v*` version tag pushes and manual `workflow_dispatch` runs that execute full Windows, macOS, and Linux agent verification, package desktop apps and standalone headless `tessel-agent` binaries for all three platforms, generate unified `SHA256SUMS.txt` checksums, and publish a GitHub Release on version tags without requiring committed code-signing secrets.
 
 #### Scenario: Maintainer pushes a semantic version tag (`v*`)
-- **WHEN** a tag matching `v*` (such as `v1.0.0`) is pushed to GitHub
-- **THEN** `.github/workflows/release.yml` runs `scripts/verify.ps1` and `scripts/package.ps1` on `windows-latest` to produce `Tessel-v<version>-Windows-x64-Setup.exe` and `Tessel-v<version>-Windows-x64-Portable.zip`, runs `scripts/verify-macos.sh` and `scripts/package-macos.sh` on `macos-15` to produce `Tessel-v<version>-macOS-arm64.dmg` and `Tessel-v<version>-macOS-arm64.zip`, generates `SHA256SUMS.txt` covering all packaged binaries, and publishes all assets to the corresponding GitHub Release
+- **WHEN** a tag matching `v*` (such as `v1.0.0` or prerelease `v1.1.0-beta.1`) is pushed to GitHub
+- **THEN** `.github/workflows/release.yml` validates SemVer format (marking `-` versions as prereleases), verifies and packages Windows (`Tessel-v<ver>-Windows-x64-Setup.exe`, `Tessel-v<ver>-Windows-x64-Portable.zip`, `tessel-agent-v<ver>-Windows-x64.zip`), macOS (`Tessel-v<ver>-macOS-arm64.dmg`, `Tessel-v<ver>-macOS-arm64.zip`, `tessel-agent-v<ver>-macOS-arm64.tar.gz`), and Linux (`tessel-agent-v<ver>-Linux-x86_64.tar.gz`, `tessel-agent-v<ver>-Linux-aarch64.tar.gz`, compiled against `glibc 2.31` via `cargo-zigbuild` for broad Linux distro compatibility while retaining runtime `dlopen` NVML GPU support), generates `SHA256SUMS.txt` covering all 8 assets, and publishes them to the GitHub Release
 
 #### Scenario: Maintainer triggers a manual dry-run release via `workflow_dispatch`
 - **WHEN** `.github/workflows/release.yml` is invoked manually via `workflow_dispatch` with an optional version input
-- **THEN** both Windows and macOS verification and packaging jobs execute and upload packaged binaries and `SHA256SUMS.txt` as workflow artifacts without publishing a public GitHub Release
+- **THEN** Windows, macOS, and Linux agent verification and packaging jobs execute and upload packaged binaries and `SHA256SUMS.txt` as workflow artifacts without publishing a public GitHub Release

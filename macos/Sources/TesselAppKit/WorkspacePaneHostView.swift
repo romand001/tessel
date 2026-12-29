@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TesselCore
 
@@ -29,7 +30,9 @@ public struct WorkspacePaneHostView: View {
                                 workspace.focusPane(rect.paneId)
                                 workspace.toggleMaximizeFocusedPane()
                             },
-                            onClose: { workspace.closePane(rect.paneId) }
+                            onClose: { workspace.closePane(rect.paneId) },
+                            onUpdateAgent: { workspace.openSshUpdateForDevice(pane.deviceId) },
+                            onRepairAgent: { Task { await workspace.beginRepairSavedDevice(pane.deviceId) } }
                         )
                         .frame(width: CGFloat(rect.width), height: CGFloat(rect.height))
                         .offset(x: CGFloat(rect.x), y: CGFloat(rect.y))
@@ -42,6 +45,13 @@ public struct WorkspacePaneHostView: View {
                         .frame(width: CGFloat(split.width), height: CGFloat(split.height))
                         .offset(x: CGFloat(split.x), y: CGFloat(split.y))
                         .contentShape(Rectangle())
+                        .onHover { hovering in
+                            if hovering {
+                                (split.axis == .horizontal ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).push()
+                            } else {
+                                NSCursor.pop()
+                            }
+                        }
                         .gesture(
                             DragGesture(coordinateSpace: .named("workspace-canvas"))
                                 .onChanged { value in
@@ -69,6 +79,8 @@ private struct PaneContainerView: View {
     let onFocus: () -> Void
     let onToggleMaximize: () -> Void
     let onClose: () -> Void
+    let onUpdateAgent: () -> Void
+    let onRepairAgent: () -> Void
 
     var body: some View {
         let contentH = max(1.0, height - PaneWorkspaceEngine.paneHeaderHeight)
@@ -91,6 +103,36 @@ private struct PaneContainerView: View {
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
+
+                if pane.isUpdateAvailable {
+                    Button(action: onUpdateAgent) {
+                        Text("↑ UPDATE")
+                            .font(ObsidianTheme.monoFont(size: 8.5, weight: .semibold))
+                            .foregroundColor(ObsidianTheme.severityWarm)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(ObsidianTheme.severityWarm.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(ObsidianTheme.severityWarm, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Update remote tessel-agent via SSH")
+                }
+
+                if pane.needsRepair {
+                    Button(action: onRepairAgent) {
+                        Text("RE-PAIR")
+                            .font(ObsidianTheme.monoFont(size: 8.5, weight: .semibold))
+                            .foregroundColor(ObsidianTheme.severityHot)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(ObsidianTheme.severityHot.opacity(0.16))
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(ObsidianTheme.severityHot, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Re-verify TLS fingerprint and pairing token")
+                }
 
                 Text(pane.statusBadgeText)
                     .font(ObsidianTheme.monoFont(size: 9.5, weight: .medium))

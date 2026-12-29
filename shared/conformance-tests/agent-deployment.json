@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "versionUpdateCases": [
+    { "agentVersion": "1.0.0", "appVersion": "1.0.0", "expectedUpdateAvailable": false },
+    { "agentVersion": "1.0.0", "appVersion": "1.0.1", "expectedUpdateAvailable": true },
+    { "agentVersion": "1.0.0", "appVersion": "1.1.0", "expectedUpdateAvailable": true },
+    { "agentVersion": "1.2.0", "appVersion": "2.0.0", "expectedUpdateAvailable": true },
+    { "agentVersion": "1.2.0", "appVersion": "1.1.9", "expectedUpdateAvailable": false },
+    { "agentVersion": "v1.0.0", "appVersion": "v1.0.2", "expectedUpdateAvailable": true },
+    { "agentVersion": "1.0.0-rc.1", "appVersion": "1.0.0", "expectedUpdateAvailable": true },
+    { "agentVersion": "1.0.0", "appVersion": "1.0.0-rc.1", "expectedUpdateAvailable": false },
+    { "agentVersion": "", "appVersion": "1.0.0", "expectedUpdateAvailable": false },
+    { "agentVersion": "invalid", "appVersion": "1.0.0", "expectedUpdateAvailable": false }
+  ],
+  "assetNameCases": [
+    { "osKind": "linux", "arch": "x86_64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-Linux-x86_64.tar.gz" },
+    { "osKind": "linux", "arch": "amd64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-Linux-x86_64.tar.gz" },
+    { "osKind": "linux", "arch": "aarch64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-Linux-aarch64.tar.gz" },
+    { "osKind": "linux", "arch": "arm64", "version": "v1.2.0", "expected": "tessel-agent-v1.2.0-Linux-aarch64.tar.gz" },
+    { "osKind": "macos", "arch": "arm64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-macOS-arm64.tar.gz" },
+    { "osKind": "darwin", "arch": "aarch64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-macOS-arm64.tar.gz" },
+    { "osKind": "windows", "arch": "x64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-Windows-x64.zip" },
+    { "osKind": "windows", "arch": "x86_64", "version": "1.2.0", "expected": "tessel-agent-v1.2.0-Windows-x64.zip" },
+    { "osKind": "freebsd", "arch": "x86_64", "version": "1.2.0", "expected": null }
+  ],
+  "statusParseCases": [
+    {
+      "stdout": "Tessel Agent 1.0.0 (tessel-wire/1)\n  Hostname:    homelab-nas\n  Agent ID:    linux-0123456789abcdef\n  Listen:      0.0.0.0:7483\n  Fingerprint: AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99\n  Token:       TESL-ABCD-EFGH-JKLM-NPQR\n",
+      "expected": {
+        "hostname": "homelab-nas",
+        "agentId": "linux-0123456789abcdef",
+        "port": 7483,
+        "fingerprintSha256": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99",
+        "token": "TESL-ABCD-EFGH-JKLM-NPQR"
+      }
+    },
+    {
+      "stdout": "Tessel Agent 1.2.0 (tessel-wire/1)\n  Hostname:    mac-mini\n  Agent ID:    mac-fedcba9876543210\n  Listen:      127.0.0.1:9443\n  Fingerprint: 11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00\n  Token:       TESL-2345-6789-ABCD-EFGH\n",
+      "expected": {
+        "hostname": "mac-mini",
+        "agentId": "mac-fedcba9876543210",
+        "port": 9443,
+        "fingerprintSha256": "11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00",
+        "token": "TESL-2345-6789-ABCD-EFGH"
+      }
+    }
+  ],
+  "sha256SumsCases": [
+    {
+      "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  tessel-agent-v1.0.0-Linux-x86_64.tar.gz\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB *tessel-agent-v1.0.0-Windows-x64.zip\n# comment line\n",
+      "expectedEntries": {
+        "tessel-agent-v1.0.0-Linux-x86_64.tar.gz": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tessel-agent-v1.0.0-Windows-x64.zip": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  ],
+  "authThrottleCases": [
+    { "failureCount": 0, "expectedDelayMs": 0, "expectedRateLimited": false },
+    { "failureCount": 4, "expectedDelayMs": 0, "expectedRateLimited": false },
+    { "failureCount": 5, "expectedDelayMs": 2500, "expectedRateLimited": false },
+    { "failureCount": 9, "expectedDelayMs": 4500, "expectedRateLimited": false },
+    { "failureCount": 10, "expectedDelayMs": 5000, "expectedRateLimited": true },
+    { "failureCount": 25, "expectedDelayMs": 5000, "expectedRateLimited": true }
+  ]
+}

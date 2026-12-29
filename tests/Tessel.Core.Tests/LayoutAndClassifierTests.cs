@@ -45,6 +45,32 @@ public sealed class LayoutAndClassifierTests
     }
 
     [Theory]
+    [InlineData(false, 400.0, 210.0, true)]
+    [InlineData(false, 210.0, 210.0, true)]
+    [InlineData(false, 209.9, 210.0, false)]
+    [InlineData(false, 120.0, 210.0, false)]
+    [InlineData(false, 0.0, 210.0, false)]
+    [InlineData(false, -10.0, 210.0, false)]
+    [InlineData(true, 400.0, 210.0, false)]
+    [InlineData(true, 210.0, 210.0, false)]
+    [InlineData(false, 300.0, 0.0, false)]
+    [InlineData(false, 300.0, -5.0, false)]
+    [InlineData(false, double.NaN, 210.0, false)]
+    [InlineData(false, 300.0, double.NaN, false)]
+    [InlineData(false, double.PositiveInfinity, 210.0, false)]
+    [InlineData(false, 300.0, double.PositiveInfinity, false)]
+    public void ShouldShowTitlebarActions_EvaluatesSpaceAndMiniStripConstraints(
+        bool isWindowMiniStrip,
+        double availableWidth,
+        double requiredWidth,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            LayoutModeResolver.ShouldShowTitlebarActions(isWindowMiniStrip, availableWidth, requiredWidth));
+    }
+
+    [Theory]
     [InlineData(null, MetricSeverity.Unknown)]
     [InlineData(double.NaN, MetricSeverity.Unknown)]
     [InlineData(double.PositiveInfinity, MetricSeverity.Unknown)]

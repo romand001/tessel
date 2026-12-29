@@ -94,9 +94,9 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="2.4*" />
-                            <ColumnDefinition Width="64" />
                             <ColumnDefinition Width="66" />
                             <ColumnDefinition Width="74" />
+                            <ColumnDefinition Width="64" />
                             <ColumnDefinition Width="82" />
                             <ColumnDefinition Width="64" />
                         </Grid.ColumnDefinitions>
@@ -122,23 +122,6 @@
                         <Button Grid.Column="1"
                                 HorizontalAlignment="Right"
                                 Command="{Binding SetSortColumnCommand}"
-                                CommandParameter="{x:Static core:ProcessSortColumn.Pid}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                    <Setter Property="Content" Value="PID" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsPidSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
-                                            <Setter Property="Content" Value="PID ▲" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-
-                        <Button Grid.Column="2"
-                                HorizontalAlignment="Right"
-                                Command="{Binding SetSortColumnCommand}"
                                 CommandParameter="{x:Static core:ProcessSortColumn.Cpu}">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
@@ -153,7 +136,7 @@
                             </Button.Style>
                         </Button>
 
-                        <Button Grid.Column="3"
+                        <Button Grid.Column="2"
                                 HorizontalAlignment="Right"
                                 Command="{Binding SetSortColumnCommand}"
                                 CommandParameter="{x:Static core:ProcessSortColumn.Memory}">
@@ -164,6 +147,23 @@
                                         <DataTrigger Binding="{Binding IsMemorySort}" Value="True">
                                             <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="MEM ▼" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+
+                        <Button Grid.Column="3"
+                                HorizontalAlignment="Right"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Gpu}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Content" Value="GPU" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsGpuSort}" Value="True">
+                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Content" Value="GPU ▼" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -190,14 +190,14 @@
                         <Button Grid.Column="5"
                                 HorizontalAlignment="Right"
                                 Command="{Binding SetSortColumnCommand}"
-                                CommandParameter="{x:Static core:ProcessSortColumn.Gpu}">
+                                CommandParameter="{x:Static core:ProcessSortColumn.Pid}">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                    <Setter Property="Content" Value="GPU" />
+                                    <Setter Property="Content" Value="PID" />
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsGpuSort}" Value="True">
+                                        <DataTrigger Binding="{Binding IsPidSort}" Value="True">
                                             <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
-                                            <Setter Property="Content" Value="GPU ▼" />
+                                            <Setter Property="Content" Value="PID ▲" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -259,9 +259,9 @@
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2.4*" />
-                                    <ColumnDefinition Width="64" />
                                     <ColumnDefinition Width="66" />
                                     <ColumnDefinition Width="74" />
+                                    <ColumnDefinition Width="64" />
                                     <ColumnDefinition Width="82" />
                                     <ColumnDefinition Width="64" />
                                 </Grid.ColumnDefinitions>
@@ -273,14 +273,6 @@
                                            VerticalAlignment="Center" />
 
                                 <TextBlock Grid.Column="1"
-                                           Text="{Binding PidText}"
-                                           Style="{StaticResource TabularMonoTextStyle}"
-                                           FontSize="11.5"
-                                           Foreground="{StaticResource MutedTextBrush}"
-                                           HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
-
-                                <TextBlock Grid.Column="2"
                                            Text="{Binding CpuText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
@@ -289,8 +281,16 @@
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
 
-                                <TextBlock Grid.Column="3"
+                                <TextBlock Grid.Column="2"
                                            Text="{Binding MemoryText}"
+                                           Style="{StaticResource TabularMonoTextStyle}"
+                                           FontSize="11.5"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="3"
+                                           Text="{Binding GpuText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
                                            Foreground="{StaticResource SecondaryTextBrush}"
@@ -306,10 +306,10 @@
                                            VerticalAlignment="Center" />
 
                                 <TextBlock Grid.Column="5"
-                                           Text="{Binding GpuText}"
+                                           Text="{Binding PidText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Foreground="{StaticResource MutedTextBrush}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
                             </Grid>

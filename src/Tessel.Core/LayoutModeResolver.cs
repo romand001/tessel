@@ -64,6 +64,28 @@ public static class LayoutModeResolver
 
         return Math.Min(maxColumns, tileCount);
     }
+
+    /// <summary>
+    /// Determines whether the optional titlebar shortcut buttons (Devices and Processes)
+    /// fit in the remaining horizontal space between the left controls and right window controls.
+    /// </summary>
+    public static bool ShouldShowTitlebarActions(
+        bool isWindowMiniStrip,
+        double availableWidth,
+        double requiredWidth)
+    {
+        if (isWindowMiniStrip)
+        {
+            return false;
+        }
+
+        if (!double.IsFinite(availableWidth) || !double.IsFinite(requiredWidth))
+        {
+            return false;
+        }
+
+        return requiredWidth > 0.0 && availableWidth >= requiredWidth;
+    }
 }
 
 /// <summary>

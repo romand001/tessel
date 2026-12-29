@@ -1,4 +1,5 @@
 use crate::identity::AgentIdentity;
+use crate::nvml::NvmlHandle;
 use crate::processes::{current_unix_ms, LinuxProcessCollector};
 use crate::protocol::*;
 use crate::telemetry::LinuxTelemetryCollector;
@@ -36,9 +37,10 @@ impl Default for LiveLinuxTelemetrySource {
 
 impl LiveLinuxTelemetrySource {
     pub fn new() -> Self {
+        let nvml = NvmlHandle::try_load().map(Arc::new);
         Self {
-            telemetry: Mutex::new(LinuxTelemetryCollector::new()),
-            processes: Mutex::new(LinuxProcessCollector::new()),
+            telemetry: Mutex::new(LinuxTelemetryCollector::with_nvml(nvml.clone())),
+            processes: Mutex::new(LinuxProcessCollector::with_nvml(nvml)),
         }
     }
 }
@@ -75,17 +77,19 @@ struct AuthThrottle {
 }
 
 impl AuthThrottle {
-    fn check_delay(&mut self, ip: IpAddr) -> Option<Duration> {
+    fn evaluate(&mut self, ip: IpAddr) -> (Option<Duration>, bool) {
         if let Some((count, last)) = self.failures.get(&ip) {
             if last.elapsed() > Duration::from_secs(60) {
                 self.failures.remove(&ip);
-                return None;
+                return (None, false);
             }
             if *count >= 5 {
-                return Some(Duration::from_millis(500 * (*count as u64).min(10)));
+                let delay = Duration::from_millis(500 * (*count as u64).min(10));
+                let rate_limited = *count >= 10;
+                return (Some(delay), rate_limited);
             }
         }
-        None
+        (None, false)
     }
 
     fn record_failure(&mut self, ip: IpAddr) {
@@ -201,12 +205,21 @@ async fn handle_connection<S: TelemetrySource>(
         return Ok(());
     }
 
-    let delay = {
+    let (delay, is_rate_limited) = {
         let mut t = throttle.lock().unwrap();
-        t.check_delay(peer_ip)
+        t.evaluate(peer_ip)
     };
     if let Some(d) = delay {
         tokio::time::sleep(d).await;
+    }
+    if is_rate_limited {
+        let err = encode_error(&WireErrorMessage {
+            code: WireErrorCode::RateLimited,
+            message: "Too many failed authentication attempts; try again later".into(),
+        })
+        .map_err(|e| e.to_string())?;
+        let _ = write_frame(&mut tls, &err).await;
+        return Ok(());
     }
 
     if !constant_time_token_eq(&hello.token, &identity.token) {

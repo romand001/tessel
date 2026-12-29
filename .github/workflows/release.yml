@@ -1,4 +1,4 @@
-name: Tessel Dual-Platform Release
+name: Tessel Triple-Platform Release
 
 on:
   push:
@@ -103,7 +103,7 @@ jobs:
             Write-Host "Inno Setup compiler located." -ForegroundColor Green
           }
 
-      - name: Build Windows installer & portable zip
+      - name: Build Windows installer, portable zip, and headless agent zip
         shell: powershell
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
@@ -111,9 +111,13 @@ jobs:
           $ErrorActionPreference = "Stop"
           powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version $env:RELEASE_VERSION -OutputDir "dist-release" -SkipInnoInstall
 
+          dotnet publish src/Tessel.Agent/Tessel.Agent.csproj -c Release -r win-x64 --self-contained true -o "dist-agent-win" /p:Version=$env:RELEASE_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           New-Item -ItemType Directory -Path "release-windows" -Force | Out-Null
           Copy-Item "dist-release\Tessel-Setup.exe" "release-windows\Tessel-v$($env:RELEASE_VERSION)-Windows-x64-Setup.exe" -Force
           Copy-Item "dist-release\Tessel-Portable.zip" "release-windows\Tessel-v$($env:RELEASE_VERSION)-Windows-x64-Portable.zip" -Force
+          Compress-Archive -Path "dist-agent-win\*" -DestinationPath "release-windows\tessel-agent-v$($env:RELEASE_VERSION)-Windows-x64.zip" -Force
           Get-ChildItem "release-windows" | Select-Object Name, Length
 
       - name: Upload Windows release assets
@@ -140,7 +144,7 @@ jobs:
       - name: Run macOS verification harness
         run: bash scripts/verify-macos.sh
 
-      - name: Build macOS app bundle, ZIP, and DMG
+      - name: Build macOS app bundle, ZIP, DMG, and headless agent archive
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
         run: |
@@ -151,9 +155,14 @@ jobs:
           test -s dist-macos/Tessel-macOS.zip
           test -s dist-macos/Tessel-macOS.dmg
 
+          swift build --package-path macos -c release --product tessel-agent
+          SIGN_IDENTITY="${TESSEL_CODESIGN_IDENTITY:--}"
+          codesign --force --sign "$SIGN_IDENTITY" macos/.build/release/tessel-agent
+
           mkdir -p release-macos
           cp dist-macos/Tessel-macOS.dmg "release-macos/Tessel-v${RELEASE_VERSION}-macOS-arm64.dmg"
           cp dist-macos/Tessel-macOS.zip "release-macos/Tessel-v${RELEASE_VERSION}-macOS-arm64.zip"
+          tar -czf "release-macos/tessel-agent-v${RELEASE_VERSION}-macOS-arm64.tar.gz" -C macos/.build/release tessel-agent
           ls -lh release-macos
 
       - name: Upload macOS release assets
@@ -163,9 +172,56 @@ jobs:
           path: release-macos/
           retention-days: 14
 
+  package-linux-agent:
+    name: Verify & Package Linux Headless Agent (x86_64 & aarch64)
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Linux agent verification harness
+        run: bash scripts/verify-linux-agent.sh
+
+      - name: Setup Zig for glibc 2.31 cross-compilation
+        uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
+
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Add Linux GNU Rust targets
+        run: rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+
+      - name: Package Linux x86_64 & aarch64 headless agent archives (glibc 2.31)
+        env:
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-linux-agent
+
+          RUSTFLAGS="-D warnings" cargo zigbuild --manifest-path agent/linux/Cargo.toml --release --target x86_64-unknown-linux-gnu.2.31
+          tar -czf "release-linux-agent/tessel-agent-v${RELEASE_VERSION}-Linux-x86_64.tar.gz" \
+            -C agent/linux/target/x86_64-unknown-linux-gnu/release tessel-agent
+
+          RUSTFLAGS="-D warnings" cargo zigbuild --manifest-path agent/linux/Cargo.toml --release --target aarch64-unknown-linux-gnu.2.31
+          tar -czf "release-linux-agent/tessel-agent-v${RELEASE_VERSION}-Linux-aarch64.tar.gz" \
+            -C agent/linux/target/aarch64-unknown-linux-gnu/release tessel-agent
+          ls -lh release-linux-agent
+
+      - name: Upload Linux agent release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-agent
+          path: release-linux-agent/
+          retention-days: 14
+
   publish-release:
     name: Assemble Checksums & Publish Release
-    needs: [resolve-version, package-windows, package-macos]
+    needs: [resolve-version, package-windows, package-macos, package-linux-agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -182,6 +238,12 @@ jobs:
           name: release-macos
           path: release-assets
 
+      - name: Download Linux agent assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux-agent
+          path: release-assets
+
       - name: Verify expected binaries and generate SHA256SUMS.txt
         env:
           RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
@@ -192,8 +254,12 @@ jobs:
           EXPECTED=(
             "Tessel-v${RELEASE_VERSION}-Windows-x64-Setup.exe"
             "Tessel-v${RELEASE_VERSION}-Windows-x64-Portable.zip"
+            "tessel-agent-v${RELEASE_VERSION}-Windows-x64.zip"
             "Tessel-v${RELEASE_VERSION}-macOS-arm64.dmg"
             "Tessel-v${RELEASE_VERSION}-macOS-arm64.zip"
+            "tessel-agent-v${RELEASE_VERSION}-macOS-arm64.tar.gz"
+            "tessel-agent-v${RELEASE_VERSION}-Linux-x86_64.tar.gz"
+            "tessel-agent-v${RELEASE_VERSION}-Linux-aarch64.tar.gz"
           )
 
           for file in "${EXPECTED[@]}"; do

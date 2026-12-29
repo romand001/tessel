@@ -21,6 +21,8 @@ public sealed class SavedRemoteDevice
     public int Port { get; set; } = TesselWireConstants.DefaultPort;
     public string CertificateFingerprintSha256 { get; set; } = string.Empty;
     public string? OsKind { get; set; }
+    public string? SshUsername { get; set; }
+    public int? SshPort { get; set; }
 
     public SavedRemoteDevice Clone() => new()
     {
@@ -29,7 +31,9 @@ public sealed class SavedRemoteDevice
         Host = Host,
         Port = Port is >= 1 and <= 65535 ? Port : TesselWireConstants.DefaultPort,
         CertificateFingerprintSha256 = RemoteEndpointHelpers.NormalizeFingerprint(CertificateFingerprintSha256),
-        OsKind = OsKind
+        OsKind = OsKind,
+        SshUsername = string.IsNullOrWhiteSpace(SshUsername) ? null : SshUsername.Trim(),
+        SshPort = SshPort is >= 1 and <= 65535 ? SshPort : null
     };
 }
 

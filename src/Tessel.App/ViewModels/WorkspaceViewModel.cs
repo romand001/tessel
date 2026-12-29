@@ -170,6 +170,8 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
 
     private string _displayName;
     private string _osTag;
+    private string? _agentVersion;
+    private readonly string _appVersion;
     private RemoteConnectionState _connectionState;
     private int? _latencyMs;
     private string _statusBadgeText;
@@ -189,6 +191,7 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
         IsRemote = false;
         _displayName = displayName;
         _osTag = osTag;
+        _appVersion = RemoteAgentDeployer.DefaultAppVersion;
         Dashboard = dashboard;
         _processProvider = processProvider;
         OwnsDashboard = ownsDashboard;
@@ -203,13 +206,15 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
         IRemoteAgentClient remoteClient,
         ICredentialStore credentialStore,
         Func<int> intervalProvider,
-        Action<Action> dispatchToUi)
+        Action<Action> dispatchToUi,
+        string appVersion = RemoteAgentDeployer.DefaultAppVersion)
     {
         _remoteDevice = device ?? throw new ArgumentNullException(nameof(device));
         DeviceId = device.DeviceId;
         IsRemote = true;
         _displayName = device.DisplayName;
         _osTag = (device.OsKind ?? "REMOTE").ToUpperInvariant();
+        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion;
         Dashboard = dashboard;
         RemoteClient = remoteClient ?? throw new ArgumentNullException(nameof(remoteClient));
         _credentialStore = credentialStore;
@@ -256,10 +261,26 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
             {
                 OnPropertyChanged(nameof(IsDimmed));
                 OnPropertyChanged(nameof(IsConnected));
+                OnPropertyChanged(nameof(NeedsRepair));
                 UpdateStatusBadgeText();
             }
         }
     }
+
+    public string? AgentVersion
+    {
+        get => _agentVersion;
+        private set
+        {
+            if (SetProperty(ref _agentVersion, value))
+            {
+                OnPropertyChanged(nameof(IsUpdateAvailable));
+            }
+        }
+    }
+
+    public bool IsUpdateAvailable => IsRemote && AgentVersionComparer.IsUpdateAvailable(_agentVersion, _appVersion);
+    public bool NeedsRepair => IsRemote && _connectionState is RemoteConnectionState.AuthFailed or RemoteConnectionState.CertificateMismatch;
 
     public int? LatencyMs
     {
@@ -443,6 +464,10 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
             {
                 OsTag = manifest.OsKind.ToUpperInvariant();
             }
+            if (!string.IsNullOrWhiteSpace(manifest.AgentVersion))
+            {
+                AgentVersion = manifest.AgentVersion;
+            }
         });
 
     private void OnClientTelemetryReceived(object? sender, SystemTelemetrySnapshot snapshot) =>
@@ -505,6 +530,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly ICredentialStore _credentialStore;
     private readonly IDeviceDiscoveryService _discoveryService;
     private readonly IRemoteAgentClientFactory _clientFactory;
+    private readonly IRemoteAgentDeployerService _deployerService;
+    private readonly string _appVersion;
     private readonly bool _ownsLocalDashboard;
     private readonly Action<Action> _dispatchToUi;
     private readonly Dictionary<string, DevicePaneViewModel> _panesByDeviceId = new(StringComparer.Ordinal);
@@ -530,13 +557,17 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         bool ownsLocalDashboard = false,
         bool startDiscovery = true,
         bool restoreSavedLayout = true,
-        Action<Action>? dispatchToUi = null)
+        Action<Action>? dispatchToUi = null,
+        IRemoteAgentDeployerService? deployerService = null,
+        string? appVersion = null)
     {
         LocalDashboard = localDashboard ?? throw new ArgumentNullException(nameof(localDashboard));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _credentialStore = credentialStore ?? throw new ArgumentNullException(nameof(credentialStore));
         _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
+        _deployerService = deployerService ?? new SshRemoteAgentDeployerService();
+        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion.Trim();
         _ownsLocalDashboard = ownsLocalDashboard;
         _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
 
@@ -791,6 +822,11 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 DeviceSelector.CancelPairingStep();
                 return;
             }
+            if (DeviceSelector.IsDeployMode)
+            {
+                DeviceSelector.CancelDeployStep();
+                return;
+            }
             IsDeviceSelectorOpen = false;
             return;
         }
@@ -870,7 +906,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Opens an already-paired device (or Local) directly, or starts the inline TLS TOFU probe for unpaired devices.
+    /// Opens an already-paired device (or Local) directly, opens inline SSH deploy for LAN SSH entries,
+    /// or starts the inline TLS TOFU probe for unpaired agents.
     /// </summary>
     public async Task ActivateDeviceSelectorItemAsync(DeviceSelectorItemViewModel item, bool invertAxis = false, CancellationToken ct = default)
     {
@@ -878,6 +915,19 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         {
             OpenOrFocusDevice(PaneWorkspaceEngine.LocalDeviceId, invertAxis);
             IsDeviceSelectorOpen = false;
+            return;
+        }
+
+        if (item.IsSshInstallEntry)
+        {
+            DeviceSelector.BeginDeployStep(
+                host: item.Host,
+                sshPort: item.SshPort,
+                agentPort: item.Port,
+                isUpdate: false,
+                targetDeviceId: null,
+                osHint: item.OsTag.Equals("WINDOWS", StringComparison.OrdinalIgnoreCase) ? "windows" : "linux",
+                targetVersion: _appVersion);
             return;
         }
 
@@ -893,24 +943,189 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         // Unpaired LAN agent or manual host:port -> probe TLS certificate fingerprint for TOFU confirmation
+        await ProbeAndBeginPairingAsync(
+            item.Host,
+            item.Port,
+            item.DiscoveredAgent?.DisplayName ?? item.SavedDevice?.DisplayName ?? item.Host,
+            item.DiscoveredAgent?.OsKind ?? item.SavedDevice?.OsKind ?? "remote",
+            invertAxis,
+            ct);
+    }
+
+    /// <summary>
+    /// Removes a saved remote device from settings, deletes its OS-stored token, and closes its open pane if any.
+    /// </summary>
+    public void ForgetSavedRemoteDevice(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId) || deviceId == PaneWorkspaceEngine.LocalDeviceId)
+        {
+            return;
+        }
+
+        // Close any open pane(s) displaying this device first
+        PaneNode? openLeaf = PaneWorkspaceEngine.CollectLeaves(_workspaceState.Root)
+            .FirstOrDefault(l => l.DeviceId == deviceId);
+        if (openLeaf?.PaneId is string paneId)
+        {
+            ClosePane(paneId);
+        }
+        else if (_panesByDeviceId.Remove(deviceId, out var detachedPane))
+        {
+            _ = detachedPane.DisposeAsync();
+        }
+
+        _credentialStore.DeleteToken(deviceId);
+        Settings.SavedRemoteDevices.RemoveAll(d => string.Equals(d.DeviceId, deviceId, StringComparison.Ordinal));
+        Settings.SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(Settings.SavedRemoteDevices);
+        _settingsStore.Save(Settings);
+        RefreshDeviceSelectorInventory();
+    }
+
+    /// <summary>
+    /// Opens the Device Selector and re-probes a saved remote device's TLS certificate for inline TOFU re-pairing.
+    /// </summary>
+    public async Task BeginRepairSavedDeviceAsync(string deviceId, CancellationToken ct = default)
+    {
+        SavedRemoteDevice? saved = Settings.SavedRemoteDevices.FirstOrDefault(d => d.DeviceId == deviceId);
+        if (saved is null) return;
+
+        OpenDeviceSelector();
+        await ProbeAndBeginPairingAsync(saved.Host, saved.Port, saved.DisplayName, saved.OsKind ?? "remote", invertAxis: false, ct);
+    }
+
+    /// <summary>
+    /// Opens the Device Selector directly into the inline SSH Update form for a saved remote device.
+    /// </summary>
+    public void OpenSshUpdateForDevice(string deviceId)
+    {
+        SavedRemoteDevice? saved = Settings.SavedRemoteDevices.FirstOrDefault(d => d.DeviceId == deviceId);
+        if (saved is null) return;
+
+        OpenDeviceSelector();
+        DeviceSelector.BeginDeployStep(
+            host: saved.Host,
+            sshPort: saved.SshPort ?? 22,
+            agentPort: saved.Port,
+            isUpdate: true,
+            targetDeviceId: saved.DeviceId,
+            osHint: saved.OsKind ?? "linux",
+            targetVersion: _appVersion,
+            sshUsername: saved.SshUsername);
+    }
+
+    /// <summary>
+    /// Executes the inline SSH install/update workflow and automatically pairs or reconnects the target device.
+    /// </summary>
+    public async Task<bool> ConfirmSshDeployAsync(CancellationToken ct = default)
+    {
+        string host = DeviceSelector.DeployHost.Trim();
+        if (string.IsNullOrEmpty(host))
+        {
+            DeviceSelector.DeployError = "Enter a target hostname or IP address.";
+            return false;
+        }
+
+        int sshPort = int.TryParse(DeviceSelector.DeploySshPortText, out int sp) && sp is >= 1 and <= 65535 ? sp : 22;
+        int agentPort = int.TryParse(DeviceSelector.DeployAgentPortText, out int ap) && ap is >= 1 and <= 65535
+            ? ap
+            : TesselWireConstants.DefaultPort;
+
+        DeviceSelector.IsDeploying = true;
+        DeviceSelector.DeployError = string.Empty;
+        DeviceSelector.DeployStatusMessage = $"Connecting to {host} via SSH...";
+
+        var progress = new Progress<string>(msg => _dispatchToUi(() => DeviceSelector.DeployStatusMessage = msg));
+        var req = new RemoteDeployRequest(
+            Host: host,
+            Username: DeviceSelector.DeployUsername.Trim(),
+            SshPort: sshPort,
+            AgentPort: agentPort,
+            TargetVersion: DeviceSelector.DeployTargetVersion,
+            LocalArchivePath: string.IsNullOrWhiteSpace(DeviceSelector.DeployLocalArchivePath)
+                ? null
+                : DeviceSelector.DeployLocalArchivePath.Trim());
+
+        RemoteDeployResult result = await _deployerService.DeployViaSshAsync(req, progress, ct);
+        DeviceSelector.IsDeploying = false;
+
+        if (!result.Success)
+        {
+            DeviceSelector.DeployError = result.Summary;
+            return false;
+        }
+
+        DeviceSelector.DeployStatusMessage = result.Summary;
+
+        if (result.Status is ParsedAgentStatus status)
+        {
+            string canonicalId = $"remote:{status.AgentId}";
+            string osKind = status.AgentId.StartsWith("mac-", StringComparison.OrdinalIgnoreCase)
+                ? "macos"
+                : status.AgentId.StartsWith("win-", StringComparison.OrdinalIgnoreCase)
+                    ? "windows"
+                    : "linux";
+
+            var saved = new SavedRemoteDevice
+            {
+                DeviceId = canonicalId,
+                DisplayName = status.Hostname,
+                Host = host,
+                Port = status.Port,
+                CertificateFingerprintSha256 = RemoteEndpointHelpers.NormalizeFingerprint(status.FingerprintSha256),
+                OsKind = osKind,
+                SshUsername = string.IsNullOrWhiteSpace(req.Username) ? null : req.Username,
+                SshPort = req.SshPort
+            };
+
+            UpsertSavedRemoteDevice(saved);
+            _credentialStore.SaveToken(canonicalId, status.Token);
+            RestartRemotePaneIfOpen(saved);
+            OpenOrFocusRemoteDevice(saved, invertAxis: false);
+            IsDeviceSelectorOpen = false;
+            return true;
+        }
+
+        // If update succeeded without status output, persist SSH metadata and restart existing pane so it reconnects
+        if (DeviceSelector.DeployTargetDeviceId is string targetId)
+        {
+            SavedRemoteDevice? existing = Settings.SavedRemoteDevices.FirstOrDefault(d => d.DeviceId == targetId);
+            if (existing is not null)
+            {
+                existing.SshUsername = string.IsNullOrWhiteSpace(req.Username) ? existing.SshUsername : req.Username;
+                existing.SshPort = req.SshPort;
+                UpsertSavedRemoteDevice(existing);
+                RestartRemotePaneIfOpen(existing);
+            }
+        }
+        return true;
+    }
+
+    private async Task ProbeAndBeginPairingAsync(
+        string host,
+        int port,
+        string displayName,
+        string osKind,
+        bool invertAxis,
+        CancellationToken ct)
+    {
         DeviceSelector.IsProbingOrPairing = true;
         DeviceSelector.PairingError = string.Empty;
         try
         {
             await using IRemoteAgentClient probeClient = _clientFactory.CreateClient();
-            TlsProbeResult probe = await probeClient.ProbeCertificateAsync(item.Host, item.Port, ct);
+            TlsProbeResult probe = await probeClient.ProbeCertificateAsync(host, port, ct);
             DeviceSelector.BeginPairingStep(
-                item.Host,
-                item.Port,
-                item.DiscoveredAgent?.DisplayName ?? item.Host,
-                item.DiscoveredAgent?.OsKind ?? "remote",
+                host,
+                port,
+                displayName,
+                osKind,
                 probe.CertificateFingerprintSha256,
                 invertAxis);
         }
         catch (Exception ex)
         {
             DeviceSelector.IsProbingOrPairing = false;
-            DeviceSelector.PairingError = $"Could not reach {item.Host}:{item.Port}: {ex.Message}";
+            DeviceSelector.PairingError = $"Could not reach {host}:{port}: {ex.Message}";
         }
     }
 
@@ -946,6 +1161,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             await verifyClient.DisconnectAsync(ct);
 
             string canonicalId = $"remote:{manifest.AgentId}";
+            SavedRemoteDevice? prior = Settings.SavedRemoteDevices.FirstOrDefault(d => d.DeviceId == canonicalId);
             var saved = new SavedRemoteDevice
             {
                 DeviceId = canonicalId,
@@ -953,11 +1169,14 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 Host = DeviceSelector.PairingHost,
                 Port = DeviceSelector.PairingPort,
                 CertificateFingerprintSha256 = RemoteEndpointHelpers.NormalizeFingerprint(DeviceSelector.PairingFingerprintSha256),
-                OsKind = manifest.OsKind
+                OsKind = manifest.OsKind,
+                SshUsername = prior?.SshUsername,
+                SshPort = prior?.SshPort
             };
 
             UpsertSavedRemoteDevice(saved);
             _credentialStore.SaveToken(canonicalId, token);
+            RestartRemotePaneIfOpen(saved);
 
             OpenOrFocusRemoteDevice(saved, DeviceSelector.PendingInvertAxis);
             DeviceSelector.IsProbingOrPairing = false;
@@ -1093,9 +1312,21 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             client,
             _credentialStore,
             () => SamplingIntervalMs,
-            _dispatchToUi);
+            _dispatchToUi,
+            _appVersion);
         _panesByDeviceId[device.DeviceId] = pane;
         pane.StartRemoteSession();
+    }
+
+    private void RestartRemotePaneIfOpen(SavedRemoteDevice updatedDevice)
+    {
+        if (_panesByDeviceId.Remove(updatedDevice.DeviceId, out var oldPane))
+        {
+            _ = oldPane.DisposeAsync();
+            CreateAndStartRemotePane(updatedDevice);
+            SyncPaneFocusFlags();
+            WorkspaceLayoutChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void EnsureRemotePanesMaterialized()
@@ -1169,7 +1400,18 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             .Where(p => p.IsConnected)
             .Select(p => p.DeviceId)
             .ToArray();
-        DeviceSelector.UpdateInventory(Settings.SavedRemoteDevices, _discoveryService.DiscoveredAgents, openIds, connectedIds);
+        var versions = _panesByDeviceId.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Value.AgentVersion,
+            StringComparer.Ordinal);
+        DeviceSelector.UpdateInventory(
+            Settings.SavedRemoteDevices,
+            _discoveryService.DiscoveredAgents,
+            openIds,
+            connectedIds,
+            _discoveryService.DiscoveredLanHosts,
+            versions,
+            _appVersion);
     }
 
     private void PersistWorkspaceLayout()

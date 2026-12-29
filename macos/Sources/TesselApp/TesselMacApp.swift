@@ -9,7 +9,17 @@ import TesselCore
 struct TesselMacApp: App {
     @StateObject private var workspace: WorkspaceViewModel
 
+    private static func resolveAppVersion() -> String {
+        if let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !short.isEmpty {
+            return short
+        }
+        return RemoteAgentDeployer.defaultAppVersion
+    }
+
     init() {
+        let appVersion = Self.resolveAppVersion()
         let settingsStore = SettingsStore()
         let args = CommandLine.arguments
         if let idx = args.firstIndex(of: "--mock-snapshot"), idx + 1 < args.count {
@@ -30,7 +40,8 @@ struct TesselMacApp: App {
                     discoveryService: NullDeviceDiscoveryService(),
                     clientFactory: DefaultMacRemoteAgentClientFactory(),
                     startDiscovery: false,
-                    restoreSavedLayout: false
+                    restoreSavedLayout: false,
+                    appVersion: appVersion
                 )
                 _workspace = StateObject(wrappedValue: ws)
                 return
@@ -50,7 +61,8 @@ struct TesselMacApp: App {
             discoveryService: BonjourDeviceDiscoveryService(),
             clientFactory: DefaultMacRemoteAgentClientFactory(),
             startDiscovery: true,
-            restoreSavedLayout: true
+            restoreSavedLayout: true,
+            appVersion: appVersion
         )
         _workspace = StateObject(wrappedValue: ws)
     }
@@ -77,7 +89,11 @@ struct TesselMacApp: App {
                     workspace.toggleMaximizeFocusedPane()
                 }
                 Button("Close Focused Pane (⌘W)") {
-                    workspace.closeFocusedPane()
+                    if workspace.isAnyModalOpen {
+                        workspace.closeActiveModal()
+                    } else {
+                        workspace.closeFocusedPane()
+                    }
                 }
 
                 Divider()

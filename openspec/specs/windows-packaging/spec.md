@@ -25,11 +25,11 @@ The repository MUST provide `scripts/package.ps1` to publish `Tessel` for Window
 `Tessel-Setup.exe` (compiled from `packaging/Tessel.iss`) MUST apply `Tessel.ico` across the installer executable, installed `Tessel.exe`, Start Menu/Desktop shortcuts, and Windows Installed Apps (`DisplayIcon` / `DisplayName = "Tessel"`), support default Administrator installation with CLI `/CURRENTUSER` override support, and uninstall cleanly via `unins000.exe`.
 
 #### Scenario: Installer applies Tessel branding and supports clean local install and uninstall
-- **WHEN** `Tessel-Setup.exe` is installed (including non-elevated `/VERYSILENT /CURRENTUSER` verification runs) and subsequently uninstalled with `unins000.exe`
-- **THEN** installation creates `Tessel.exe` with embedded `Tessel.ico` and `requireAdministrator` manifest, Start Menu shortcut `Tessel.lnk`, and Installed Apps registration (`DisplayName = "Tessel"`, `DisplayIcon` pointing to `Tessel.exe`), and uninstallation removes the installed files, shortcut, and registry entry completely
+- **WHEN** `Tessel-Setup.exe` is installed (including non-elevated `/VERYSILENT /CURRENTUSER` verification runs, optional unchecked Desktop icon task `desktopicon`, or `-FrameworkDependent` builds checking for `.NET 10 Desktop Runtime` non-blockingly) and subsequently uninstalled with `unins000.exe`
+- **THEN** installation creates `Tessel.exe` with embedded `Tessel.ico` and `requireAdministrator` manifest, Start Menu shortcut `Tessel.lnk` (plus Desktop shortcut if selected), and Installed Apps registration (`DisplayName = "Tessel"`, `DisplayIcon` pointing to `Tessel.exe`), and uninstallation removes the installed files, shortcuts, and registry entry completely
 
 ### Requirement: Non-Blocking PawnIO Driver Detection and Prompt During Setup
-During installation, `Tessel-Setup.exe` MUST check whether the signed `PawnIO` kernel driver is already installed and, if missing, offer or prompt to install `PawnIO` without blocking or aborting Tessel installation if skipped, cancelled, or offline.
+During installation, `Tessel-Setup.exe` MUST check whether the signed `PawnIO` kernel driver is already installed and, if missing, offer or prompt to install `PawnIO` (or install silently when `/INSTALLPAWNIO` is passed) without blocking or aborting Tessel installation if skipped, cancelled, or offline.
 
 #### Scenario: PawnIO is already installed on the target PC
 - **WHEN** `Tessel-Setup.exe` runs on a PC where `PawnIO` service, uninstall entry, or driver files already exist

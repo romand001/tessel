@@ -282,6 +282,16 @@ public sealed class SharedConformanceTests
         {
             Assert.Equal(c.GetProperty("expectedMs").GetInt32(), AppSettings.NormalizeSamplingIntervalMs(c.GetProperty("inputMs").GetInt32()));
         }
+
+        foreach (JsonElement c in root.GetProperty("titlebarActionsCases").EnumerateArray())
+        {
+            Assert.Equal(
+                c.GetProperty("expected").GetBoolean(),
+                LayoutModeResolver.ShouldShowTitlebarActions(
+                    c.GetProperty("isWindowMiniStrip").GetBoolean(),
+                    c.GetProperty("availableWidth").GetDouble(),
+                    c.GetProperty("requiredWidth").GetDouble()));
+        }
     }
 
     [Fact]
@@ -622,6 +632,64 @@ public sealed class SharedConformanceTests
                     Assert.Equal(expSplitters[i].GetProperty("height").GetDouble(), plan.Splitters[i].Height, 3);
                 }
             }
+        }
+    }
+
+    [Fact]
+    public void Conformance_AgentDeployment_MatchesAllGoldenVectors()
+    {
+        using JsonDocument doc = LoadJson("conformance-tests", "agent-deployment.json");
+        JsonElement root = doc.RootElement;
+
+        foreach (JsonElement c in root.GetProperty("versionUpdateCases").EnumerateArray())
+        {
+            Assert.Equal(
+                c.GetProperty("expectedUpdateAvailable").GetBoolean(),
+                AgentVersionComparer.IsUpdateAvailable(
+                    c.GetProperty("agentVersion").GetString(),
+                    c.GetProperty("appVersion").GetString()));
+        }
+
+        foreach (JsonElement c in root.GetProperty("assetNameCases").EnumerateArray())
+        {
+            string? expected = c.GetProperty("expected").ValueKind == JsonValueKind.Null
+                ? null
+                : c.GetProperty("expected").GetString();
+            Assert.Equal(
+                expected,
+                RemoteAgentDeployer.BuildReleaseAssetName(
+                    c.GetProperty("osKind").GetString()!,
+                    c.GetProperty("arch").GetString()!,
+                    c.GetProperty("version").GetString()!));
+        }
+
+        foreach (JsonElement c in root.GetProperty("statusParseCases").EnumerateArray())
+        {
+            ParsedAgentStatus? actual = RemoteAgentDeployer.ParseAgentStatusOutput(c.GetProperty("stdout").GetString()!);
+            Assert.NotNull(actual);
+            JsonElement exp = c.GetProperty("expected");
+            Assert.Equal(exp.GetProperty("hostname").GetString(), actual.Hostname);
+            Assert.Equal(exp.GetProperty("agentId").GetString(), actual.AgentId);
+            Assert.Equal(exp.GetProperty("port").GetInt32(), actual.Port);
+            Assert.Equal(exp.GetProperty("fingerprintSha256").GetString(), actual.FingerprintSha256);
+            Assert.Equal(exp.GetProperty("token").GetString(), actual.Token);
+        }
+
+        foreach (JsonElement c in root.GetProperty("sha256SumsCases").EnumerateArray())
+        {
+            IReadOnlyDictionary<string, string> actual = RemoteAgentDeployer.ParseSha256Sums(c.GetProperty("content").GetString()!);
+            foreach (JsonProperty prop in c.GetProperty("expectedEntries").EnumerateObject())
+            {
+                Assert.True(actual.TryGetValue(prop.Name, out string? hash));
+                Assert.Equal(prop.Value.GetString(), hash);
+            }
+        }
+
+        foreach (JsonElement c in root.GetProperty("authThrottleCases").EnumerateArray())
+        {
+            (int delayMs, bool rateLimited) = AuthThrottlePolicy.Evaluate(c.GetProperty("failureCount").GetInt32());
+            Assert.Equal(c.GetProperty("expectedDelayMs").GetInt32(), delayMs);
+            Assert.Equal(c.GetProperty("expectedRateLimited").GetBoolean(), rateLimited);
         }
     }
 

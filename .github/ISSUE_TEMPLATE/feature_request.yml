@@ -8,9 +8,11 @@ body:
     attributes:
       label: Target Platform
       options:
-        - Both Windows & macOS
+        - All platforms (Windows, macOS, & Linux agent)
+        - Both Windows & macOS desktop apps
         - Windows only
         - macOS only
+        - Linux headless agent (`tessel-agent`)
     validations:
       required: true
 

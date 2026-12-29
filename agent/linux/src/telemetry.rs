@@ -1,7 +1,9 @@
+use crate::nvml::NvmlHandle;
 use crate::protocol::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -33,8 +35,10 @@ pub struct LinuxTelemetryCollector {
     prev_per_cpu: Vec<CpuTimes>,
     prev_disks: HashMap<String, DiskSample>,
     prev_net: HashMap<String, NetSample>,
-    prev_rapl_uj: Option<u64>,
+    prev_rapl_domains: HashMap<String, u64>,
+    prev_npu_busy_us: Option<u64>,
     prev_sample_time: Option<Instant>,
+    nvml: Option<Arc<NvmlHandle>>,
 }
 
 impl Default for LinuxTelemetryCollector {
@@ -45,6 +49,10 @@ impl Default for LinuxTelemetryCollector {
 
 impl LinuxTelemetryCollector {
     pub fn new() -> Self {
+        Self::with_nvml(NvmlHandle::try_load().map(Arc::new))
+    }
+
+    pub fn with_nvml(nvml: Option<Arc<NvmlHandle>>) -> Self {
         let (cpu_name, physical_core_groups, logical_count) = parse_cpu_topology();
         let physical_count = physical_core_groups.len().max(1);
         Self {
@@ -56,8 +64,10 @@ impl LinuxTelemetryCollector {
             prev_per_cpu: Vec::new(),
             prev_disks: HashMap::new(),
             prev_net: HashMap::new(),
-            prev_rapl_uj: None,
+            prev_rapl_domains: HashMap::new(),
+            prev_npu_busy_us: None,
             prev_sample_time: None,
+            nvml,
         }
     }
 
@@ -68,10 +78,11 @@ impl LinuxTelemetryCollector {
         agent_version: &str,
     ) -> ServerManifestMessage {
         let (mem_total_gb, _) = read_memory_metrics();
-        let (gpu_name, gpu_vram_total_mb, _) = read_gpu_metrics();
+        let (gpu_name, gpu_vram_total_mb, _) = read_gpu_metrics(self.nvml.as_deref(), None);
         let drive_names = discover_block_drives();
-        let (_, fan_names, _) = read_hwmon_sensors();
+        let hwmon = read_hwmon_sensors();
         let battery = read_battery();
+        let npu_name = detect_linux_npu().map(|(name, _)| name);
 
         let physical_core_labels: Vec<String> = (0..self.physical_core_count)
             .map(|i| format!("C{i}"))
@@ -97,11 +108,13 @@ impl LinuxTelemetryCollector {
             gpu_vram_total_mb,
             memory_total_gb: mem_total_gb,
             drive_names,
-            fan_names,
-            npu_name: None,
+            fan_names: hwmon.fan_names,
+            npu_name,
             has_battery: battery.is_present,
             is_elevated: is_root(),
-            has_hardware_sensors: Path::new("/sys/class/hwmon").exists(),
+            has_hardware_sensors: Path::new("/sys/class/hwmon").exists()
+                || Path::new("/sys/class/thermal").exists()
+                || self.nvml.is_some(),
         }
     }
 
@@ -133,31 +146,53 @@ impl LinuxTelemetryCollector {
             }
         };
 
-        let (temps, _fan_names, fan_rpms) = read_hwmon_sensors();
-        let cpu_pkg_temp = temps
+        let mut hwmon = read_hwmon_sensors();
+        // Raspberry Pi / ARM SBC thermal_zone fallback whenever hwmon lacks CPU temps
+        if !hwmon.temps.iter().any(|t| t.source == "CPU") {
+            let tz_temps = read_thermal_zones();
+            hwmon.temps.extend(tz_temps);
+        }
+
+        let cpu_pkg_temp = hwmon
+            .temps
             .iter()
             .find(|t| t.source == "CPU")
             .map(|t| t.temperature_c);
-        let cpu_power_watts = self.sample_rapl_watts(dt_sec);
+        let cpu_power_watts = self
+            .sample_rapl_watts(dt_sec)
+            .or(hwmon.cpu_power_watts);
 
-        let logical_thread_metrics: Vec<WireCoreMetrics> = (0..self.logical_thread_count)
-            .map(|i| WireCoreMetrics {
-                load_percent: logical_loads.get(i).copied().unwrap_or(total_cpu_pct),
-                clock_mhz: per_cpu_clocks.get(i).copied().flatten(),
-                temperature_c: None,
-                power_watts: None,
-            })
-            .collect();
+        let (_, _, gpu) = read_gpu_metrics(self.nvml.as_deref(), cpu_power_watts);
+        if let Some(gt) = gpu.temperature_c {
+            if !hwmon.temps.iter().any(|t| t.source == "GPU") {
+                hwmon.temps.push(TemperatureReading {
+                    source: "GPU".to_string(),
+                    label: "GPU Core".to_string(),
+                    temperature_c: gt,
+                });
+            }
+        }
 
+        // Map per-core coretemp readings onto physical cores and their sibling logical threads
+        let mut logical_core_temps: Vec<Option<f64>> = vec![None; self.logical_thread_count];
         let physical_core_metrics: Vec<WireCoreMetrics> = self
             .physical_core_groups
             .iter()
-            .map(|threads| {
+            .enumerate()
+            .map(|(core_idx, threads)| {
+                let core_temp = hwmon.per_core_temps.get(&core_idx).copied();
+                if let Some(t) = core_temp {
+                    for &tid in threads {
+                        if tid < logical_core_temps.len() {
+                            logical_core_temps[tid] = Some(t);
+                        }
+                    }
+                }
                 if threads.is_empty() {
                     return WireCoreMetrics {
                         load_percent: total_cpu_pct,
                         clock_mhz: avg_clock,
-                        temperature_c: None,
+                        temperature_c: core_temp,
                         power_watts: None,
                     };
                 }
@@ -176,20 +211,30 @@ impl LinuxTelemetryCollector {
                     } else {
                         Some(clocks.iter().sum::<f64>() / clocks.len() as f64)
                     },
-                    temperature_c: None,
+                    temperature_c: core_temp,
                     power_watts: None,
                 }
             })
             .collect();
 
-        let (_, _, gpu) = read_gpu_metrics();
+        let logical_thread_metrics: Vec<WireCoreMetrics> = (0..self.logical_thread_count)
+            .map(|i| WireCoreMetrics {
+                load_percent: logical_loads.get(i).copied().unwrap_or(total_cpu_pct),
+                clock_mhz: per_cpu_clocks.get(i).copied().flatten(),
+                temperature_c: logical_core_temps.get(i).copied().flatten(),
+                power_watts: None,
+            })
+            .collect();
+
         let (_, memory) = read_memory_metrics();
         let battery = read_battery();
-        let storage = self.sample_storage(dt_sec, &temps);
+        let storage = self.sample_storage(dt_sec, &hwmon.temps);
         let network = self.sample_network(dt_sec);
+        let npu = self.sample_npu(dt_sec);
 
         let total_sys_watts = match (cpu_power_watts, gpu.power_watts) {
             (Some(c), Some(g)) => Some(c + g),
+            _ if battery.is_present && battery.is_charging == Some(false) => battery.power_watts,
             _ => None,
         };
 
@@ -206,20 +251,17 @@ impl LinuxTelemetryCollector {
             logical_thread_metrics,
             gpu: gpu.clone(),
             memory,
-            temperatures: temps,
+            temperatures: hwmon.temps,
             power: WirePowerMetrics {
                 cpu_power_watts,
                 gpu_power_watts: gpu.power_watts,
                 total_system_watts: total_sys_watts,
-                fan_rpms,
+                fan_rpms: hwmon.fan_rpms,
                 battery,
             },
             storage,
             network,
-            npu: WireNpuMetrics {
-                is_available: false,
-                utilization_percent: None,
-            },
+            npu,
         }
     }
 
@@ -263,15 +305,95 @@ impl LinuxTelemetryCollector {
         (total_pct, loads)
     }
 
+    /// Sums package energy deltas across all RAPL sockets (`intel-rapl:0`, `intel-rapl:1`, ...),
+    /// handling counter wraparound via `max_energy_range_uj`.
     fn sample_rapl_watts(&mut self, dt_sec: f64) -> Option<f64> {
-        let raw = fs::read_to_string("/sys/class/powercap/intel-rapl:0/energy_uj").ok()?;
-        let cur_uj: u64 = raw.trim().parse().ok()?;
-        let prev = self.prev_rapl_uj.replace(cur_uj)?;
-        if cur_uj >= prev {
-            let delta_j = (cur_uj - prev) as f64 / 1_000_000.0;
-            Some((delta_j / dt_sec).clamp(0.0, 1000.0))
+        let Ok(entries) = fs::read_dir("/sys/class/powercap") else {
+            return None;
+        };
+
+        let mut total_watts = 0.0f64;
+        let mut got_sample = false;
+
+        for entry in entries.filter_map(|e| e.ok()) {
+            let name = entry.file_name().to_string_lossy().to_string();
+            // Match top-level package domains only (intel-rapl:0, intel-rapl:1, not subdomains intel-rapl:0:0)
+            let Some(rest) = name.strip_prefix("intel-rapl:") else {
+                continue;
+            };
+            if rest.contains(':') || !rest.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let dir = entry.path();
+            let Ok(raw) = fs::read_to_string(dir.join("energy_uj")) else {
+                continue;
+            };
+            let Ok(cur_uj) = raw.trim().parse::<u64>() else {
+                continue;
+            };
+            let max_range_uj = fs::read_to_string(dir.join("max_energy_range_uj"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+
+            if let Some(prev) = self.prev_rapl_domains.insert(name, cur_uj) {
+                let delta_uj = if cur_uj >= prev {
+                    cur_uj - prev
+                } else if max_range_uj > prev {
+                    (max_range_uj - prev).saturating_add(cur_uj)
+                } else {
+                    continue;
+                };
+                total_watts += (delta_uj as f64 / 1_000_000.0) / dt_sec;
+                got_sample = true;
+            }
+        }
+
+        if got_sample {
+            Some(total_watts.clamp(0.0, 2000.0))
         } else {
             None
+        }
+    }
+
+    /// Samples Linux NPU accelerators (Intel `intel_vpu`, AMD `amdxdna`) exposed under `/sys/class/accel`.
+    fn sample_npu(&mut self, dt_sec: f64) -> WireNpuMetrics {
+        let Some((_name, dev_dir)) = detect_linux_npu() else {
+            return WireNpuMetrics {
+                is_available: false,
+                utilization_percent: None,
+            };
+        };
+
+        // Direct percentage if exposed
+        if let Some(pct) = fs::read_to_string(dev_dir.join("busy_percent"))
+            .ok()
+            .and_then(|s| s.trim().parse::<f64>().ok())
+        {
+            return WireNpuMetrics {
+                is_available: true,
+                utilization_percent: Some(pct.clamp(0.0, 100.0)),
+            };
+        }
+
+        // Intel NPU (`intel_vpu`) exposes cumulative busy time in microseconds
+        if let Some(busy_us) = fs::read_to_string(dev_dir.join("npu_busy_time_us"))
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+        {
+            let util = self.prev_npu_busy_us.replace(busy_us).map(|prev| {
+                let delta_us = busy_us.saturating_sub(prev) as f64;
+                ((delta_us / (dt_sec * 1_000_000.0)) * 100.0).clamp(0.0, 100.0)
+            });
+            return WireNpuMetrics {
+                is_available: true,
+                utilization_percent: util,
+            };
+        }
+
+        WireNpuMetrics {
+            is_available: true,
+            utilization_percent: None,
         }
     }
 
@@ -615,13 +737,87 @@ fn read_memory_metrics() -> (f64, WireMemoryMetrics) {
     )
 }
 
-fn read_hwmon_sensors() -> (Vec<TemperatureReading>, Vec<String>, Vec<f64>) {
+struct HwmonSnapshot {
+    temps: Vec<TemperatureReading>,
+    fan_names: Vec<String>,
+    fan_rpms: Vec<f64>,
+    per_core_temps: HashMap<usize, f64>,
+    cpu_power_watts: Option<f64>,
+}
+
+/// Parses a `coretemp` label such as `"Core 0"` or `"Core 12"` into its 0-based core index.
+pub fn parse_coretemp_core_index(label: &str) -> Option<usize> {
+    let trimmed = label.trim();
+    let rest = trimmed
+        .strip_prefix("Core ")
+        .or_else(|| trimmed.strip_prefix("core "))?;
+    rest.trim().parse::<usize>().ok()
+}
+
+/// Parses an AMD `pp_dpm_sclk` table and returns the currently active (`*`) GPU clock in MHz.
+pub fn parse_pp_dpm_sclk_active_mhz(content: &str) -> Option<f64> {
+    for line in content.lines() {
+        if !line.contains('*') {
+            continue;
+        }
+        for token in line.split_whitespace() {
+            let lower = token.to_ascii_lowercase();
+            if let Some(num) = lower.strip_suffix("mhz") {
+                if let Ok(mhz) = num.parse::<f64>() {
+                    if mhz > 0.0 {
+                        return Some(mhz);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Classifies a Linux `/sys/class/thermal/thermal_zone*/type` string into `"CPU"` or `"System"`.
+pub fn classify_thermal_zone(zone_type: &str) -> &'static str {
+    let lower = zone_type.trim().to_ascii_lowercase();
+    if lower.contains("cpu")
+        || lower.contains("soc")
+        || lower.contains("bcm2835")
+        || lower.contains("x86_pkg")
+        || lower.contains("tcpu")
+        || lower.contains("k10temp")
+    {
+        "CPU"
+    } else {
+        "System"
+    }
+}
+
+/// Computes battery power in watts from microamps and microvolts when `power_now` is absent.
+pub fn compute_battery_watts_from_micros(current_now_ua: f64, voltage_now_uv: f64) -> Option<f64> {
+    if !current_now_ua.is_finite() || !voltage_now_uv.is_finite() || voltage_now_uv <= 0.0 {
+        return None;
+    }
+    let watts = (current_now_ua.abs() * voltage_now_uv) / 1_000_000_000_000.0;
+    if (0.0..=500.0).contains(&watts) {
+        Some(watts)
+    } else {
+        None
+    }
+}
+
+fn read_hwmon_sensors() -> HwmonSnapshot {
     let mut temps = Vec::new();
     let mut fan_names = Vec::new();
     let mut fan_rpms = Vec::new();
+    let mut per_core_temps = HashMap::new();
+    let mut cpu_power_watts: Option<f64> = None;
 
     let Ok(entries) = fs::read_dir("/sys/class/hwmon") else {
-        return (temps, fan_names, fan_rpms);
+        return HwmonSnapshot {
+            temps,
+            fan_names,
+            fan_rpms,
+            per_core_temps,
+            cpu_power_watts,
+        };
     };
 
     let mut dirs: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).collect();
@@ -633,13 +829,13 @@ fn read_hwmon_sensors() -> (Vec<TemperatureReading>, Vec<String>, Vec<f64>) {
             .trim()
             .to_string();
         let source = match chip.as_str() {
-            "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" => "CPU",
+            "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" | "amd_energy" | "zenergy" => "CPU",
             "amdgpu" | "nouveau" | "i915" | "xe" => "GPU",
             "nvme" | "drivetemp" => "Storage",
             _ => "System",
         };
 
-        for idx in 1..=16 {
+        for idx in 1..=32 {
             let input_path = dir.join(format!("temp{idx}_input"));
             if let Ok(raw) = fs::read_to_string(&input_path) {
                 if let Ok(mc) = raw.trim().parse::<f64>() {
@@ -656,6 +852,11 @@ fn read_hwmon_sensors() -> (Vec<TemperatureReading>, Vec<String>, Vec<f64>) {
                                     format!("{chip} #{idx}")
                                 }
                             });
+                        if source == "CPU" {
+                            if let Some(core_idx) = parse_coretemp_core_index(&label) {
+                                per_core_temps.insert(core_idx, c);
+                            }
+                        }
                         temps.push(TemperatureReading {
                             source: source.to_string(),
                             label,
@@ -665,28 +866,157 @@ fn read_hwmon_sensors() -> (Vec<TemperatureReading>, Vec<String>, Vec<f64>) {
                 }
             }
 
-            let fan_path = dir.join(format!("fan{idx}_input"));
-            if let Ok(raw) = fs::read_to_string(&fan_path) {
-                if let Ok(rpm) = raw.trim().parse::<f64>() {
-                    if (0.0..=20000.0).contains(&rpm) {
-                        let label = fs::read_to_string(dir.join(format!("fan{idx}_label")))
-                            .ok()
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or_else(|| format!("Fan #{idx}"));
-                        fan_names.push(label);
-                        fan_rpms.push(rpm);
+            if idx <= 16 {
+                let fan_path = dir.join(format!("fan{idx}_input"));
+                if let Ok(raw) = fs::read_to_string(&fan_path) {
+                    if let Ok(rpm) = raw.trim().parse::<f64>() {
+                        if (0.0..=20000.0).contains(&rpm) {
+                            let label = fs::read_to_string(dir.join(format!("fan{idx}_label")))
+                                .ok()
+                                .map(|s| s.trim().to_string())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| format!("Fan #{idx}"));
+                            fan_names.push(label);
+                            fan_rpms.push(rpm);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Unprivileged AMD/Intel CPU power via hwmon (`amd_energy`, `zenergy`, `zenpower`, `k10temp`)
+        if source == "CPU" && cpu_power_watts.is_none() {
+            for idx in 1..=4 {
+                let avg = fs::read_to_string(dir.join(format!("power{idx}_average")))
+                    .or_else(|_| fs::read_to_string(dir.join(format!("power{idx}_input"))));
+                if let Ok(raw) = avg {
+                    if let Ok(uw) = raw.trim().parse::<f64>() {
+                        let w = uw / 1_000_000.0;
+                        if w > 0.0 && w <= 2000.0 {
+                            cpu_power_watts = Some(w);
+                            break;
+                        }
                     }
                 }
             }
         }
     }
 
-    (temps, fan_names, fan_rpms)
+    HwmonSnapshot {
+        temps,
+        fan_names,
+        fan_rpms,
+        per_core_temps,
+        cpu_power_watts,
+    }
 }
 
-fn read_gpu_metrics() -> (String, Option<f64>, WireGpuMetrics) {
-    // Check AMD / Intel DRM sysfs cards first (zero external processes)
+/// Reads `/sys/class/thermal/thermal_zone*` as a fallback for Raspberry Pi, ARM SBCs, and VMs.
+fn read_thermal_zones() -> Vec<TemperatureReading> {
+    let mut temps = Vec::new();
+    let Ok(entries) = fs::read_dir("/sys/class/thermal") else {
+        return temps;
+    };
+    let mut dirs: Vec<_> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("thermal_zone"))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+
+    for dir in dirs {
+        let Ok(raw) = fs::read_to_string(dir.join("temp")) else {
+            continue;
+        };
+        let Ok(mc) = raw.trim().parse::<f64>() else {
+            continue;
+        };
+        let c = mc / 1000.0;
+        if !(-20.0..=150.0).contains(&c) {
+            continue;
+        }
+        let ztype = fs::read_to_string(dir.join("type"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let source = classify_thermal_zone(&ztype);
+        let label = if ztype.is_empty() {
+            dir.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Thermal Zone".to_string())
+        } else {
+            ztype
+        };
+        temps.push(TemperatureReading {
+            source: source.to_string(),
+            label,
+            temperature_c: c,
+        });
+    }
+    temps
+}
+
+/// Detects Intel (`intel_vpu`) or AMD (`amdxdna`) NPU devices under `/sys/class/accel/accel*`.
+fn detect_linux_npu() -> Option<(String, std::path::PathBuf)> {
+    let entries = fs::read_dir("/sys/class/accel").ok()?;
+    let mut devs: Vec<_> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("accel"))
+        .map(|e| e.path())
+        .collect();
+    devs.sort();
+
+    for accel in devs {
+        let dev = accel.join("device");
+        let uevent = fs::read_to_string(dev.join("uevent")).unwrap_or_default();
+        let lower = uevent.to_ascii_lowercase();
+        if lower.contains("intel_vpu") {
+            return Some(("Intel NPU".to_string(), dev));
+        }
+        if lower.contains("amdxdna") {
+            return Some(("AMD XDNA NPU".to_string(), dev));
+        }
+        if let Ok(target) = fs::read_link(dev.join("driver")) {
+            let drv = target
+                .file_name()
+                .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if drv.contains("vpu") || drv.contains("npu") {
+                return Some(("Intel NPU".to_string(), dev));
+            }
+            if drv.contains("xdna") {
+                return Some(("AMD XDNA NPU".to_string(), dev));
+            }
+        }
+    }
+    None
+}
+
+fn read_gpu_metrics(
+    nvml: Option<&NvmlHandle>,
+    cpu_power_watts: Option<f64>,
+) -> (String, Option<f64>, WireGpuMetrics) {
+    // 1. Prefer NVIDIA NVML (dlopen libnvidia-ml.so.1) when available
+    if let Some(handle) = nvml {
+        if let Some(snap) = handle.sample_gpu() {
+            return (
+                snap.name,
+                snap.vram_total_mb,
+                WireGpuMetrics {
+                    utilization_percent: snap.utilization_percent,
+                    core_clock_mhz: snap.core_clock_mhz,
+                    temperature_c: snap.temperature_c,
+                    hotspot_temp_c: None,
+                    power_watts: snap.power_watts,
+                    vram_used_mb: snap.vram_used_mb,
+                    shared_memory_used_mb: None,
+                    is_shared_package_power: false,
+                },
+            );
+        }
+    }
+
+    // 2. Check AMD (`amdgpu`) / Intel (`i915`, `xe`) DRM sysfs + attached hwmon sensors
     if let Ok(entries) = fs::read_dir("/sys/class/drm") {
         let mut cards: Vec<_> = entries
             .filter_map(|e| e.ok())
@@ -702,7 +1032,8 @@ fn read_gpu_metrics() -> (String, Option<f64>, WireGpuMetrics) {
             let dev = card.join("device");
             let busy = fs::read_to_string(dev.join("gpu_busy_percent"))
                 .ok()
-                .and_then(|s| s.trim().parse::<f64>().ok());
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|v| v.clamp(0.0, 100.0));
             let vram_used = fs::read_to_string(dev.join("mem_info_vram_used"))
                 .ok()
                 .and_then(|s| s.trim().parse::<f64>().ok())
@@ -711,28 +1042,100 @@ fn read_gpu_metrics() -> (String, Option<f64>, WireGpuMetrics) {
                 .ok()
                 .and_then(|s| s.trim().parse::<f64>().ok())
                 .map(|b| b / (1024.0 * 1024.0));
+            let gtt_used = fs::read_to_string(dev.join("mem_info_gtt_used"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|b| b / (1024.0 * 1024.0));
 
-            if busy.is_some() || vram_total.is_some() {
+            let mut core_clock_mhz = fs::read_to_string(dev.join("pp_dpm_sclk"))
+                .ok()
+                .and_then(|s| parse_pp_dpm_sclk_active_mhz(&s))
+                .or_else(|| {
+                    fs::read_to_string(card.join("gt_cur_freq_mhz"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<f64>().ok())
+                        .filter(|&v| v > 0.0)
+                });
+
+            let mut temp_c: Option<f64> = None;
+            let mut hotspot_c: Option<f64> = None;
+            let mut power_w: Option<f64> = None;
+
+            // Read card-local hwmon (edge/junction temps, power1_average/input, freq1_input)
+            if let Ok(hwmons) = fs::read_dir(dev.join("hwmon")) {
+                for hw in hwmons.filter_map(|e| e.ok()).map(|e| e.path()) {
+                    for idx in 1..=6 {
+                        if let Ok(raw) = fs::read_to_string(hw.join(format!("temp{idx}_input"))) {
+                            if let Ok(mc) = raw.trim().parse::<f64>() {
+                                let c = mc / 1000.0;
+                                if (-20.0..=150.0).contains(&c) {
+                                    let lbl = fs::read_to_string(hw.join(format!("temp{idx}_label")))
+                                        .unwrap_or_default()
+                                        .to_ascii_lowercase();
+                                    if lbl.contains("junction") || lbl.contains("hotspot") {
+                                        hotspot_c = Some(c);
+                                    } else if temp_c.is_none() || lbl.contains("edge") {
+                                        temp_c = Some(c);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if power_w.is_none() {
+                        let p = fs::read_to_string(hw.join("power1_average"))
+                            .or_else(|_| fs::read_to_string(hw.join("power1_input")));
+                        if let Ok(raw) = p {
+                            if let Ok(uw) = raw.trim().parse::<f64>() {
+                                let w = uw / 1_000_000.0;
+                                if w > 0.0 && w <= 1000.0 {
+                                    power_w = Some(w);
+                                }
+                            }
+                        }
+                    }
+                    if core_clock_mhz.is_none() {
+                        if let Ok(raw) = fs::read_to_string(hw.join("freq1_input")) {
+                            if let Ok(hz) = raw.trim().parse::<f64>() {
+                                if hz > 0.0 {
+                                    core_clock_mhz = Some(hz / 1_000_000.0);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if busy.is_some() || vram_total.is_some() || temp_c.is_some() || core_clock_mhz.is_some() {
                 let vendor = fs::read_to_string(dev.join("vendor")).unwrap_or_default();
-                let gpu_name = if vendor.trim().eq_ignore_ascii_case("0x1002") {
+                let vendor_t = vendor.trim();
+                let gpu_name = if vendor_t.eq_ignore_ascii_case("0x1002") {
                     "AMD Radeon GPU".to_string()
-                } else if vendor.trim().eq_ignore_ascii_case("0x8086") {
+                } else if vendor_t.eq_ignore_ascii_case("0x8086") {
                     "Intel Graphics".to_string()
+                } else if vendor_t.eq_ignore_ascii_case("0x10de") {
+                    "NVIDIA GPU".to_string()
                 } else {
                     "Linux DRM GPU".to_string()
                 };
+
+                let is_integrated = vendor_t.eq_ignore_ascii_case("0x8086")
+                    || (vendor_t.eq_ignore_ascii_case("0x1002") && vram_total.unwrap_or(0.0) <= 1024.0);
+                let is_shared_pkg = power_w.is_none()
+                    && cpu_power_watts.map_or(false, |w| w > 0.0)
+                    && is_integrated;
+
                 return (
                     gpu_name,
                     vram_total,
                     WireGpuMetrics {
                         utilization_percent: busy,
-                        core_clock_mhz: None,
-                        temperature_c: None,
-                        hotspot_temp_c: None,
-                        power_watts: None,
+                        core_clock_mhz,
+                        temperature_c: temp_c,
+                        hotspot_temp_c: hotspot_c,
+                        power_watts: power_w,
                         vram_used_mb: vram_used,
-                        shared_memory_used_mb: None,
-                        is_shared_package_power: false,
+                        shared_memory_used_mb: gtt_used,
+                        is_shared_package_power: is_shared_pkg,
                     },
                 );
             }
@@ -801,7 +1204,20 @@ fn read_battery() -> BatteryTelemetry {
         let power_watts = fs::read_to_string(dir.join("power_now"))
             .ok()
             .and_then(|s| s.trim().parse::<f64>().ok())
-            .map(|uw| uw / 1_000_000.0);
+            .map(|uw| uw / 1_000_000.0)
+            .or_else(|| {
+                let cur_ua = fs::read_to_string(dir.join("current_now"))
+                    .ok()?
+                    .trim()
+                    .parse::<f64>()
+                    .ok()?;
+                let volt_uv = fs::read_to_string(dir.join("voltage_now"))
+                    .ok()?
+                    .trim()
+                    .parse::<f64>()
+                    .ok()?;
+                compute_battery_watts_from_micros(cur_ua, volt_uv)
+            });
         let is_charging = status.as_deref().map(|s| s.eq_ignore_ascii_case("Charging"));
         return BatteryTelemetry {
             is_present: true,

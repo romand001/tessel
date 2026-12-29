@@ -2,27 +2,27 @@
 
 ## Purpose
 
-Define the `tessel-wire/1` remote telemetry wire protocol over TLS 1.3 TCP, including 5-byte length-prefixed framing, zero-dependency RFC 8949 canonical integer-keyed CBOR encoding, `ServerManifest`/`TelemetryTick` split reassembly, demand-driven read-only process subscriptions, SHA-256 TOFU certificate pinning, constant-time pairing token authentication, and zero-secret `_tessel._tcp` mDNS discovery.
+Define the `tessel-wire/1` remote telemetry wire protocol over TLS (TLS 1.3 preferred with TLS 1.2 fallback for Windows 10 SChannel compatibility), including 5-byte length-prefixed framing, zero-dependency RFC 8949 canonical integer-keyed CBOR encoding, `ServerManifest`/`TelemetryTick` split reassembly, demand-driven read-only process subscriptions, SHA-256 TOFU certificate pinning, constant-time pairing token authentication, OS-backed credential storage, and zero-secret `_tessel._tcp` mDNS discovery.
 
 ## Requirements
 
-### Requirement: Length-Prefixed Binary Framing Over TLS 1.3 (`tessel-wire/1`)
-The remote telemetry protocol (`tessel-wire/1`) MUST transport messages over a persistent TLS 1.3 TCP connection (default port `7483`) using a 5-byte binary frame envelope (`[4-byte uint32 big-endian payload length][1-byte message type][payload]`) enforcing a maximum payload length of `4,194,304` bytes (`4 MiB`).
+### Requirement: Length-Prefixed Binary Framing Over TLS (`tessel-wire/1`)
+The remote telemetry protocol (`tessel-wire/1`) MUST transport messages over a persistent TLS TCP connection (`TCP_NODELAY`, TLS 1.3 preferred with TLS 1.2 compatibility fallback for Windows 10 SChannel, default port `7483`, `10s` handshake and `ClientHello` timeout) using a 5-byte frame envelope (`[4-byte uint32 big-endian payload length][1-byte message type][payload]`) capped at `4,194,304` bytes (`4 MiB`) and structured `Error` (`0x7F`) codes (`1..5`).
 
 #### Scenario: Valid binary frame round-trips identically across implementations
 - **WHEN** a `tessel-wire/1` encoder in C#, Swift, or Rust frames a message payload of length `L <= 4,194,304` with message type `T`
 - **THEN** the resulting byte stream begins with big-endian `uint32(L)` followed by byte `T` and exact payload bytes, and every decoder extracts `(T, payload)` identically without loss
 
-#### Scenario: Oversized or truncated frame is rejected safely
-- **WHEN** a peer sends a frame header declaring payload length `> 4,194,304` bytes or closes the stream mid-frame
-- **THEN** the receiver aborts frame decoding with a structured protocol error and closes the connection without allocating unbounded memory or crashing
+#### Scenario: Oversized, malformed, or stalled handshake frame is rejected safely
+- **WHEN** a peer sends a frame header declaring payload length `> 4,194,304` bytes, closes mid-frame, sends an unsupported protocol version, or stalls past the `10s` handshake/`ClientHello` timeout
+- **THEN** the receiver aborts safely with the corresponding structured `Error` code (`2=UnsupportedVersion`, `3=BadFrame`, `1=AuthFailed`, `4=RateLimited`, `5=Internal`) or timeout teardown and closes the connection without unbounded memory allocation
 
 ### Requirement: Zero-Dependency Canonical Integer-Keyed CBOR Wire Codec
-All `tessel-wire/1` message payloads MUST be encoded as RFC 8949 canonical integer-keyed CBOR maps (`uint` keys `0, 1, 2, ...` sorted in canonical ascending key order), implemented without third-party serialization dependencies in `Tessel.Core`, `TesselCore`, and the Linux Rust agent, ignoring unknown integer keys during decoding for forward compatibility.
+All `tessel-wire/1` payloads MUST use a zero-dependency RFC 8949 canonical integer-keyed CBOR codec (`uint` keys sorted strictly ascending, IEEE 754 float64 normalizing `-0.0 → +0.0`, max nesting depth `16`, strict UTF-8), rejecting non-finite floats, indefinite lengths, duplicate/non-uint map keys, and trailing bytes while ignoring unknown integer keys for forward compatibility.
 
 #### Scenario: C#, Swift, and Rust produce byte-identical CBOR frames
 - **WHEN** C#, Swift, and Rust conformance suites encode and decode every message type defined in `shared/conformance-tests/remote-protocol.json`
-- **THEN** all three implementations emit exact byte-for-byte identical canonical CBOR wire bytes and decode every field identically, skipping unknown extension keys cleanly without error
+- **THEN** all three implementations emit exact byte-for-byte identical canonical CBOR wire bytes, reject malformed/non-finite/deeply-nested (`> 16`) inputs, and skip unknown extension keys cleanly without error
 
 ### Requirement: TOFU Certificate Pinning and Constant-Time Token Authentication
 Every `tessel-wire/1` connection MUST authenticate the remote agent via leaf X.509 certificate SHA-256 DER fingerprint verification (Trust-On-First-Use pinning) during the TLS handshake and MUST authenticate the Tessel host via a pre-shared pairing token sent in `ClientHello` (`0x01`) verified in constant time by the agent.
@@ -50,9 +50,23 @@ The protocol MUST send static device metadata once per session in `ServerManifes
 - **WHEN** the user opens `Ctrl+P` / `Cmd+P` on a remote pane, selects a process for Process Detail, and later closes the modal
 - **THEN** the host sends `ProcessSubscribe(All)` when opening the picker, `ProcessSubscribe(Single, pid)` when inspecting a PID, and `ProcessUnsubscribe` when closing the modal so process sampling stops immediately on the agent
 
-### Requirement: LAN Auto-Discovery (`_tessel._tcp`) with Manual Endpoint Fallback
-The protocol MUST define `_tessel._tcp.local.` mDNS/DNS-SD discovery metadata (`v`, `os`, `id`, `fp` prefix, `host`) without ever broadcasting authentication tokens, and MUST support manual `host[:port]` (defaulting to port `7483`) connections when mDNS is unavailable or crossing subnets/VPNs.
+### Requirement: Session Keepalive Latency Probes and Bounded Reconnect Backoff
+Connected Tessel hosts MUST send periodic `Ping` (`0x09`) probes every `5s` to compute live round-trip latency from `Pong` (`0x0A`) (clamped to `[0, 60_000] ms`) and MUST retry transient network drops using bounded exponential backoff while stopping immediately on permanent authentication or certificate-pin failures.
+
+#### Scenario: Connected client tracks live RTT and recovers from transient drops
+- **WHEN** a remote session is active and later experiences a transient TCP drop
+- **THEN** `Ping`/`Pong` updates the pane latency readout every `5s` while connected, and upon disconnect the client retries with bounded exponential backoff until reconnected (without retrying `AuthFailed` or `CertificateMismatch` errors)
+
+### Requirement: OS-Backed Credential Storage Without Plaintext Secrets
+Tessel hosts MUST store remote agent pairing tokens exclusively in OS-protected credential storage (`CryptProtectData` DPAPI `CurrentUser` blobs in `%LocalAppData%\Tessel\credentials.bin.json` on Windows; Keychain `kSecClassGenericPassword` under service `com.tessel.remote-agent.tokens` on macOS) and MUST NEVER write plaintext tokens to `settings.json`.
+
+#### Scenario: Paired remote device persists token securely outside settings.json
+- **WHEN** a user completes inline TOFU pairing on Windows or macOS
+- **THEN** `settings.json` stores only non-secret device metadata (`DeviceId`, `DisplayName`, `Host`, `Port`, `CertificateFingerprintSha256`, `OsKind`) while the pairing token is encrypted in DPAPI or macOS Keychain
+
+### Requirement: LAN Auto-Discovery (`_tessel._tcp` and `_ssh._tcp`) with Manual Endpoint Fallback
+The protocol MUST define `_tessel._tcp.local.` mDNS/DNS-SD discovery metadata (`v`, `os`, `id`, `fp` prefix, `host`) without ever broadcasting authentication tokens, MUST resolve advertised SRV ports accurately across Windows and macOS, SHOULD also browse `_ssh._tcp.local.` to surface bare LAN hosts for one-click agent installation, and MUST support manual `host[:port]` (defaulting to port `7483`) connections when mDNS is unavailable or crossing subnets/VPNs.
 
 #### Scenario: mDNS advertises device metadata safely without leaking credentials
-- **WHEN** an agent advertises `_tessel._tcp.local.` on the LAN
-- **THEN** the TXT record exposes protocol version, OS kind, agent ID, hostname, and truncated fingerprint preview only, never includes the pairing token, and manual `host[:port]` connections remain functional when mDNS is disabled or blocked
+- **WHEN** an agent advertises `_tessel._tcp.local.` on the LAN (including on a custom `--port`)
+- **THEN** the TXT record exposes protocol version, OS kind, agent ID, hostname, and truncated fingerprint preview only, never includes the pairing token, both Windows and macOS browsers resolve the advertised host and SRV port accurately, and manual `host[:port]` connections remain functional when mDNS is disabled or blocked

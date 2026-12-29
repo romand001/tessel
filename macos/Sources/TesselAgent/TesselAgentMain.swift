@@ -7,6 +7,7 @@ import TesselMacTelemetry
 @main
 struct TesselAgentMain {
     static func main() async {
+        var bindAddress = "0.0.0.0"
         var port: UInt16 = UInt16(TesselWireConstants.defaultPort)
         if let envPort = ProcessInfo.processInfo.environment["TESSEL_AGENT_PORT"],
            let parsed = UInt16(envPort), parsed > 0 {
@@ -27,7 +28,12 @@ struct TesselAgentMain {
             case "status":
                 statusOnly = true
             case "--bind":
-                idx += 1 // NWListener binds all local interfaces cleanly
+                idx += 1
+                guard idx < args.count, !args[idx].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    fputs("error: missing --bind value\n", stderr)
+                    exit(2)
+                }
+                bindAddress = args[idx].trimmingCharacters(in: .whitespacesAndNewlines)
             case "--port":
                 idx += 1
                 guard idx < args.count, let p = UInt16(args[idx]), p > 0 else {
@@ -53,7 +59,7 @@ struct TesselAgentMain {
                 noMdns = true
             case "-h", "--help":
                 print("tessel-agent 1.0.0 (tessel-wire/1)")
-                print("USAGE: tessel-agent [status] [--port 7483] [--token <token>] [--config-dir <path>] [--no-mdns]")
+                print("USAGE: tessel-agent [status] [--bind 0.0.0.0] [--port 7483] [--token <token>] [--config-dir <path>] [--no-mdns]")
                 exit(0)
             default:
                 fputs("error: unknown argument \(arg)\n", stderr)
@@ -67,7 +73,7 @@ struct TesselAgentMain {
             print("Tessel Agent 1.0.0 (tessel-wire/1)")
             print("  Hostname:    \(identity.hostname)")
             print("  Agent ID:    \(identity.agentId)")
-            print("  Listen:      0.0.0.0:\(port)")
+            print("  Listen:      \(bindAddress):\(port)")
             print("  Fingerprint: \(identity.fingerprintSha256)")
             print("  Token:       \(identity.token)")
             fflush(stdout)
@@ -79,7 +85,7 @@ struct TesselAgentMain {
             let telemetry = MacOsTelemetryProvider()
             let processes = MacOsProcessTelemetryProvider()
             let server = MacAgentServer(identity: identity, telemetryProvider: telemetry, processProvider: processes)
-            _ = try await server.start(port: port, advertiseBonjour: !noMdns)
+            _ = try await server.start(port: port, advertiseBonjour: !noMdns, bindAddress: bindAddress)
 
             // Wait until SIGINT / SIGTERM
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in

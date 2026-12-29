@@ -167,6 +167,20 @@ public sealed class BoolToVisibilityConverter : IValueConverter
 }
 
 /// <summary>
+/// Inverts a boolean value for <c>IsEnabled</c> bindings while async operations are in progress.
+/// </summary>
+public sealed class InvertBoolConverter : IValueConverter
+{
+    public static readonly InvertBoolConverter Instance = new();
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is not bool b || !b;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is not bool b || !b;
+}
+
+/// <summary>
 /// Converts <see cref="TileDensityTier"/> into <see cref="Visibility"/> according to
 /// ConverterParameter (<c>FullOnly</c>, <c>NotMicro</c>, <c>CompactOrMicro</c>, or <c>MicroOnly</c>).
 /// </summary>

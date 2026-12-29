@@ -213,6 +213,63 @@ public sealed class WorkspacePaneHost : Panel
         var rightPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(rightPanel, Dock.Right);
 
+        var updateBtn = new Button
+        {
+            Content = "↑ UPDATE",
+            Height = 16,
+            FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
+            FontSize = 8.5,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(5, 0, 5, 0),
+            Margin = new Thickness(0, 0, 5, 0),
+            Background = new SolidColorBrush(Color.FromArgb(0x24, 0xF5, 0x9E, 0x0B)),
+            BorderBrush = FindBrush("SeverityWarmBrush", Brushes.Orange),
+            BorderThickness = new Thickness(1),
+            Foreground = FindBrush("SeverityWarmBrush", Brushes.Orange),
+            ToolTip = "Update remote tessel-agent via SSH",
+            Cursor = Cursors.Hand
+        };
+        updateBtn.SetBinding(VisibilityProperty, new Binding(nameof(DevicePaneViewModel.IsUpdateAvailable))
+        {
+            Converter = BoolToVisibilityConverter.Instance
+        });
+        updateBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            _workspace?.OpenSshUpdateForDevice(paneVm.DeviceId);
+        };
+        rightPanel.Children.Add(updateBtn);
+
+        var repairBtn = new Button
+        {
+            Content = "RE-PAIR",
+            Height = 16,
+            FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
+            FontSize = 8.5,
+            FontWeight = FontWeights.SemiBold,
+            Padding = new Thickness(5, 0, 5, 0),
+            Margin = new Thickness(0, 0, 5, 0),
+            Background = new SolidColorBrush(Color.FromArgb(0x24, 0xF4, 0x3F, 0x5E)),
+            BorderBrush = FindBrush("SeverityHotBrush", Brushes.IndianRed),
+            BorderThickness = new Thickness(1),
+            Foreground = FindBrush("SeverityHotBrush", Brushes.IndianRed),
+            ToolTip = "Re-verify TLS fingerprint and pairing token",
+            Cursor = Cursors.Hand
+        };
+        repairBtn.SetBinding(VisibilityProperty, new Binding(nameof(DevicePaneViewModel.NeedsRepair))
+        {
+            Converter = BoolToVisibilityConverter.Instance
+        });
+        repairBtn.Click += (_, e) =>
+        {
+            e.Handled = true;
+            if (_workspace is not null)
+            {
+                _ = _workspace.BeginRepairSavedDeviceAsync(paneVm.DeviceId);
+            }
+        };
+        rightPanel.Children.Add(repairBtn);
+
         var statusText = new TextBlock
         {
             FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
@@ -226,7 +283,6 @@ public sealed class WorkspacePaneHost : Panel
 
         var maxBtn = new Button
         {
-            Content = "□",
             Width = 18,
             Height = 16,
             FontSize = 9.5,
@@ -237,6 +293,12 @@ public sealed class WorkspacePaneHost : Panel
             ToolTip = "Maximize / Restore Pane (Ctrl+E)",
             Cursor = Cursors.Hand
         };
+        var maxStyle = new Style(typeof(Button));
+        maxStyle.Setters.Add(new Setter(ContentControl.ContentProperty, "□"));
+        var maxTrigger = new DataTrigger { Binding = new Binding(nameof(DevicePaneViewModel.IsMaximized)), Value = true };
+        maxTrigger.Setters.Add(new Setter(ContentControl.ContentProperty, "❐"));
+        maxStyle.Triggers.Add(maxTrigger);
+        maxBtn.Style = maxStyle;
         maxBtn.Click += (_, e) =>
         {
             e.Handled = true;

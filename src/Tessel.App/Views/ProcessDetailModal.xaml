@@ -64,6 +64,20 @@
                         </Border>
 
                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Border Background="#1838BDF8"
+                                    BorderBrush="{StaticResource SeverityNominalBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="6,1"
+                                    Margin="0,0,0,4"
+                                    HorizontalAlignment="Left"
+                                    Visibility="{Binding HasTargetDeviceLabel, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                                <TextBlock Text="{Binding TargetDeviceName, StringFormat='PROCESSES · {0}'}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource SeverityNominalBrush}" />
+                            </Border>
                             <TextBlock Text="{Binding Name}"
                                        Style="{StaticResource BaseTextStyle}"
                                        FontSize="15"

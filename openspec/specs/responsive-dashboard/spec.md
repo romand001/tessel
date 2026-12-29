@@ -102,3 +102,47 @@ The application MUST present the **Tessel** identity across window title (`"Tess
 #### Scenario: Narrow MiniStrip collapses titlebar brand group cleanly
 - **WHEN** the window width drops below `380` (`IsMiniStrip == true`)
 - **THEN** the titlebar brand group containing `TesselLogoMark` and `"TESSEL"` collapses without clipping or horizontal overflow
+
+### Requirement: Dynamic Titlebar Shortcut Button Hiding and Unclipped Window Controls
+The 32px/32pt titlebar MUST always preserve unclipped space for essential window controls (`PIN` and `Minimize`/`Maximize`/`Close` on Windows; traffic-light clearance and `PIN` on macOS) across all valid widths down to `240px`/`240pt`, and MUST dynamically hide the **Devices** (`Ctrl+N`/`⌘N`) and **Processes** (`Ctrl+P`/`⌘P`) shortcut buttons whenever remaining horizontal space cannot fit both or in `MiniStrip` mode, restoring them when widened while keeping keyboard shortcuts active.
+
+#### Scenario: Narrow non-MiniStrip window hides Devices and Processes to keep caption buttons unclipped
+- **WHEN** the main window is opened or resized to a narrow non-MiniStrip width where the remaining titlebar space is smaller than the combined width of the **Devices** and **Processes** buttons (such as `460px` or `380px`)
+- **THEN** both the **Devices** and **Processes** titlebar buttons collapse cleanly, the `PIN` toggle and `Minimize` / `Maximize` / `Close` window caption buttons remain fully visible and unclipped within window bounds, and `Ctrl+N`/`⌘N` and `Ctrl+P`/`⌘P` keyboard shortcuts continue to open their respective modals
+
+#### Scenario: Widening the window restores Devices and Processes buttons dynamically
+- **WHEN** the main window widens from a narrow width (such as `240px` or `460px`) to a width with sufficient horizontal space for both shortcut buttons (such as `620px` or `800px`)
+- **THEN** both the **Devices** and **Processes** titlebar buttons reappear cleanly next to `PIN` without overlapping the left cadence pill or clipping the right window controls
+
+#### Scenario: MiniStrip window keeps Devices and Processes hidden down to minimum width
+- **WHEN** the window width drops below `380` (`MiniStrip`, down to `240`) so the `TESSEL` brand wordmark collapses
+- **THEN** the **Devices** and **Processes** buttons remain hidden instead of popping back in, and the cadence pill, `PIN`, and window controls fit without clipping or horizontal overflow
+
+### Requirement: Complete Telemetry Tile Suite, Auto-Scaling Dual Sparklines, and Null-Gap Alignment
+Alongside CPU, Thermals & Power, and NPU, the dashboard MUST render dedicated GPU, Memory, Storage, and Network tiles with live rolling sparklines, auto-scaling dual-series throughput sparklines for Storage (minimum scale floor `1 MiB/s`) and Network (minimum scale floor `128 KiB/s`), and strict null-gap time-axis alignment across every sparkline.
+
+#### Scenario: Storage and Network tiles render dual auto-scaling sparklines
+- **WHEN** Storage read/write rates or Network download/upload rates update over the `60s` history window
+- **THEN** Storage plots Read and Write series against an auto-scaled range floored at `1 MiB/s` (alongside active % and per-drive details), and Network plots Download and Upload series against an auto-scaled range floored at `128 KiB/s` (alongside connection status, active adapter name, and link speed)
+
+#### Scenario: Sparkline history contains unavailable (`null`) samples
+- **WHEN** a metric series contains `null` or non-finite gaps between valid points
+- **THEN** the sparkline breaks the stroke cleanly across each gap without compressing horizontal time positions, and renders isolated single valid points as dots
+
+### Requirement: Canonical Metric Formatting (`TelemetryFormatter`)
+Both C# and Swift dashboards MUST format all displayed telemetry values using `InvariantCulture` via `TelemetryFormatter` so units, decimals, and `"—"` fallbacks match `shared/conformance-tests/telemetry-formatter.json` identically across Windows and macOS.
+
+#### Scenario: Dashboard and process modals format heterogeneous hardware units
+- **WHEN** telemetry snapshots contain percentages, temperatures, wattage, clocks, byte counts, throughput rates, fan RPMs, uptimes, or `null` values
+- **THEN** percentages format to `0` decimals on tiles (`1` decimal in process modals), temperatures to rounded `°C`, wattage to `0.0 W` (or `"Shared (APU)"`/`"APU"`), clocks to `0.00 GHz` (`>= 1000 MHz`) or `0 MHz`, memory/storage bytes and rates using binary `1024` units, network throughput using decimal `1000`-based `bps/Kbps/Mbps/Gbps` (`bytes × 8`), fan speeds to comma-grouped `RPM`, uptimes to `[d ]HH:mm:ss`, and unavailable values to `"—"`
+
+### Requirement: High-DPI Framing and Platform Window Chrome Ergonomics
+The Windows app MUST declare `PerMonitorV2` DPI awareness, re-measure dynamic titlebar buttons on DPI changes, and apply maximized border padding (`7px`) under frameless `WindowChrome` to avoid off-screen clipping; the macOS app MUST provide native Menu Bar commands under a `Tessel` menu mirroring core titlebar and pane actions.
+
+#### Scenario: Windows frameless window maximizes or moves between monitors with different DPI scaling
+- **WHEN** the Windows `MainWindow` transitions to `Maximized` state or moves to a display with a different DPI scale factor
+- **THEN** maximized state applies `7px` inner border padding so outer edges are not clipped by the monitor frame, and `OnDpiChanged` invalidates cached titlebar button measurements to re-evaluate shortcut visibility accurately
+
+#### Scenario: macOS user invokes actions from the native Tessel Menu Bar
+- **WHEN** the user opens the `Tessel` menu in the macOS Menu Bar
+- **THEN** the menu exposes Device Selector (`⌘N`), Process Picker (`⌘P`), Always-on-Top toggle (`⌘T`), Toggle Maximize Focused Pane (`⌘E`), Close Focused Pane (`⌘W`), and Sampling cadence options (`0.5s`, `1s`, `2s`)

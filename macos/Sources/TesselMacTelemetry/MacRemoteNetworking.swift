@@ -4,9 +4,10 @@ import Network
 import Security
 import TesselCore
 
-public enum MacRemoteError: Error, CustomStringConvertible, Sendable {
+public enum MacRemoteError: Error, LocalizedError, CustomStringConvertible, Sendable {
     case certificatePinMismatch(expected: String, observed: String)
     case authenticationFailed(String)
+    case rateLimited(String)
     case connectionFailed(String)
     case identitySetupFailed(String)
 
@@ -16,12 +17,16 @@ public enum MacRemoteError: Error, CustomStringConvertible, Sendable {
             return "Certificate fingerprint mismatch. Expected \(exp), observed \(obs)."
         case .authenticationFailed(let msg):
             return msg
+        case .rateLimited(let msg):
+            return msg
         case .connectionFailed(let msg):
             return msg
         case .identitySetupFailed(let msg):
             return msg
         }
     }
+
+    public var errorDescription: String? { description }
 }
 
 private struct MacAgentConfigFile: Codable {
@@ -272,6 +277,7 @@ public final class MacAgentServer: @unchecked Sendable {
 
     private var listener: NWListener?
     private var activeTasks: [Task<Void, Never>] = []
+    private var authFailures: [String: (count: Int, lastFailure: Date)] = [:]
     private let lock = NSLock()
 
     public private(set) var listeningPort: UInt16?
@@ -288,7 +294,7 @@ public final class MacAgentServer: @unchecked Sendable {
         self.agentVersion = agentVersion
     }
 
-    public func start(port: UInt16, advertiseBonjour: Bool = true) async throws -> UInt16 {
+    public func start(port: UInt16, advertiseBonjour: Bool = true, bindAddress: String? = nil) async throws -> UInt16 {
         let tlsOptions = NWProtocolTLS.Options()
         if let secId = sec_identity_create(identity.secIdentity) {
             sec_protocol_options_set_local_identity(tlsOptions.securityProtocolOptions, secId)
@@ -301,7 +307,14 @@ public final class MacAgentServer: @unchecked Sendable {
         let params = NWParameters(tls: tlsOptions, tcp: tcpOptions)
 
         let nwPort: NWEndpoint.Port = (port == 0) ? .any : (NWEndpoint.Port(rawValue: port) ?? .any)
-        let listener = try NWListener(using: params, on: nwPort)
+        let trimmedBind = bindAddress?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let listener: NWListener
+        if let bind = trimmedBind, !bind.isEmpty, bind != "0.0.0.0", bind != "::" {
+            params.requiredLocalEndpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(bind), port: nwPort)
+            listener = try NWListener(using: params)
+        } else {
+            listener = try NWListener(using: params, on: nwPort)
+        }
 
         if advertiseBonjour {
             var txt = NWTXTRecord()
@@ -402,12 +415,28 @@ public final class MacAgentServer: @unchecked Sendable {
             return
         }
 
+        // Identical per-IP auth failure throttling across Windows, Linux, and macOS
+        let peerKey = Self.peerIpKey(from: connection.endpoint)
+        let eval = evaluateAuthThrottle(peerKey: peerKey)
+        if eval.delayMs > 0 {
+            try? await Task.sleep(nanoseconds: UInt64(eval.delayMs) * 1_000_000)
+        }
+        if eval.isRateLimited {
+            if let err = try? TesselWireCodec.encodeError(WireErrorMessage(code: .rateLimited, message: "Too many failed authentication attempts; try again later")) {
+                try? await channel.send(err)
+            }
+            return
+        }
+
         guard RemoteEndpointHelpers.fixedTimeTokenEquals(hello.token, identity.token) else {
+            recordAuthFailure(peerKey: peerKey)
             if let err = try? TesselWireCodec.encodeError(WireErrorMessage(code: .authFailed, message: "Invalid pairing token")) {
                 try? await channel.send(err)
             }
             return
         }
+
+        clearAuthFailures(peerKey: peerKey)
 
         // Send initial static ServerManifest + TelemetryTick immediately
         guard let initialSnap = try? await telemetryProvider.sample() else { return }
@@ -509,6 +538,37 @@ public final class MacAgentServer: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private func evaluateAuthThrottle(peerKey: String) -> (delayMs: Int, isRateLimited: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let record = authFailures[peerKey] else { return (0, false) }
+        if Date().timeIntervalSince(record.lastFailure) >= AuthThrottlePolicy.windowSeconds {
+            authFailures.removeValue(forKey: peerKey)
+            return (0, false)
+        }
+        return AuthThrottlePolicy.evaluate(failureCount: record.count)
+    }
+
+    private func recordAuthFailure(peerKey: String) {
+        lock.lock()
+        let prev = authFailures[peerKey]?.count ?? 0
+        authFailures[peerKey] = (prev + 1, Date())
+        lock.unlock()
+    }
+
+    private func clearAuthFailures(peerKey: String) {
+        lock.lock()
+        authFailures.removeValue(forKey: peerKey)
+        lock.unlock()
+    }
+
+    private static func peerIpKey(from endpoint: NWEndpoint) -> String {
+        if case .hostPort(let host, _) = endpoint {
+            return "\(host)"
+        }
+        return "unknown"
     }
 
     private static func currentArch() -> String {
@@ -863,12 +923,17 @@ public final class DefaultMacRemoteAgentClientFactory: RemoteAgentClientFactory 
     public func createClient() -> RemoteAgentClientProtocol { MacRemoteAgentClient() }
 }
 
-/// Native Bonjour (`NWBrowser`) discovery service browsing `_tessel._tcp` on the LAN.
-public final class BonjourDeviceDiscoveryService: DeviceDiscoveryProviding, @unchecked Sendable {
+/// Native Bonjour (`NWBrowser` + `NetService` SRV resolution) discovery service browsing both
+/// `_tessel._tcp` (resolving custom advertised ports accurately) and `_ssh._tcp` (bare LAN hosts).
+public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProviding, NetServiceDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "tessel.mac.bonjour.browser", qos: .utility)
     private let lock = NSLock()
-    private var browser: NWBrowser?
+    private var tesselBrowser: NWBrowser?
+    private var sshBrowser: NWBrowser?
     private var agentsById: [String: DiscoveredAgent] = [:]
+    private var lanHostsByKey: [String: DiscoveredLanHost] = [:]
+    private var resolvingTesselServices: [String: (service: NetService, meta: (agentId: String, displayName: String, fallbackHost: String, osKind: String, fp: String))] = [:]
+    private var resolvingSshServices: [String: NetService] = [:]
 
     public var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)?
 
@@ -880,60 +945,333 @@ public final class BonjourDeviceDiscoveryService: DeviceDiscoveryProviding, @unc
         }
     }
 
-    public init() {}
+    public var discoveredLanHosts: [DiscoveredLanHost] {
+        lock.lock()
+        defer { lock.unlock() }
+        return lanHostsByKey.values.sorted {
+            $0.hostname.localizedCaseInsensitiveCompare($1.hostname) == .orderedAscending
+        }
+    }
+
+    public override init() {
+        super.init()
+    }
 
     public func start() {
         lock.lock()
-        if browser != nil {
+        if tesselBrowser != nil {
             lock.unlock()
             return
         }
-        let desc = NWBrowser.Descriptor.bonjourWithTXTRecord(type: TesselWireConstants.mdnsServiceType, domain: nil)
-        let b = NWBrowser(for: desc, using: .tcp)
-        self.browser = b
+        let tesselDesc = NWBrowser.Descriptor.bonjourWithTXTRecord(type: TesselWireConstants.mdnsServiceType, domain: nil)
+        let tb = NWBrowser(for: tesselDesc, using: .tcp)
+        self.tesselBrowser = tb
+
+        let sshDesc = NWBrowser.Descriptor.bonjour(type: "_ssh._tcp", domain: nil)
+        let sb = NWBrowser(for: sshDesc, using: .tcp)
+        self.sshBrowser = sb
         lock.unlock()
 
-        b.browseResultsChangedHandler = { [weak self] results, _ in
-            guard let self else { return }
-            var next: [String: DiscoveredAgent] = [:]
-            for r in results {
-                if case .service(let name, _, _, _) = r.endpoint {
-                    var agentId = name
-                    var host = "\(name).local"
-                    var osKind = "unknown"
-                    var fp = ""
-                    if case .bonjour(let txt) = r.metadata {
-                        if let id = txt["id"], !id.isEmpty { agentId = id }
-                        if let h = txt["host"], !h.isEmpty { host = "\(h).local" }
-                        if let o = txt["os"], !o.isEmpty { osKind = o }
-                        if let f = txt["fp"] { fp = f }
-                    }
-                    next[agentId] = DiscoveredAgent(
-                        agentId: agentId,
-                        displayName: name,
-                        host: host,
-                        port: TesselWireConstants.defaultPort,
-                        osKind: osKind,
-                        fingerprintPrefix: fp
-                    )
-                }
-            }
-            self.lock.lock()
-            self.agentsById = next
-            let sorted = self.agentsById.values.sorted {
-                $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-            }
-            self.lock.unlock()
-            self.onDiscoveredAgentsChanged?(sorted)
+        tb.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleTesselBrowseResults(results)
         }
-        b.start(queue: queue)
+        sb.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleSshBrowseResults(results)
+        }
+
+        tb.start(queue: queue)
+        sb.start(queue: queue)
     }
 
     public func stop() {
         lock.lock()
-        let b = browser
-        browser = nil
+        let tb = tesselBrowser
+        let sb = sshBrowser
+        let tServices = Array(resolvingTesselServices.values.map(\.service))
+        let sServices = Array(resolvingSshServices.values)
+        tesselBrowser = nil
+        sshBrowser = nil
+        resolvingTesselServices.removeAll()
+        resolvingSshServices.removeAll()
         lock.unlock()
-        b?.cancel()
+
+        tb?.cancel()
+        sb?.cancel()
+        DispatchQueue.main.async {
+            for svc in tServices { svc.stop() }
+            for svc in sServices { svc.stop() }
+        }
+    }
+
+    private func handleTesselBrowseResults(_ results: Set<NWBrowser.Result>) {
+        var activeKeys: Set<String> = []
+        var servicesToResolve: [(key: String, name: String, type: String, domain: String, meta: (agentId: String, displayName: String, fallbackHost: String, osKind: String, fp: String))] = []
+
+        for r in results {
+            guard case .service(let name, let type, let domain, _) = r.endpoint else { continue }
+            var agentId = name
+            var fallbackHost = "\(name).local"
+            var osKind = "unknown"
+            var fp = ""
+            if case .bonjour(let txt) = r.metadata {
+                if let id = txt["id"], !id.isEmpty { agentId = id }
+                if let h = txt["host"], !h.isEmpty { fallbackHost = h.hasSuffix(".local") ? h : "\(h).local" }
+                if let o = txt["os"], !o.isEmpty { osKind = o }
+                if let f = txt["fp"] { fp = f }
+            }
+            activeKeys.insert(agentId)
+            servicesToResolve.append((agentId, name, type, domain, (agentId, name, fallbackHost, osKind, fp)))
+        }
+
+        // Prune vanished agents and seed newly seen agents while SRV port resolution runs
+        lock.lock()
+        for existingId in Array(agentsById.keys) where !activeKeys.contains(existingId) {
+            agentsById.removeValue(forKey: existingId)
+        }
+        for item in servicesToResolve {
+            if agentsById[item.key] == nil {
+                agentsById[item.key] = DiscoveredAgent(
+                    agentId: item.meta.agentId,
+                    displayName: item.meta.displayName,
+                    host: item.meta.fallbackHost,
+                    port: TesselWireConstants.defaultPort,
+                    osKind: item.meta.osKind,
+                    fingerprintPrefix: item.meta.fp
+                )
+            }
+        }
+        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        lock.unlock()
+        onDiscoveredAgentsChanged?(snapshot)
+
+        // Resolve each service via NetService to capture the real SRV host and custom port
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for item in servicesToResolve {
+                let svc = NetService(domain: item.domain, type: item.type, name: item.name)
+                svc.delegate = self
+                self.lock.lock()
+                self.resolvingTesselServices[item.key] = (svc, item.meta)
+                self.lock.unlock()
+                svc.resolve(withTimeout: 5.0)
+            }
+        }
+    }
+
+    private func handleSshBrowseResults(_ results: Set<NWBrowser.Result>) {
+        var activeKeys: Set<String> = []
+        var toResolve: [(key: String, name: String, type: String, domain: String)] = []
+
+        for r in results {
+            guard case .service(let name, let type, let domain, _) = r.endpoint else { continue }
+            let key = "\(name).\(domain)"
+            activeKeys.insert(key)
+            toResolve.append((key, name, type, domain))
+        }
+
+        lock.lock()
+        for k in Array(lanHostsByKey.keys) where !activeKeys.contains(k) {
+            lanHostsByKey.removeValue(forKey: k)
+        }
+        for item in toResolve where lanHostsByKey[item.key] == nil {
+            let cleanHost = item.name.hasSuffix(".local") ? item.name : "\(item.name).local"
+            lanHostsByKey[item.key] = DiscoveredLanHost(hostname: item.name, host: cleanHost, sshPort: 22, osHint: "SSH")
+        }
+        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        lock.unlock()
+        onDiscoveredAgentsChanged?(snapshot)
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for item in toResolve {
+                let svc = NetService(domain: item.domain, type: item.type, name: item.name)
+                svc.delegate = self
+                self.lock.lock()
+                self.resolvingSshServices[item.key] = svc
+                self.lock.unlock()
+                svc.resolve(withTimeout: 5.0)
+            }
+        }
+    }
+
+    public func netServiceDidResolveAddress(_ sender: NetService) {
+        let resolvedPort = (sender.port > 0 && sender.port <= 65535) ? sender.port : nil
+        let rawHost = sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let resolvedHost = (rawHost?.isEmpty == false) ? rawHost! : nil
+
+        var updated = false
+        lock.lock()
+        if let entry = resolvingTesselServices.first(where: { $0.value.service === sender }) {
+            let meta = entry.value.meta
+            agentsById[entry.key] = DiscoveredAgent(
+                agentId: meta.agentId,
+                displayName: meta.displayName,
+                host: resolvedHost ?? meta.fallbackHost,
+                port: resolvedPort ?? TesselWireConstants.defaultPort,
+                osKind: meta.osKind,
+                fingerprintPrefix: meta.fp
+            )
+            resolvingTesselServices.removeValue(forKey: entry.key)
+            updated = true
+        } else if let entry = resolvingSshServices.first(where: { $0.value === sender }) {
+            lanHostsByKey[entry.key] = DiscoveredLanHost(
+                hostname: sender.name,
+                host: resolvedHost ?? "\(sender.name).local",
+                sshPort: resolvedPort ?? 22,
+                osHint: "SSH"
+            )
+            resolvingSshServices.removeValue(forKey: entry.key)
+            updated = true
+        }
+        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        lock.unlock()
+
+        if updated {
+            onDiscoveredAgentsChanged?(snapshot)
+        }
+    }
+
+    public func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+        lock.lock()
+        if let entry = resolvingTesselServices.first(where: { $0.value.service === sender }) {
+            resolvingTesselServices.removeValue(forKey: entry.key)
+        }
+        if let entry = resolvingSshServices.first(where: { $0.value === sender }) {
+            resolvingSshServices.removeValue(forKey: entry.key)
+        }
+        lock.unlock()
+    }
+}
+
+/// Live macOS SSH/SCP deployer invoking `/usr/bin/ssh` and `/usr/bin/scp` via `Process`
+/// (with stdin script streaming so there are no local shell quoting hazards).
+public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing, @unchecked Sendable {
+    public init() {}
+
+    public func deployViaSsh(
+        request: RemoteDeployRequest,
+        onProgress: (@Sendable (String) -> Void)?
+    ) async -> RemoteDeployResult {
+        let trimmedHost = request.host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHost.isEmpty else {
+            return RemoteDeployResult(success: false, summary: "Target host is required.", status: nil, rawOutput: "")
+        }
+
+        let trimmedUser = request.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let userHost = trimmedUser.isEmpty ? trimmedHost : "\(trimmedUser)@\(trimmedHost)"
+        let sshPort = (1...65535).contains(request.sshPort) ? request.sshPort : 22
+
+        onProgress?("Detecting target OS on \(userHost) via SSH...")
+        let probe = await Self.runProcess(
+            executable: "/usr/bin/ssh",
+            arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "uname -s"],
+            stdin: nil
+        )
+        let isWindowsTarget = probe.exitCode != 0
+            || (!probe.stdout.localizedCaseInsensitiveContains("Linux") && !probe.stdout.localizedCaseInsensitiveContains("Darwin"))
+
+        var uploadedRemotePath: String? = nil
+        if let localPath = request.localArchivePath?.trimmingCharacters(in: .whitespacesAndNewlines), !localPath.isEmpty {
+            guard FileManager.default.fileExists(atPath: localPath) else {
+                return RemoteDeployResult(success: false, summary: "Local archive not found: \(localPath)", status: nil, rawOutput: "")
+            }
+            let remotePath = isWindowsTarget
+                ? "tessel-agent-upload-\(UUID().uuidString).zip"
+                : "/tmp/tessel-agent-upload-\(UUID().uuidString).tar.gz"
+            onProgress?("Uploading local archive to \(userHost)...")
+            let scpRes = await Self.runProcess(
+                executable: "/usr/bin/scp",
+                arguments: ["-P", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", localPath, "\(userHost):\(remotePath)"],
+                stdin: nil
+            )
+            if scpRes.exitCode != 0 {
+                let msg = scpRes.stderr.isEmpty ? scpRes.stdout : scpRes.stderr
+                return RemoteDeployResult(success: false, summary: "SCP upload failed (exit \(scpRes.exitCode)): \(msg.trimmingCharacters(in: .whitespacesAndNewlines))", status: nil, rawOutput: msg)
+            }
+            uploadedRemotePath = remotePath
+        }
+
+        onProgress?("Installing/updating tessel-agent v\(request.targetVersion) on \(userHost) via SSH...")
+        let sshRes: (exitCode: Int32, stdout: String, stderr: String)
+        if isWindowsTarget {
+            let psScript = RemoteAgentDeployer.buildWindowsSshPowerShellScript(
+                version: request.targetVersion,
+                agentPort: request.agentPort,
+                repo: request.releaseRepo,
+                uploadedArchivePath: uploadedRemotePath
+            )
+            let encoded = (psScript.data(using: .utf16LittleEndian) ?? Data()).base64EncodedString()
+            sshRes = await Self.runProcess(
+                executable: "/usr/bin/ssh",
+                arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+                stdin: nil
+            )
+        } else {
+            let script = RemoteAgentDeployer.buildPosixSshInstallScript(
+                version: request.targetVersion,
+                agentPort: request.agentPort,
+                repo: request.releaseRepo,
+                uploadedArchivePath: uploadedRemotePath
+            )
+            sshRes = await Self.runProcess(
+                executable: "/usr/bin/ssh",
+                arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "sh", "-s"],
+                stdin: script
+            )
+        }
+
+        let combined = sshRes.stderr.isEmpty ? sshRes.stdout : "\(sshRes.stdout)\n\(sshRes.stderr)".trimmingCharacters(in: .whitespacesAndNewlines)
+        if sshRes.exitCode != 0 {
+            let reason = sshRes.stderr.isEmpty ? "SSH exited with code \(sshRes.exitCode)." : sshRes.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            return RemoteDeployResult(success: false, summary: "SSH install/update failed: \(reason)", status: nil, rawOutput: combined)
+        }
+
+        let userFallback = sshRes.stdout.contains("TESSEL_DEPLOY_MODE=user-fallback")
+        let fallbackNote = userFallback
+            ? " (User-mode install: no passwordless sudo/admin, so boot-time service was skipped.)"
+            : ""
+
+        if let status = RemoteAgentDeployer.parseAgentStatusOutput(sshRes.stdout) {
+            return RemoteDeployResult(success: true, summary: "Deployed tessel-agent on \(status.hostname) (\(status.agentId)).\(fallbackNote)", status: status, rawOutput: combined)
+        }
+        return RemoteDeployResult(success: true, summary: "Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.\(fallbackNote)", status: nil, rawOutput: combined)
+    }
+
+    private static func runProcess(executable: String, arguments: [String], stdin: String?) async -> (exitCode: Int32, stdout: String, stderr: String) {
+        await Task.detached(priority: .userInitiated) {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: executable)
+            proc.arguments = arguments
+
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+
+            let inPipe = Pipe()
+            if stdin != nil {
+                proc.standardInput = inPipe
+            }
+
+            do {
+                try proc.run()
+            } catch {
+                return (-1, "", "Failed to start \(executable): \(error.localizedDescription)")
+            }
+
+            if let payload = stdin, let data = payload.data(using: .utf8) {
+                inPipe.fileHandleForWriting.write(data)
+                try? inPipe.fileHandleForWriting.close()
+            }
+
+            proc.waitUntilExit()
+            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            return (
+                proc.terminationStatus,
+                String(data: outData, encoding: .utf8) ?? "",
+                String(data: errData, encoding: .utf8) ?? ""
+            )
+        }.value
     }
 }
