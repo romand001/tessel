@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using Tessel.App.Services;
 using Tessel.Core;
 
@@ -11,7 +12,30 @@ namespace Tessel.Agent;
 /// </summary>
 internal static class Program
 {
-    private const string AgentVersion = "1.0.0";
+    private static readonly string AgentVersion = ResolveAgentVersion();
+
+    private static string ResolveAgentVersion()
+    {
+        Assembly asm = typeof(Program).Assembly;
+        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            int plusIdx = infoVer.IndexOf('+');
+            string clean = (plusIdx >= 0 ? infoVer[..plusIdx] : infoVer).Trim();
+            if (!string.IsNullOrEmpty(clean))
+            {
+                return clean;
+            }
+        }
+
+        Version? ver = asm.GetName().Version;
+        if (ver is not null && (ver.Major > 0 || ver.Minor > 0 || ver.Build > 0))
+        {
+            return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
+        }
+
+        return RemoteAgentDeployer.DefaultAppVersion;
+    }
 
     public static async Task<int> Main(string[] args)
     {

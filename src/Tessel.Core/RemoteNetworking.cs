@@ -199,7 +199,7 @@ public sealed class TesselAgentServer : IAsyncDisposable
         IProcessTelemetryProvider processProvider,
         string? osKind = null,
         string? osVersion = null,
-        string agentVersion = "1.0.0")
+        string agentVersion = RemoteAgentDeployer.DefaultAppVersion)
     {
         _identity = identity ?? throw new ArgumentNullException(nameof(identity));
         _telemetryProvider = telemetryProvider ?? throw new ArgumentNullException(nameof(telemetryProvider));

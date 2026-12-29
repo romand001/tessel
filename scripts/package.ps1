@@ -76,7 +76,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
         }
     }
     if ([string]::IsNullOrWhiteSpace($Version)) {
-        $Version = "1.0.0"
+        $Version = "0.2.0"
     }
 }
 
@@ -111,7 +111,7 @@ New-Item -ItemType Directory -Path $publishDirFull -Force | Out-Null
 try {
     # Step 1: Publish Tessel.App
     Write-Host "==> Publishing Tessel.App..." -ForegroundColor Cyan
-    & dotnet publish $csprojPath -c $Configuration -r $Runtime --self-contained $selfContainedFlag -o $publishDirFull --nologo
+    & dotnet publish $csprojPath -c $Configuration -r $Runtime --self-contained $selfContainedFlag -o $publishDirFull "/p:Version=$Version" --nologo
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed with exit code $LASTEXITCODE."
     }

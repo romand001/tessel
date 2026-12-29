@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "versionUpdateCases": [
+    { "agentVersion": "0.1.0", "appVersion": "0.2.0", "expectedUpdateAvailable": true },
+    { "agentVersion": "0.2.0", "appVersion": "0.2.0", "expectedUpdateAvailable": false },
     { "agentVersion": "1.0.0", "appVersion": "1.0.0", "expectedUpdateAvailable": false },
     { "agentVersion": "1.0.0", "appVersion": "1.0.1", "expectedUpdateAvailable": true },
     { "agentVersion": "1.0.0", "appVersion": "1.1.0", "expectedUpdateAvailable": true },

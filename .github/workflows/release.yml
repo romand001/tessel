@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Optional version override for dry-run packaging (e.g., 1.0.0); defaults to Tessel.App.csproj Version"
+        description: "Optional version override for dry-run packaging (e.g., 0.2.0); defaults to Tessel.App.csproj Version"
         required: false
         default: ""
         type: string
@@ -44,13 +44,13 @@ jobs:
               RAW_VERSION="${INPUT_VERSION#v}"
             else
               RAW_VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' src/Tessel.App/Tessel.App.csproj | head -n 1 | tr -d '[:space:]')"
-              RAW_VERSION="${RAW_VERSION:-1.0.0}"
+              RAW_VERSION="${RAW_VERSION:-0.2.0}"
             fi
             TAG="v${RAW_VERSION}"
           fi
 
           if [[ ! "$RAW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid release version: '$RAW_VERSION' (expected SemVer such as 1.0.0 or 1.0.0-rc.1)" >&2
+            echo "Invalid release version: '$RAW_VERSION' (expected SemVer such as 0.2.0 or 0.2.0-rc.1)" >&2
             exit 1
           fi
 

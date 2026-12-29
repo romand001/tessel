@@ -286,7 +286,7 @@ public final class MacAgentServer: @unchecked Sendable {
         identity: MacAgentIdentity,
         telemetryProvider: TelemetryProviding,
         processProvider: ProcessTelemetryProviding,
-        agentVersion: String = "1.0.0"
+        agentVersion: String = RemoteAgentDeployer.defaultAppVersion
     ) {
         self.identity = identity
         self.telemetryProvider = telemetryProvider

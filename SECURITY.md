@@ -4,7 +4,7 @@
 
 | Version | Supported |
 | --- | --- |
-| `1.x` | Yes |
+| `0.x` (Beta) | Yes |
 
 ## Reporting a Vulnerability
 
@@ -23,7 +23,7 @@ Tessel is a native desktop hardware monitor designed for transparency and minima
 - **Windows elevation & signed PawnIO driver:**
   - `Tessel.exe` declares `requireAdministrator` in `src/Tessel.App/app.manifest` so `LibreHardwareMonitorLib` can query hardware temperatures, package/core wattage, and fan tachometers immediately on launch.
   - Tessel relies on the signed **[PawnIO](https://pawnio.eu/)** kernel driver and **never** ships or uses the legacy unsigned `WinRing0` driver.
-  - Read-only in v1: Tessel does not terminate processes, modify clocks/voltages, or write to hardware control registers.
+  - Read-only in 0.x (beta): Tessel does not terminate processes, modify clocks/voltages, or write to hardware control registers.
 - **macOS unprivileged execution:**
   - The native Swift/SwiftUI macOS app runs entirely as a standard user with **no root privileges, no kernel extensions (KEXT/DriverKit), and no privileged helper daemon**.
 - **Local-only settings storage:**
@@ -36,7 +36,7 @@ Every GitHub Release includes a `SHA256SUMS.txt` file generated during CI packag
 
 **Windows (PowerShell):**
 ```powershell
-Get-FileHash .\Tessel-v1.0.0-Windows-x64-Setup.exe -Algorithm SHA256
+Get-FileHash .\Tessel-v0.2.0-Windows-x64-Setup.exe -Algorithm SHA256
 # Compare with the matching line in SHA256SUMS.txt
 ```
 

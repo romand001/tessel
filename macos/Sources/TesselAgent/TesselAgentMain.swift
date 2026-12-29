@@ -58,7 +58,7 @@ struct TesselAgentMain {
             case "--no-mdns":
                 noMdns = true
             case "-h", "--help":
-                print("tessel-agent 1.0.0 (tessel-wire/1)")
+                print("tessel-agent \(RemoteAgentDeployer.defaultAppVersion) (tessel-wire/1)")
                 print("USAGE: tessel-agent [status] [--bind 0.0.0.0] [--port 7483] [--token <token>] [--config-dir <path>] [--no-mdns]")
                 exit(0)
             default:
@@ -70,7 +70,7 @@ struct TesselAgentMain {
 
         do {
             let identity = try MacAgentIdentity.loadOrCreate(configDir: configDir, tokenOverride: tokenOverride)
-            print("Tessel Agent 1.0.0 (tessel-wire/1)")
+            print("Tessel Agent \(RemoteAgentDeployer.defaultAppVersion) (tessel-wire/1)")
             print("  Hostname:    \(identity.hostname)")
             print("  Agent ID:    \(identity.agentId)")
             print("  Listen:      \(bindAddress):\(port)")
