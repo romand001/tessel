@@ -72,6 +72,15 @@ public sealed record DiscoveredAgent(
     string FingerprintPrefix);
 
 /// <summary>
+/// Bare LAN host discovered via `_ssh._tcp.local.` eligible for one-click SSH agent installation.
+/// </summary>
+public sealed record DiscoveredLanHost(
+    string Hostname,
+    string Host,
+    int SshPort = 22,
+    string OsHint = "SSH");
+
+/// <summary>
 /// Result of probing a remote agent's TLS leaf certificate prior to TOFU pairing approval.
 /// </summary>
 public sealed record TlsProbeResult(
@@ -91,11 +100,12 @@ public interface ICredentialStore
 }
 
 /// <summary>
-/// Discovers Tessel headless agents advertising _tessel._tcp on the LAN.
+/// Discovers Tessel headless agents advertising _tessel._tcp and SSH-capable LAN hosts advertising _ssh._tcp.
 /// </summary>
 public interface IDeviceDiscoveryService : IDisposable
 {
     IReadOnlyList<DiscoveredAgent> DiscoveredAgents { get; }
+    IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts => Array.Empty<DiscoveredLanHost>();
     event EventHandler? DiscoveredAgentsChanged;
     void Start();
     void Stop();

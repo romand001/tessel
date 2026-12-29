@@ -78,19 +78,19 @@ public struct ProcessPickerModal: View {
                     Rectangle().fill(ObsidianTheme.hairlineBorder).frame(height: 1)
                 }
 
-                // Sortable Column Header Bar
+                // Sortable Column Header Bar (matches Alt/Option+Left/Right cycle order)
                 HStack(spacing: 6) {
                     sortHeaderButton(.name, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    sortHeaderButton(.pid, alignment: .trailing)
-                        .frame(width: 64, alignment: .trailing)
                     sortHeaderButton(.cpu, alignment: .trailing)
                         .frame(width: 66, alignment: .trailing)
                     sortHeaderButton(.memory, alignment: .trailing)
                         .frame(width: 74, alignment: .trailing)
+                    sortHeaderButton(.gpu, alignment: .trailing)
+                        .frame(width: 64, alignment: .trailing)
                     sortHeaderButton(.disk, alignment: .trailing)
                         .frame(width: 82, alignment: .trailing)
-                    sortHeaderButton(.gpu, alignment: .trailing)
+                    sortHeaderButton(.pid, alignment: .trailing)
                         .frame(width: 64, alignment: .trailing)
                 }
                 .padding(.horizontal, 12)
@@ -113,10 +113,6 @@ public struct ProcessPickerModal: View {
                                         .lineLimit(1)
                                         .truncationMode(.tail)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                    Text(row.pidText)
-                                        .font(ObsidianTheme.monoFont(size: 11.5))
-                                        .foregroundColor(ObsidianTheme.mutedText)
-                                        .frame(width: 64, alignment: .trailing)
                                     Text(row.cpuText)
                                         .font(ObsidianTheme.monoFont(size: 11.5, weight: .semibold))
                                         .foregroundColor(ObsidianTheme.color(for: row.cpuSeverity))
@@ -125,13 +121,17 @@ public struct ProcessPickerModal: View {
                                         .font(ObsidianTheme.monoFont(size: 11.5))
                                         .foregroundColor(ObsidianTheme.secondaryText)
                                         .frame(width: 74, alignment: .trailing)
+                                    Text(row.gpuText)
+                                        .font(ObsidianTheme.monoFont(size: 11.5))
+                                        .foregroundColor(ObsidianTheme.secondaryText)
+                                        .frame(width: 64, alignment: .trailing)
                                     Text(row.diskText)
                                         .font(ObsidianTheme.monoFont(size: 11.5))
                                         .foregroundColor(ObsidianTheme.secondaryText)
                                         .frame(width: 82, alignment: .trailing)
-                                    Text(row.gpuText)
+                                    Text(row.pidText)
                                         .font(ObsidianTheme.monoFont(size: 11.5))
-                                        .foregroundColor(ObsidianTheme.secondaryText)
+                                        .foregroundColor(ObsidianTheme.mutedText)
                                         .frame(width: 64, alignment: .trailing)
                                 }
                                 .padding(.horizontal, 8)
@@ -233,6 +233,16 @@ public struct ProcessDetailModal: View {
                 // Header
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
+                        if !viewModel.targetDeviceName.isEmpty {
+                            Text("PROCESSES · \(viewModel.targetDeviceName)")
+                                .font(ObsidianTheme.monoFont(size: 9.5, weight: .semibold))
+                                .foregroundColor(ObsidianTheme.severityNominal)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(ObsidianTheme.severityNominal.opacity(0.14))
+                                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 3).stroke(ObsidianTheme.severityNominal, lineWidth: 1))
+                        }
                         Text(viewModel.name)
                             .font(ObsidianTheme.uiFont(size: 15, weight: .semibold))
                             .foregroundColor(ObsidianTheme.primaryText)

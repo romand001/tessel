@@ -47,9 +47,19 @@
                     BorderBrush="{StaticResource HairlineBorderBrush}"
                     BorderThickness="0,0,0,1"
                     Padding="8,0,0,0">
-                <DockPanel LastChildFill="False">
+                <Grid x:Name="TitlebarGrid">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
                     <!-- Left: Wordmark (collapsed < 380px) + Cadence Pill -->
-                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel x:Name="TitlebarLeftGroup"
+                                Grid.Column="0"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                SizeChanged="OnTitlebarLayoutSizeChanged">
                         <StackPanel Orientation="Horizontal"
                                     VerticalAlignment="Center"
                                     Margin="0,0,10,0"
@@ -132,51 +142,68 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Right: Ctrl+N Devices, Ctrl+P Processes (collapsed < 380px), Ctrl+T Pin, Min/Max/Close -->
-                    <StackPanel DockPanel.Dock="Right"
+                    <!-- Middle: Ctrl+N Devices & Ctrl+P Processes (hidden dynamically when window is too narrow) -->
+                    <Grid x:Name="TitlebarActionsHost"
+                          Grid.Column="1"
+                          VerticalAlignment="Center"
+                          Margin="8,0,0,0"
+                          ClipToBounds="True"
+                          SizeChanged="OnTitlebarLayoutSizeChanged">
+                        <StackPanel x:Name="TitlebarActionsPanel"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center">
+                            <!-- Ctrl+N Device Selector Badge -->
+                            <Button x:Name="DevicesTitlebarButton"
+                                    Command="{Binding OpenDeviceSelectorCommand}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,4,0"
+                                    Padding="6,2"
+                                    ToolTip="Open Device Selector (Ctrl+N)"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                        <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Devices" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Ctrl+N" FontSize="10" Foreground="{StaticResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Ctrl+P Shortcut Badge -->
+                            <Button x:Name="ProcessesTitlebarButton"
+                                    Command="{Binding OpenProcessPickerCommand}"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,4,0"
+                                    Padding="6,2"
+                                    ToolTip="Open Process Picker (Ctrl+P)"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                        <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
+                                        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+                                        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                                    </Style>
+                                </Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Processes" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Ctrl+P" FontSize="10" Foreground="{StaticResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Right: Ctrl+T Pin + Window Caption Buttons (always reserved on the right, never clipped) -->
+                    <StackPanel x:Name="TitlebarRightGroup"
+                                Grid.Column="2"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Stretch"
+                                SizeChanged="OnTitlebarLayoutSizeChanged"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
-
-                        <!-- Ctrl+N Device Selector Badge -->
-                        <Button Command="{Binding OpenDeviceSelectorCommand}"
-                                VerticalAlignment="Center"
-                                Margin="0,0,4,0"
-                                Padding="6,2"
-                                ToolTip="Open Device Selector (Ctrl+N)"
-                                Visibility="{Binding IsWindowMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                    <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Devices" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Ctrl+N" FontSize="10" Foreground="{StaticResource SeverityNominalBrush}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-
-                        <!-- Ctrl+P Shortcut Badge -->
-                        <Button Command="{Binding OpenProcessPickerCommand}"
-                                VerticalAlignment="Center"
-                                Margin="0,0,4,0"
-                                Padding="6,2"
-                                ToolTip="Open Process Picker (Ctrl+P)"
-                                Visibility="{Binding IsWindowMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                    <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
-                                    <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Processes" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Ctrl+P" FontSize="10" Foreground="{StaticResource SeverityNominalBrush}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
 
                         <!-- Ctrl+T Always-on-Top Pin -->
                         <Button Content="PIN"
@@ -203,23 +230,26 @@
                         </Button>
 
                         <!-- Window Caption Buttons -->
-                        <Button Content="─"
+                        <Button x:Name="MinimizeButton"
+                                Content="─"
                                 Width="28"
                                 Style="{StaticResource CaptionWindowButtonStyle}"
                                 Click="OnMinimizeClick"
                                 ToolTip="Minimize" />
-                        <Button Content="□"
+                        <Button x:Name="MaximizeRestoreButton"
+                                Content="□"
                                 Width="28"
                                 Style="{StaticResource CaptionWindowButtonStyle}"
                                 Click="OnMaximizeRestoreClick"
                                 ToolTip="Maximize / Restore" />
-                        <Button Content="✕"
+                        <Button x:Name="CloseButton"
+                                Content="✕"
                                 Width="30"
                                 Style="{StaticResource CloseWindowButtonStyle}"
                                 Click="OnCloseClick"
                                 ToolTip="Close" />
                     </StackPanel>
-                </DockPanel>
+                </Grid>
             </Border>
 
             <!-- Main Telemetry Surface (Single Local Pane Invariant OR Multi-Pane Split Tree) + Modal Overlays -->

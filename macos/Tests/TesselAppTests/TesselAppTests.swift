@@ -194,12 +194,37 @@ final class TesselAppTests: XCTestCase {
 
     private final class StubDiscovery: DeviceDiscoveryProviding {
         var discoveredAgents: [DiscoveredAgent] = []
+        var discoveredLanHosts: [DiscoveredLanHost] = []
         var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)?
         func start() {}
         func stop() {}
         func publish(_ agents: [DiscoveredAgent]) {
             discoveredAgents = agents
             onDiscoveredAgentsChanged?(agents)
+        }
+        func publishLanHosts(_ hosts: [DiscoveredLanHost]) {
+            discoveredLanHosts = hosts
+            onDiscoveredAgentsChanged?(discoveredAgents)
+        }
+    }
+
+    private final class StubDeployer: RemoteAgentDeployerServing, @unchecked Sendable {
+        var requests: [RemoteDeployRequest] = []
+        func deployViaSsh(request: RemoteDeployRequest, onProgress: (@Sendable (String) -> Void)?) async -> RemoteDeployResult {
+            requests.append(request)
+            onProgress?("Deploying to \(request.host)...")
+            return RemoteDeployResult(
+                success: true,
+                summary: "Deployed",
+                status: ParsedAgentStatus(
+                    hostname: request.host,
+                    agentId: "linux-ssh01",
+                    port: request.agentPort,
+                    fingerprintSha256: Array(repeating: "CC", count: 32).joined(separator: ":"),
+                    token: "TESL-SSH1-2222-3333-4444"
+                ),
+                rawOutput: "ok"
+            )
         }
     }
 
@@ -443,5 +468,132 @@ final class TesselAppTests: XCTestCase {
 
         await fulfillment(of: [tickExpectation], timeout: 5.0)
         await client.disconnect()
+    }
+
+    @MainActor
+    func testTitlebarMiniStripAndDynamicActionVisibilityAcrossWidths() async throws {
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let settings = InMemorySettingsStore(initial: AppSettings(windowWidth: 1200, windowHeight: 760))
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settings,
+            autoStartPolling: false
+        )
+        await localDash.sampleOnce()
+
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settings,
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: StubDiscovery(),
+            clientFactory: StubFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false
+        )
+
+        // Wide, narrow non-MiniStrip, and MiniStrip widths toggle isWindowMiniStrip cleanly
+        workspace.updateWindowViewportSize(width: 800, height: 720)
+        XCTAssertFalse(workspace.isWindowMiniStrip)
+        XCTAssertTrue(LayoutModeResolver.shouldShowTitlebarActions(isWindowMiniStrip: workspace.isWindowMiniStrip, availableWidth: 420, requiredWidth: 200))
+
+        workspace.updateWindowViewportSize(width: 440, height: 720)
+        XCTAssertFalse(workspace.isWindowMiniStrip)
+        XCTAssertFalse(LayoutModeResolver.shouldShowTitlebarActions(isWindowMiniStrip: workspace.isWindowMiniStrip, availableWidth: 140, requiredWidth: 200))
+
+        workspace.updateWindowViewportSize(width: 320, height: 720)
+        XCTAssertTrue(workspace.isWindowMiniStrip)
+        XCTAssertFalse(LayoutModeResolver.shouldShowTitlebarActions(isWindowMiniStrip: workspace.isWindowMiniStrip, availableWidth: 240, requiredWidth: 200))
+
+        // Keyboard-driven modals remain usable regardless of narrow titlebar state
+        workspace.openDeviceSelector()
+        XCTAssertTrue(workspace.isDeviceSelectorOpen)
+        workspace.closeActiveModal()
+        XCTAssertFalse(workspace.isDeviceSelectorOpen)
+
+        await workspace.openProcessPicker()
+        XCTAssertTrue(workspace.isPickerOpen)
+        workspace.closeActiveModal()
+        XCTAssertFalse(workspace.isPickerOpen)
+
+        // Verify MainWindowView constructs cleanly with dynamic titlebar layout
+        _ = MainWindowView(workspace: workspace)
+        workspace.stopAll()
+    }
+
+    @MainActor
+    func testDeviceManagementForgetRepairAndSshDeployWorkflow() async throws {
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let settings = InMemorySettingsStore(initial: AppSettings(windowWidth: 1200, windowHeight: 800))
+        let creds = InMemoryCredentialStore()
+        let discovery = StubDiscovery()
+        let factory = StubFactory()
+        let deployer = StubDeployer()
+
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settings,
+            autoStartPolling: false
+        )
+        await localDash.sampleOnce()
+
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settings,
+            credentialStore: creds,
+            discoveryService: discovery,
+            clientFactory: factory,
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            deployerService: deployer,
+            appVersion: "1.2.0"
+        )
+
+        // 1. Discovered _ssh._tcp LAN host -> SSH install & auto-pair
+        discovery.publishLanHosts([DiscoveredLanHost(hostname: "rpi-cluster", host: "192.168.1.90", sshPort: 22, osHint: "SSH")])
+        workspace.openDeviceSelector()
+        let sshItem = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.kind == .discoveredLanSsh }))
+        XCTAssertEqual(sshItem.statusBadge, "INSTALL")
+
+        await workspace.activateDeviceSelectorItem(sshItem)
+        XCTAssertTrue(workspace.deviceSelector.isDeployMode)
+        workspace.deviceSelector.deployUsername = "pi-admin"
+        workspace.deviceSelector.deploySshPortText = "2222"
+        let deployed = await workspace.confirmSshDeploy()
+        XCTAssertTrue(deployed)
+        XCTAssertEqual(deployer.requests.count, 1)
+        XCTAssertEqual(creds.getToken(deviceId: "remote:linux-ssh01"), "TESL-SSH1-2222-3333-4444")
+        XCTAssertEqual(workspace.focusedPane.deviceId, "remote:linux-ssh01")
+
+        let persisted = try XCTUnwrap(localDash.settings.savedRemoteDevices.first(where: { $0.deviceId == "remote:linux-ssh01" }))
+        XCTAssertEqual(persisted.sshUsername, "pi-admin")
+        XCTAssertEqual(persisted.sshPort, 2222)
+
+        // 2. Older agent manifest ("1.0.0" < "1.2.0") flags update available and pre-fills saved SSH metadata
+        try await Task.sleep(nanoseconds: 80_000_000)
+        let remotePane = try XCTUnwrap(workspace.pane(forDeviceId: "remote:linux-ssh01"))
+        XCTAssertTrue(remotePane.isUpdateAvailable)
+
+        workspace.openSshUpdateForDevice("remote:linux-ssh01")
+        XCTAssertTrue(workspace.deviceSelector.isDeployMode)
+        XCTAssertTrue(workspace.deviceSelector.deployIsUpdate)
+        XCTAssertEqual(workspace.deviceSelector.deployUsername, "pi-admin")
+        XCTAssertEqual(workspace.deviceSelector.deploySshPortText, "2222")
+        workspace.closeActiveModal()
+        XCTAssertFalse(workspace.deviceSelector.isDeployMode)
+
+        // 3. Inline two-step Forget confirmation ("✕" -> "Sure?") before deleting saved device
+        XCTAssertFalse(workspace.deviceSelector.requestOrConfirmForget("remote:linux-ssh01"))
+        let armedRow = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.deviceId == "remote:linux-ssh01" }))
+        XCTAssertTrue(armedRow.isPendingForget)
+        XCTAssertEqual(armedRow.forgetButtonText, "Sure?")
+        XCTAssertTrue(workspace.deviceSelector.requestOrConfirmForget("remote:linux-ssh01"))
+
+        workspace.forgetSavedRemoteDevice("remote:linux-ssh01")
+        XCTAssertNil(creds.getToken(deviceId: "remote:linux-ssh01"))
+        XCTAssertFalse(localDash.settings.savedRemoteDevices.contains(where: { $0.deviceId == "remote:linux-ssh01" }))
+
+        workspace.stopAll()
     }
 }

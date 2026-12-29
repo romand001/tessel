@@ -47,6 +47,22 @@ public enum LayoutModeResolver {
 
         return min(maxColumns, tileCount)
     }
+
+    /// Determines whether the optional titlebar shortcut buttons (Devices and Processes)
+    /// fit in the remaining horizontal space between the left controls and right window controls.
+    public static func shouldShowTitlebarActions(
+        isWindowMiniStrip: Bool,
+        availableWidth: Double,
+        requiredWidth: Double
+    ) -> Bool {
+        if isWindowMiniStrip {
+            return false
+        }
+        guard availableWidth.isFinite, requiredWidth.isFinite else {
+            return false
+        }
+        return requiredWidth > 0.0 && availableWidth >= requiredWidth
+    }
 }
 
 /// Severity band used for subtle Obsidian Telemetry functional color shifts.

@@ -1,7 +1,27 @@
+use crate::nvml::NvmlHandle;
 use crate::protocol::ProcessMetricsSnapshot;
 use std::collections::HashMap;
+use std::ffi::{c_int, c_long};
 use std::fs;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const SC_CLK_TCK: c_int = 2;
+const SC_PAGESIZE: c_int = 30;
+
+extern "C" {
+    fn sysconf(name: c_int) -> c_long;
+}
+
+/// Queries the running Linux kernel's `sysconf(_SC_CLK_TCK)` and `sysconf(_SC_PAGESIZE)` dynamically
+/// (critical on ARM64 16KB/64KB page kernels), falling back to `(100.0, 4096)` safely.
+pub fn query_linux_system_units() -> (f64, i64) {
+    let clk_tck = unsafe { sysconf(SC_CLK_TCK) };
+    let page_size = unsafe { sysconf(SC_PAGESIZE) };
+    let ticks = if clk_tck > 0 { clk_tck as f64 } else { 100.0 };
+    let pages = if page_size > 0 { page_size as i64 } else { 4096 };
+    (ticks, pages)
+}
 
 #[derive(Debug, Clone, Copy)]
 struct PrevProcSample {
@@ -18,18 +38,25 @@ pub struct LinuxProcessCollector {
     clk_tck: f64,
     page_size: i64,
     num_cpus: f64,
+    nvml: Option<Arc<NvmlHandle>>,
 }
 
 impl LinuxProcessCollector {
     pub fn new() -> Self {
+        Self::with_nvml(None)
+    }
+
+    pub fn with_nvml(nvml: Option<Arc<NvmlHandle>>) -> Self {
         let num_cpus = std::thread::available_parallelism()
             .map(|n| n.get() as f64)
             .unwrap_or(1.0);
+        let (clk_tck, page_size) = query_linux_system_units();
         Self {
             prev: HashMap::new(),
-            clk_tck: 100.0,
-            page_size: 4096,
+            clk_tck,
+            page_size,
             num_cpus,
+            nvml,
         }
     }
 
@@ -37,6 +64,11 @@ impl LinuxProcessCollector {
         let uptime_sec = read_uptime();
         let boot_unix_ms = current_unix_ms() - (uptime_sec * 1000.0) as i64;
         let now = Instant::now();
+        let gpu_by_pid = self
+            .nvml
+            .as_ref()
+            .map(|n| n.sample_process_utilization())
+            .unwrap_or_default();
 
         let Ok(entries) = fs::read_dir("/proc") else {
             return Vec::new();
@@ -55,7 +87,7 @@ impl LinuxProcessCollector {
             };
 
             if let Some((snap, sample)) =
-                self.read_proc(pid, uptime_sec, boot_unix_ms, now)
+                self.read_proc(pid, uptime_sec, boot_unix_ms, now, gpu_by_pid.get(&pid).copied())
             {
                 next_prev.insert(pid, sample);
                 results.push(snap);
@@ -74,8 +106,12 @@ impl LinuxProcessCollector {
         let uptime_sec = read_uptime();
         let boot_unix_ms = current_unix_ms() - (uptime_sec * 1000.0) as i64;
         let now = Instant::now();
+        let gpu_pct = self
+            .nvml
+            .as_ref()
+            .and_then(|n| n.sample_process_utilization().get(&pid).copied());
 
-        if let Some((snap, sample)) = self.read_proc(pid, uptime_sec, boot_unix_ms, now) {
+        if let Some((snap, sample)) = self.read_proc(pid, uptime_sec, boot_unix_ms, now, gpu_pct) {
             // Detect PID reuse via create_time_unix_ms mismatch (>2s drift)
             if let (Some(prev_known), Some(prev_ct), Some(cur_ct)) = (
                 last_known,
@@ -105,6 +141,7 @@ impl LinuxProcessCollector {
         uptime_sec: f64,
         boot_unix_ms: i64,
         now: Instant,
+        gpu_percent: Option<f64>,
     ) -> Option<(ProcessMetricsSnapshot, PrevProcSample)> {
         let stat_raw = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
         let lparen = stat_raw.find('(')?;
@@ -158,7 +195,7 @@ impl LinuxProcessCollector {
             working_set_bytes,
             private_bytes,
             disk_bytes_per_sec: disk_bps,
-            gpu_percent: None,
+            gpu_percent,
             thread_count: num_threads,
             handle_count,
             uptime_seconds: Some(proc_uptime),

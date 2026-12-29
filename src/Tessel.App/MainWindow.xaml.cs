@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly DashboardViewModel _viewModel;
     private readonly bool _ownsWorkspace;
     private Rect _lastNormalBounds;
+    private double _titlebarActionsRequiredWidth;
 
     public MainWindow()
         : this(CreateDefaultWorkspace(), ownsWorkspace: true)
@@ -65,13 +66,19 @@ public partial class MainWindow : Window
 
         Topmost = _workspace.AlwaysOnTop;
         _workspace.UpdateWindowViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
+        UpdateTitlebarActionsVisibility();
 
+        Loaded += OnWindowLoaded;
         LocationChanged += OnWindowBoundsChanged;
         SizeChanged += OnWindowSizeChanged;
         Closing += OnWindowClosing;
 
         DeviceSelectorOverlay.ItemActivated += OnDeviceSelectorItemActivated;
         DeviceSelectorOverlay.ConfirmPairingRequested += OnDeviceSelectorConfirmPairing;
+        DeviceSelectorOverlay.ConfirmDeployRequested += OnDeviceSelectorConfirmDeploy;
+        DeviceSelectorOverlay.ForgetDeviceRequested += OnDeviceSelectorForgetDevice;
+        DeviceSelectorOverlay.RepairDeviceRequested += OnDeviceSelectorRepairDevice;
+        DeviceSelectorOverlay.UpdateDeviceRequested += OnDeviceSelectorUpdateDevice;
         DeviceSelectorOverlay.CloseRequested += OnModalCloseRequested;
         ProcessPickerOverlay.ProcessSelected += OnPickerProcessSelected;
         ProcessPickerOverlay.CloseRequested += OnModalCloseRequested;
@@ -107,7 +114,8 @@ public partial class MainWindow : Window
             new DefaultRemoteAgentClientFactory(),
             ownsLocalDashboard: true,
             startDiscovery: true,
-            restoreSavedLayout: true);
+            restoreSavedLayout: true,
+            appVersion: App.ResolveAppVersion());
     }
 
     private static WorkspaceViewModel CreateSingleDeviceWrapper(DashboardViewModel viewModel)
@@ -130,6 +138,117 @@ public partial class MainWindow : Window
         if (e.PropertyName == nameof(WorkspaceViewModel.AlwaysOnTop))
         {
             Topmost = _workspace.AlwaysOnTop;
+        }
+        else if (e.PropertyName == nameof(WorkspaceViewModel.IsWindowMiniStrip))
+        {
+            UpdateTitlebarActionsVisibility();
+        }
+    }
+
+    private void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        UpdateTitlebarActionsVisibility();
+    }
+
+    private void OnTitlebarLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateTitlebarActionsVisibility();
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+
+        // Re-measure button widths after a DPI change since glyph metrics can shift slightly
+        _titlebarActionsRequiredWidth = 0;
+        UpdateTitlebarActionsVisibility();
+    }
+
+    /// <summary>
+    /// Dynamically hides the Devices and Processes titlebar shortcut buttons whenever the
+    /// remaining space between left controls and right caption buttons cannot fit both.
+    /// </summary>
+    private void UpdateTitlebarActionsVisibility()
+    {
+        if (_workspace.IsWindowMiniStrip)
+        {
+            SetTitlebarActionsVisibility(Visibility.Collapsed);
+            return;
+        }
+
+        // Wait until the titlebar grid finishes arranging so ActualWidth reflects current left/right column sizes
+        if (!TitlebarGrid.IsArrangeValid)
+        {
+            return;
+        }
+
+        double availableWidth = TitlebarActionsHost.ActualWidth;
+        if (!double.IsFinite(availableWidth) || availableWidth <= 0)
+        {
+            SetTitlebarActionsVisibility(Visibility.Collapsed);
+            return;
+        }
+
+        double requiredWidth = MeasureTitlebarActionsRequiredWidth();
+        if (requiredWidth <= 0)
+        {
+            return;
+        }
+
+        bool showActions = LayoutModeResolver.ShouldShowTitlebarActions(
+            _workspace.IsWindowMiniStrip,
+            availableWidth,
+            requiredWidth);
+        SetTitlebarActionsVisibility(showActions ? Visibility.Visible : Visibility.Collapsed);
+    }
+
+    /// <summary>
+    /// Returns the unconstrained combined width of the Devices and Processes titlebar buttons.
+    /// </summary>
+    private double MeasureTitlebarActionsRequiredWidth()
+    {
+        // Sum the child buttons directly because horizontal StackPanel measures children with infinite width
+        if (DevicesTitlebarButton.Visibility == Visibility.Visible &&
+            ProcessesTitlebarButton.Visibility == Visibility.Visible)
+        {
+            double visibleWidth = DevicesTitlebarButton.DesiredSize.Width + ProcessesTitlebarButton.DesiredSize.Width;
+            if (double.IsFinite(visibleWidth) && visibleWidth > 0)
+            {
+                _titlebarActionsRequiredWidth = visibleWidth;
+                return _titlebarActionsRequiredWidth;
+            }
+        }
+
+        if (_titlebarActionsRequiredWidth > 0)
+        {
+            return _titlebarActionsRequiredWidth;
+        }
+
+        // Measure unconstrained widths once if the window initially opened in a collapsed state
+        SetTitlebarActionsVisibility(Visibility.Visible);
+        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        DevicesTitlebarButton.Measure(unconstrained);
+        ProcessesTitlebarButton.Measure(unconstrained);
+
+        double measured = DevicesTitlebarButton.DesiredSize.Width + ProcessesTitlebarButton.DesiredSize.Width;
+        if (double.IsFinite(measured) && measured > 0)
+        {
+            _titlebarActionsRequiredWidth = measured;
+        }
+
+        return _titlebarActionsRequiredWidth;
+    }
+
+    private void SetTitlebarActionsVisibility(Visibility visibility)
+    {
+        if (DevicesTitlebarButton.Visibility != visibility)
+        {
+            DevicesTitlebarButton.Visibility = visibility;
+        }
+
+        if (ProcessesTitlebarButton.Visibility != visibility)
+        {
+            ProcessesTitlebarButton.Visibility = visibility;
         }
     }
 
@@ -313,6 +432,37 @@ public partial class MainWindow : Window
         {
             DeviceSelectorOverlay.FocusInput();
         }
+    }
+
+    private async void OnDeviceSelectorConfirmDeploy(object? sender, EventArgs e)
+    {
+        bool ok = await _workspace.ConfirmSshDeployAsync();
+        if (ok && !_workspace.IsDeviceSelectorOpen)
+        {
+            Focus();
+        }
+        else
+        {
+            DeviceSelectorOverlay.FocusInput();
+        }
+    }
+
+    private void OnDeviceSelectorForgetDevice(object? sender, string deviceId)
+    {
+        _workspace.ForgetSavedRemoteDevice(deviceId);
+        DeviceSelectorOverlay.FocusInput();
+    }
+
+    private async void OnDeviceSelectorRepairDevice(object? sender, string deviceId)
+    {
+        await _workspace.BeginRepairSavedDeviceAsync(deviceId);
+        DeviceSelectorOverlay.FocusInput();
+    }
+
+    private void OnDeviceSelectorUpdateDevice(object? sender, string deviceId)
+    {
+        _workspace.OpenSshUpdateForDevice(deviceId);
+        DeviceSelectorOverlay.FocusInput();
     }
 
     private async void OnPickerProcessSelected(object? sender, int pid)

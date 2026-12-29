@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using Tessel.App.Services;
 using Tessel.App.ViewModels;
@@ -15,6 +16,33 @@ public partial class App : Application
     private IProcessTelemetryProvider? _processProvider;
     private DashboardViewModel? _viewModel;
     private WorkspaceViewModel? _workspace;
+
+    /// <summary>
+    /// Resolves the running desktop application's semantic version from assembly metadata
+    /// so outdated remote agents accurately trigger update prompts on future releases.
+    /// </summary>
+    internal static string ResolveAppVersion()
+    {
+        Assembly asm = typeof(App).Assembly;
+        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            int plusIdx = infoVer.IndexOf('+');
+            string clean = (plusIdx >= 0 ? infoVer[..plusIdx] : infoVer).Trim();
+            if (!string.IsNullOrEmpty(clean))
+            {
+                return clean;
+            }
+        }
+
+        Version? ver = asm.GetName().Version;
+        if (ver is not null && (ver.Major > 0 || ver.Minor > 0 || ver.Build > 0))
+        {
+            return $"{ver.Major}.{ver.Minor}.{Math.Max(0, ver.Build)}";
+        }
+
+        return RemoteAgentDeployer.DefaultAppVersion;
+    }
 
     /// <summary>
     /// Attempts to resolve <c>--mock-snapshot &lt;name-or-path&gt;</c> into static providers
@@ -71,7 +99,8 @@ public partial class App : Application
                 new DefaultRemoteAgentClientFactory(),
                 ownsLocalDashboard: false,
                 startDiscovery: false,
-                restoreSavedLayout: false);
+                restoreSavedLayout: false,
+                appVersion: ResolveAppVersion());
 
             // Seed the initial snapshot asynchronously without blocking the UI thread
             _ = _viewModel.SampleOnceAsync();
@@ -95,7 +124,8 @@ public partial class App : Application
                 new DefaultRemoteAgentClientFactory(),
                 ownsLocalDashboard: false,
                 startDiscovery: true,
-                restoreSavedLayout: true);
+                restoreSavedLayout: true,
+                appVersion: ResolveAppVersion());
         }
 
         var mainWindow = new MainWindow(_workspace);

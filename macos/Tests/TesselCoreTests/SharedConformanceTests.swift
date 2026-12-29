@@ -255,6 +255,16 @@ final class SharedConformanceTests: XCTestCase {
         for c in root["samplingIntervalCases"] as! [[String: Any]] {
             XCTAssertEqual(AppSettings.normalizeSamplingIntervalMs(c["inputMs"] as! Int), c["expectedMs"] as! Int)
         }
+        for c in root["titlebarActionsCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                LayoutModeResolver.shouldShowTitlebarActions(
+                    isWindowMiniStrip: c["isWindowMiniStrip"] as! Bool,
+                    availableWidth: (c["availableWidth"] as! NSNumber).doubleValue,
+                    requiredWidth: (c["requiredWidth"] as! NSNumber).doubleValue
+                ),
+                c["expected"] as! Bool
+            )
+        }
     }
 
     func testConformanceCoreAggregator() throws {
@@ -642,6 +652,56 @@ final class SharedConformanceTests: XCTestCase {
 
     private static func hexString(_ data: Data) -> String {
         data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    func testConformanceAgentDeployment() throws {
+        let root = try Self.loadJSON("conformance-tests", "agent-deployment.json")
+
+        for c in root["versionUpdateCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                AgentVersionComparer.isUpdateAvailable(
+                    agentVersion: c["agentVersion"] as? String,
+                    appVersion: c["appVersion"] as? String
+                ),
+                c["expectedUpdateAvailable"] as! Bool
+            )
+        }
+
+        for c in root["assetNameCases"] as! [[String: Any]] {
+            let expected = c["expected"] as? String
+            XCTAssertEqual(
+                RemoteAgentDeployer.buildReleaseAssetName(
+                    osKind: c["osKind"] as! String,
+                    arch: c["arch"] as! String,
+                    version: c["version"] as! String
+                ),
+                expected
+            )
+        }
+
+        for c in root["statusParseCases"] as! [[String: Any]] {
+            let actual = try XCTUnwrap(RemoteAgentDeployer.parseAgentStatusOutput(c["stdout"] as! String))
+            let exp = c["expected"] as! [String: Any]
+            XCTAssertEqual(actual.hostname, exp["hostname"] as? String)
+            XCTAssertEqual(actual.agentId, exp["agentId"] as? String)
+            XCTAssertEqual(actual.port, exp["port"] as? Int)
+            XCTAssertEqual(actual.fingerprintSha256, exp["fingerprintSha256"] as? String)
+            XCTAssertEqual(actual.token, exp["token"] as? String)
+        }
+
+        for c in root["sha256SumsCases"] as! [[String: Any]] {
+            let actual = RemoteAgentDeployer.parseSha256Sums(c["content"] as! String)
+            let exp = c["expectedEntries"] as! [String: String]
+            for (k, v) in exp {
+                XCTAssertEqual(actual[k], v)
+            }
+        }
+
+        for c in root["authThrottleCases"] as! [[String: Any]] {
+            let eval = AuthThrottlePolicy.evaluate(failureCount: c["failureCount"] as! Int)
+            XCTAssertEqual(eval.delayMs, c["expectedDelayMs"] as! Int)
+            XCTAssertEqual(eval.isRateLimited, c["expectedRateLimited"] as! Bool)
+        }
     }
 
     private static func dataFromHex(_ hex: String) -> Data {

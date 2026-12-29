@@ -11,7 +11,9 @@ public enum DeviceSelectorEntryKind
     Local,
     SavedRemote,
     DiscoveredLan,
-    ManualEndpoint
+    DiscoveredLanSsh,
+    ManualEndpoint,
+    ManualSshInstall
 }
 
 /// <summary>
@@ -31,7 +33,12 @@ public sealed class DeviceSelectorItemViewModel
         string? host = null,
         int port = TesselWireConstants.DefaultPort,
         SavedRemoteDevice? savedDevice = null,
-        DiscoveredAgent? discoveredAgent = null)
+        DiscoveredAgent? discoveredAgent = null,
+        DiscoveredLanHost? discoveredLanHost = null,
+        int sshPort = 22,
+        bool hasUpdateAvailable = false,
+        string? agentVersion = null,
+        bool isPendingForget = false)
     {
         Kind = kind;
         DeviceId = deviceId;
@@ -45,6 +52,11 @@ public sealed class DeviceSelectorItemViewModel
         Port = port;
         SavedDevice = savedDevice;
         DiscoveredAgent = discoveredAgent;
+        DiscoveredLanHost = discoveredLanHost;
+        SshPort = sshPort;
+        HasUpdateAvailable = hasUpdateAvailable;
+        AgentVersion = agentVersion;
+        IsPendingForget = isPendingForget;
     }
 
     public DeviceSelectorEntryKind Kind { get; }
@@ -59,6 +71,15 @@ public sealed class DeviceSelectorItemViewModel
     public int Port { get; }
     public SavedRemoteDevice? SavedDevice { get; }
     public DiscoveredAgent? DiscoveredAgent { get; }
+    public DiscoveredLanHost? DiscoveredLanHost { get; }
+    public int SshPort { get; }
+    public bool HasUpdateAvailable { get; }
+    public string? AgentVersion { get; }
+    public bool IsPendingForget { get; }
+    public string ForgetButtonText => IsPendingForget ? "Sure?" : "✕";
+
+    public bool IsSavedRemote => Kind == DeviceSelectorEntryKind.SavedRemote;
+    public bool IsSshInstallEntry => Kind is DeviceSelectorEntryKind.DiscoveredLanSsh or DeviceSelectorEntryKind.ManualSshInstall;
 }
 
 /// <summary>
@@ -69,7 +90,9 @@ public sealed class DeviceSelectorViewModel : ObservableObject
     private string _searchQuery = string.Empty;
     private DeviceSelectorItemViewModel? _selectedItem;
     private bool _isPairingMode;
+    private bool _isDeployMode;
     private bool _isProbingOrPairing;
+    private bool _isDeploying;
     private bool _pendingInvertAxis;
     private string _pairingHost = string.Empty;
     private int _pairingPort = TesselWireConstants.DefaultPort;
@@ -79,10 +102,27 @@ public sealed class DeviceSelectorViewModel : ObservableObject
     private string _pairingTokenInput = string.Empty;
     private string _pairingError = string.Empty;
 
+    private string _deployHost = string.Empty;
+    private string _deployUsername = Environment.UserName;
+    private string _deploySshPortText = "22";
+    private string _deployAgentPortText = "7483";
+    private string _deployLocalArchivePath = string.Empty;
+    private string _deployStatusMessage = string.Empty;
+    private string _deployError = string.Empty;
+    private bool _deployIsUpdate;
+    private string _deployTargetVersion = RemoteAgentDeployer.DefaultAppVersion;
+    private string _deployOsHint = "linux";
+    private string? _deployTargetDeviceId;
+
     private IReadOnlyList<SavedRemoteDevice> _savedDevices = Array.Empty<SavedRemoteDevice>();
     private IReadOnlyList<DiscoveredAgent> _discoveredAgents = Array.Empty<DiscoveredAgent>();
+    private IReadOnlyList<DiscoveredLanHost> _discoveredLanHosts = Array.Empty<DiscoveredLanHost>();
     private HashSet<string> _openDeviceIds = new(StringComparer.Ordinal);
     private HashSet<string> _connectedDeviceIds = new(StringComparer.Ordinal);
+    private Dictionary<string, string?> _agentVersionsByDeviceId = new(StringComparer.Ordinal);
+    private string _appVersion = RemoteAgentDeployer.DefaultAppVersion;
+    private string? _pendingForgetDeviceId;
+    private bool _isRebuilding;
 
     public DeviceSelectorViewModel()
     {
@@ -91,6 +131,8 @@ public sealed class DeviceSelectorViewModel : ObservableObject
 
     public ObservableCollection<DeviceSelectorItemViewModel> FilteredItems { get; }
 
+    public string? PendingForgetDeviceId => _pendingForgetDeviceId;
+
     public string SearchQuery
     {
         get => _searchQuery;
@@ -98,6 +140,8 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         {
             if (SetProperty(ref _searchQuery, value ?? string.Empty))
             {
+                _pendingForgetDeviceId = null;
+                OnPropertyChanged(nameof(PendingForgetDeviceId));
                 RebuildList();
             }
         }
@@ -106,7 +150,18 @@ public sealed class DeviceSelectorViewModel : ObservableObject
     public DeviceSelectorItemViewModel? SelectedItem
     {
         get => _selectedItem;
-        set => SetProperty(ref _selectedItem, value);
+        set
+        {
+            if (SetProperty(ref _selectedItem, value) &&
+                !_isRebuilding &&
+                _pendingForgetDeviceId is not null &&
+                !string.Equals(_pendingForgetDeviceId, value?.DeviceId, StringComparison.Ordinal))
+            {
+                _pendingForgetDeviceId = null;
+                OnPropertyChanged(nameof(PendingForgetDeviceId));
+                RebuildList();
+            }
+        }
     }
 
     public bool IsPairingMode
@@ -121,12 +176,138 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         }
     }
 
-    public bool IsListMode => !_isPairingMode;
+    public bool IsDeployMode
+    {
+        get => _isDeployMode;
+        private set
+        {
+            if (SetProperty(ref _isDeployMode, value))
+            {
+                OnPropertyChanged(nameof(IsListMode));
+            }
+        }
+    }
+
+    public bool IsListMode => !_isPairingMode && !_isDeployMode;
 
     public bool IsProbingOrPairing
     {
         get => _isProbingOrPairing;
         set => SetProperty(ref _isProbingOrPairing, value);
+    }
+
+    public bool IsDeploying
+    {
+        get => _isDeploying;
+        set => SetProperty(ref _isDeploying, value);
+    }
+
+    public string DeployHost
+    {
+        get => _deployHost;
+        set => SetProperty(ref _deployHost, value ?? string.Empty);
+    }
+
+    public string DeployUsername
+    {
+        get => _deployUsername;
+        set => SetProperty(ref _deployUsername, value ?? string.Empty);
+    }
+
+    public string DeploySshPortText
+    {
+        get => _deploySshPortText;
+        set => SetProperty(ref _deploySshPortText, value ?? "22");
+    }
+
+    public string DeployAgentPortText
+    {
+        get => _deployAgentPortText;
+        set
+        {
+            if (SetProperty(ref _deployAgentPortText, value ?? "7483"))
+            {
+                OnPropertyChanged(nameof(DeployCopyableOneLiner));
+            }
+        }
+    }
+
+    public string DeployLocalArchivePath
+    {
+        get => _deployLocalArchivePath;
+        set => SetProperty(ref _deployLocalArchivePath, value ?? string.Empty);
+    }
+
+    public string DeployStatusMessage
+    {
+        get => _deployStatusMessage;
+        set
+        {
+            if (SetProperty(ref _deployStatusMessage, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(HasDeployStatus));
+            }
+        }
+    }
+
+    public bool HasDeployStatus => !string.IsNullOrWhiteSpace(_deployStatusMessage);
+
+    public string DeployError
+    {
+        get => _deployError;
+        set
+        {
+            if (SetProperty(ref _deployError, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(HasDeployError));
+            }
+        }
+    }
+
+    public bool HasDeployError => !string.IsNullOrWhiteSpace(_deployError);
+
+    public bool DeployIsUpdate
+    {
+        get => _deployIsUpdate;
+        private set
+        {
+            if (SetProperty(ref _deployIsUpdate, value))
+            {
+                OnPropertyChanged(nameof(DeployTitleText));
+                OnPropertyChanged(nameof(DeployConfirmButtonText));
+            }
+        }
+    }
+
+    public string DeployTargetVersion
+    {
+        get => _deployTargetVersion;
+        private set
+        {
+            if (SetProperty(ref _deployTargetVersion, value))
+            {
+                OnPropertyChanged(nameof(DeployCopyableOneLiner));
+            }
+        }
+    }
+
+    public string? DeployTargetDeviceId => _deployTargetDeviceId;
+    public string DeployTitleText => _deployIsUpdate
+        ? $"UPDATE TESSEL AGENT (v{_deployTargetVersion}) VIA SSH"
+        : $"INSTALL TESSEL AGENT (v{_deployTargetVersion}) VIA SSH";
+    public string DeployConfirmButtonText => _deployIsUpdate
+        ? "Update via SSH (Enter)"
+        : "Install & Auto-Pair via SSH (Enter)";
+
+    public string DeployCopyableOneLiner
+    {
+        get
+        {
+            int port = int.TryParse(_deployAgentPortText, out int p) && p is >= 1 and <= 65535
+                ? p
+                : TesselWireConstants.DefaultPort;
+            return RemoteAgentDeployer.BuildCopyableOneLiner(_deployOsHint, _deployTargetVersion, port);
+        }
     }
 
     public bool PendingInvertAxis
@@ -206,29 +387,87 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         IReadOnlyList<SavedRemoteDevice> savedDevices,
         IReadOnlyList<DiscoveredAgent> discoveredAgents,
         IEnumerable<string> openDeviceIds,
-        IEnumerable<string> connectedDeviceIds)
+        IEnumerable<string> connectedDeviceIds,
+        IReadOnlyList<DiscoveredLanHost>? discoveredLanHosts = null,
+        IReadOnlyDictionary<string, string?>? agentVersionsByDeviceId = null,
+        string appVersion = RemoteAgentDeployer.DefaultAppVersion)
     {
         _savedDevices = savedDevices ?? Array.Empty<SavedRemoteDevice>();
         _discoveredAgents = discoveredAgents ?? Array.Empty<DiscoveredAgent>();
+        _discoveredLanHosts = discoveredLanHosts ?? Array.Empty<DiscoveredLanHost>();
         _openDeviceIds = new HashSet<string>(openDeviceIds, StringComparer.Ordinal);
         _connectedDeviceIds = new HashSet<string>(connectedDeviceIds, StringComparer.Ordinal);
+        _agentVersionsByDeviceId = agentVersionsByDeviceId is not null
+            ? new Dictionary<string, string?>(agentVersionsByDeviceId, StringComparer.Ordinal)
+            : new Dictionary<string, string?>(StringComparer.Ordinal);
+        _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion;
+        if (_pendingForgetDeviceId is not null &&
+            !_savedDevices.Any(d => string.Equals(d.DeviceId, _pendingForgetDeviceId, StringComparison.Ordinal)))
+        {
+            _pendingForgetDeviceId = null;
+            OnPropertyChanged(nameof(PendingForgetDeviceId));
+        }
         RebuildList();
+    }
+
+    /// <summary>
+    /// Implements two-step inline Forget confirmation: first call arms the row ("Sure?") and returns false;
+    /// second consecutive call for the same deviceId disarms and returns true to proceed with deletion.
+    /// </summary>
+    public bool RequestOrConfirmForget(string deviceId)
+    {
+        if (string.IsNullOrWhiteSpace(deviceId))
+        {
+            return false;
+        }
+
+        if (string.Equals(_pendingForgetDeviceId, deviceId, StringComparison.Ordinal))
+        {
+            _pendingForgetDeviceId = null;
+            OnPropertyChanged(nameof(PendingForgetDeviceId));
+            RebuildList();
+            return true;
+        }
+
+        _pendingForgetDeviceId = deviceId;
+        OnPropertyChanged(nameof(PendingForgetDeviceId));
+        RebuildList();
+        return false;
+    }
+
+    public void ClearPendingForget()
+    {
+        if (_pendingForgetDeviceId is not null)
+        {
+            _pendingForgetDeviceId = null;
+            OnPropertyChanged(nameof(PendingForgetDeviceId));
+            RebuildList();
+        }
     }
 
     public void ResetForOpen()
     {
         IsPairingMode = false;
+        IsDeployMode = false;
         IsProbingOrPairing = false;
+        IsDeploying = false;
         PendingInvertAxis = false;
         PairingError = string.Empty;
         PairingTokenInput = string.Empty;
         PairingFingerprintSha256 = string.Empty;
+        DeployError = string.Empty;
+        DeployStatusMessage = string.Empty;
+        _pendingForgetDeviceId = null;
+        OnPropertyChanged(nameof(PendingForgetDeviceId));
         SearchQuery = string.Empty;
         RebuildList();
     }
 
     public void BeginPairingStep(string host, int port, string displayName, string osKind, string fingerprintSha256, bool invertAxis)
     {
+        _pendingForgetDeviceId = null;
+        OnPropertyChanged(nameof(PendingForgetDeviceId));
+        IsDeployMode = false;
         PairingHost = host;
         PairingPort = port;
         PairingDisplayName = string.IsNullOrWhiteSpace(displayName) ? host : displayName;
@@ -247,6 +486,52 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         IsProbingOrPairing = false;
         PairingError = string.Empty;
         PairingTokenInput = string.Empty;
+    }
+
+    public void BeginDeployStep(
+        string host,
+        int sshPort = 22,
+        int agentPort = TesselWireConstants.DefaultPort,
+        bool isUpdate = false,
+        string? targetDeviceId = null,
+        string? osHint = null,
+        string? targetVersion = null,
+        string? sshUsername = null)
+    {
+        _pendingForgetDeviceId = null;
+        OnPropertyChanged(nameof(PendingForgetDeviceId));
+        IsPairingMode = false;
+        DeployHost = host ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(sshUsername))
+        {
+            DeployUsername = sshUsername.Trim();
+        }
+        else if (string.IsNullOrWhiteSpace(DeployUsername))
+        {
+            DeployUsername = Environment.UserName;
+        }
+        DeploySshPortText = (sshPort is >= 1 and <= 65535 ? sshPort : 22).ToString();
+        DeployAgentPortText = (agentPort is >= 1 and <= 65535 ? agentPort : TesselWireConstants.DefaultPort).ToString();
+        DeployLocalArchivePath = string.Empty;
+        DeployStatusMessage = string.Empty;
+        DeployError = string.Empty;
+        _deployTargetDeviceId = targetDeviceId;
+        _deployOsHint = string.IsNullOrWhiteSpace(osHint) ? "linux" : osHint;
+        DeployTargetVersion = string.IsNullOrWhiteSpace(targetVersion) ? _appVersion : targetVersion;
+        DeployIsUpdate = isUpdate;
+        IsDeploying = false;
+        IsDeployMode = true;
+        OnPropertyChanged(nameof(DeployTitleText));
+        OnPropertyChanged(nameof(DeployConfirmButtonText));
+        OnPropertyChanged(nameof(DeployCopyableOneLiner));
+    }
+
+    public void CancelDeployStep()
+    {
+        IsDeployMode = false;
+        IsDeploying = false;
+        DeployError = string.Empty;
+        DeployStatusMessage = string.Empty;
     }
 
     public void MoveSelectionUp()
@@ -320,22 +605,33 @@ public sealed class DeviceSelectorViewModel : ObservableObject
 
             bool isOpen = _openDeviceIds.Contains(saved.DeviceId);
             bool isConnected = _connectedDeviceIds.Contains(saved.DeviceId);
-            string badge = isOpen
-                ? (isConnected ? "OPEN" : "RECONNECTING")
-                : (onlineViaMdns ? "ONLINE" : "SAVED");
+            _agentVersionsByDeviceId.TryGetValue(saved.DeviceId, out string? agentVer);
+            bool updateAvail = AgentVersionComparer.IsUpdateAvailable(agentVer, _appVersion);
+            string badge = updateAvail
+                ? "UPDATE"
+                : isOpen
+                    ? (isConnected ? "OPEN" : "RECONNECTING")
+                    : (onlineViaMdns ? "ONLINE" : "SAVED");
+
+            string sub = string.IsNullOrWhiteSpace(agentVer)
+                ? $"{saved.Host}:{saved.Port}"
+                : $"{saved.Host}:{saved.Port}  •  v{agentVer}";
 
             var entry = new DeviceSelectorItemViewModel(
                 DeviceSelectorEntryKind.SavedRemote,
                 saved.DeviceId,
                 saved.DisplayName,
-                $"{saved.Host}:{saved.Port}",
+                sub,
                 (saved.OsKind ?? "REMOTE").ToUpperInvariant(),
                 badge,
                 isOpen,
                 requiresPairing: false,
                 host: saved.Host,
                 port: saved.Port,
-                savedDevice: saved);
+                savedDevice: saved,
+                hasUpdateAvailable: updateAvail,
+                agentVersion: agentVer,
+                isPendingForget: string.Equals(_pendingForgetDeviceId, saved.DeviceId, StringComparison.Ordinal));
 
             if (MatchesQuery(entry, q))
             {
@@ -343,9 +639,18 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             }
         }
 
-        // 3. Newly discovered unpaired LAN agents
+        // 3. Newly discovered unpaired LAN agents (_tessel._tcp)
+        var knownHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (SavedRemoteDevice s in _savedDevices)
+        {
+            knownHosts.Add(s.Host);
+            knownHosts.Add(s.DisplayName);
+        }
+
         foreach (DiscoveredAgent agent in _discoveredAgents)
         {
+            knownHosts.Add(agent.Host);
+            knownHosts.Add(agent.DisplayName);
             if (matchedDiscoveredIds.Contains(agent.AgentId)) continue;
 
             var entry = new DeviceSelectorItemViewModel(
@@ -367,7 +672,35 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             }
         }
 
-        // 4. Inline manual host[:port] connect option when search text parses as an endpoint
+        // 4. Bare LAN hosts discovered via _ssh._tcp (one-click SSH agent installation)
+        foreach (DiscoveredLanHost lanHost in _discoveredLanHosts)
+        {
+            if (knownHosts.Contains(lanHost.Host) || knownHosts.Contains(lanHost.Hostname))
+            {
+                continue;
+            }
+
+            var entry = new DeviceSelectorItemViewModel(
+                DeviceSelectorEntryKind.DiscoveredLanSsh,
+                $"ssh:{lanHost.Host}:{lanHost.SshPort}",
+                lanHost.Hostname,
+                $"{lanHost.Host}:{lanHost.SshPort}  •  Install Tessel Agent via SSH",
+                lanHost.OsHint.ToUpperInvariant(),
+                "INSTALL",
+                isOpen: false,
+                requiresPairing: false,
+                host: lanHost.Host,
+                port: TesselWireConstants.DefaultPort,
+                discoveredLanHost: lanHost,
+                sshPort: lanHost.SshPort);
+
+            if (MatchesQuery(entry, q))
+            {
+                items.Add(entry);
+            }
+        }
+
+        // 5. Inline manual host[:port] connect AND SSH install options when search text parses as an endpoint
         if (RemoteEndpointHelpers.TryParseEndpoint(q, out string manualHost, out int manualPort))
         {
             bool exactSaved = _savedDevices.Any(s =>
@@ -378,29 +711,50 @@ public sealed class DeviceSelectorViewModel : ObservableObject
                     DeviceSelectorEntryKind.ManualEndpoint,
                     $"manual:{manualHost}:{manualPort}",
                     $"Connect to {manualHost}:{manualPort}...",
-                    "Pair new remote Tessel agent via TLS 1.3 TOFU + token",
+                    "Pair existing remote Tessel agent via TLS TOFU + token",
                     "MANUAL",
                     "PAIR",
                     isOpen: false,
                     requiresPairing: true,
                     host: manualHost,
                     port: manualPort));
+
+                items.Add(new DeviceSelectorItemViewModel(
+                    DeviceSelectorEntryKind.ManualSshInstall,
+                    $"ssh-manual:{manualHost}",
+                    $"Install Tessel Agent on {manualHost} via SSH...",
+                    "Deploy verified tessel-agent release over SSH & auto-pair",
+                    "SSH",
+                    "INSTALL",
+                    isOpen: false,
+                    requiresPairing: false,
+                    host: manualHost,
+                    port: manualPort,
+                    sshPort: 22));
             }
         }
 
-        string? prevSelectedId = SelectedItem?.DeviceId;
-        FilteredItems.Clear();
-        DeviceSelectorItemViewModel? preserved = null;
-        foreach (DeviceSelectorItemViewModel item in items)
+        _isRebuilding = true;
+        try
         {
-            FilteredItems.Add(item);
-            if (prevSelectedId is not null && item.DeviceId == prevSelectedId)
+            string? prevSelectedId = SelectedItem?.DeviceId;
+            FilteredItems.Clear();
+            DeviceSelectorItemViewModel? preserved = null;
+            foreach (DeviceSelectorItemViewModel item in items)
             {
-                preserved = item;
+                FilteredItems.Add(item);
+                if (prevSelectedId is not null && item.DeviceId == prevSelectedId)
+                {
+                    preserved = item;
+                }
             }
-        }
 
-        SelectedItem = preserved ?? (FilteredItems.Count > 0 ? FilteredItems[0] : null);
+            SelectedItem = preserved ?? (FilteredItems.Count > 0 ? FilteredItems[0] : null);
+        }
+        finally
+        {
+            _isRebuilding = false;
+        }
     }
 
     private static bool MatchesQuery(DeviceSelectorItemViewModel item, string query)

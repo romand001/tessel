@@ -124,17 +124,21 @@ public sealed class WpfThemeAndLayoutTests
             {
                 window.Show();
 
-                // Wide (>= 1080) -> Medium (680..1079) -> Compact (380..679) -> MiniStrip (< 380) -> min width (240)
-                (double Width, DashboardLayoutMode ExpectedMode, int ExpectedBentoCols, bool ExpectedMiniStrip)[] steps =
+                // Wide (>= 1080) -> Medium (680..1079) -> Compact (wide & narrow) -> MiniStrip (< 380) -> min width (240) -> widen back
+                (double Width, DashboardLayoutMode ExpectedMode, int ExpectedBentoCols, bool ExpectedMiniStrip, bool ExpectedActionsVisible)[] steps =
                 [
-                    (1200, DashboardLayoutMode.Wide, 3, false),
-                    (800, DashboardLayoutMode.Medium, 2, false),
-                    (500, DashboardLayoutMode.Compact, 1, false),
-                    (340, DashboardLayoutMode.MiniStrip, 1, true),
-                    (240, DashboardLayoutMode.MiniStrip, 1, true)
+                    (1200, DashboardLayoutMode.Wide, 3, false, true),
+                    (800, DashboardLayoutMode.Medium, 2, false, true),
+                    (620, DashboardLayoutMode.Compact, 1, false, true),
+                    (460, DashboardLayoutMode.Compact, 1, false, false),
+                    (380, DashboardLayoutMode.Compact, 1, false, false),
+                    (340, DashboardLayoutMode.MiniStrip, 1, true, false),
+                    (240, DashboardLayoutMode.MiniStrip, 1, true, false),
+                    (460, DashboardLayoutMode.Compact, 1, false, false),
+                    (800, DashboardLayoutMode.Medium, 2, false, true)
                 ];
 
-                foreach ((double width, DashboardLayoutMode expectedMode, int expectedCols, bool expectedMini) in steps)
+                foreach ((double width, DashboardLayoutMode expectedMode, int expectedCols, bool expectedMini, bool expectedActionsVisible) in steps)
                 {
                     window.Width = width;
                     window.Height = 720;
@@ -158,8 +162,16 @@ public sealed class WpfThemeAndLayoutTests
                     TesselLogoMark? logoMark = FindLogicalChild<TesselLogoMark>(window);
                     TextBlock? wordmarkText = FindLogicalChildren<TextBlock>(window)
                         .FirstOrDefault(tb => tb.Text == "TESSEL");
+                    Button? ctrlNBadge = FindLogicalChildren<Button>(window)
+                        .FirstOrDefault(b => Equals(b.ToolTip, "Open Device Selector (Ctrl+N)"));
                     Button? ctrlPBadge = FindLogicalChildren<Button>(window)
                         .FirstOrDefault(b => Equals(b.ToolTip, "Open Process Picker (Ctrl+P)"));
+                    Button? minimizeButton = FindLogicalChildren<Button>(window)
+                        .FirstOrDefault(b => Equals(b.ToolTip, "Minimize"));
+                    Button? maximizeButton = FindLogicalChildren<Button>(window)
+                        .FirstOrDefault(b => Equals(b.ToolTip, "Maximize / Restore"));
+                    Button? closeButton = FindLogicalChildren<Button>(window)
+                        .FirstOrDefault(b => Equals(b.ToolTip, "Close"));
 
                     Assert.Equal("Tessel", window.Title);
                     Assert.NotNull(window.Icon);
@@ -167,7 +179,11 @@ public sealed class WpfThemeAndLayoutTests
                     Assert.NotNull(mini);
                     Assert.NotNull(logoMark);
                     Assert.NotNull(wordmarkText);
+                    Assert.NotNull(ctrlNBadge);
                     Assert.NotNull(ctrlPBadge);
+                    Assert.NotNull(minimizeButton);
+                    Assert.NotNull(maximizeButton);
+                    Assert.NotNull(closeButton);
 
                     Assert.Equal(16.0, logoMark.Width);
                     Assert.Equal(16.0, logoMark.Height);
@@ -180,8 +196,102 @@ public sealed class WpfThemeAndLayoutTests
                     Assert.Equal(expectedMini ? Visibility.Collapsed : Visibility.Visible, bento.Visibility);
                     Assert.Equal(expectedMini ? Visibility.Visible : Visibility.Collapsed, mini.Visibility);
                     Assert.Equal(expectedMini ? Visibility.Collapsed : Visibility.Visible, ((FrameworkElement)wordmarkText.Parent).Visibility);
-                    Assert.Equal(expectedMini ? Visibility.Collapsed : Visibility.Visible, ctrlPBadge.Visibility);
+                    Assert.Equal(expectedActionsVisible ? Visibility.Visible : Visibility.Collapsed, ctrlNBadge.Visibility);
+                    Assert.Equal(expectedActionsVisible ? Visibility.Visible : Visibility.Collapsed, ctrlPBadge.Visibility);
+
+                    // Window caption buttons must always remain visible and unclipped inside window bounds
+                    AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, width);
                 }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(440.0)]
+    [InlineData(300.0)]
+    public Task MainWindow_NarrowStartup_HidesDevicesAndProcessesWithoutClippingCaptionsAndRestoresOnWiden(double initialWidth)
+    {
+        return StaTestHelper.RunAsync(async () =>
+        {
+            var settings = new InMemorySettingsStore(new AppSettings { WindowWidth = initialWidth, WindowHeight = 720 });
+            using var vm = new DashboardViewModel(
+                new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot()),
+                new FakeProcessTelemetryProvider(),
+                settings,
+                autoStartPolling: false);
+
+            await vm.SampleOnceAsync();
+
+            var window = new MainWindow(vm)
+            {
+                ShowActivated = false,
+                ShowInTaskbar = false
+            };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                StaTestHelper.FlushDispatcher();
+
+                Button? ctrlNBadge = FindLogicalChildren<Button>(window)
+                    .FirstOrDefault(b => Equals(b.ToolTip, "Open Device Selector (Ctrl+N)"));
+                Button? ctrlPBadge = FindLogicalChildren<Button>(window)
+                    .FirstOrDefault(b => Equals(b.ToolTip, "Open Process Picker (Ctrl+P)"));
+                Button? minimizeButton = FindLogicalChildren<Button>(window)
+                    .FirstOrDefault(b => Equals(b.ToolTip, "Minimize"));
+                Button? maximizeButton = FindLogicalChildren<Button>(window)
+                    .FirstOrDefault(b => Equals(b.ToolTip, "Maximize / Restore"));
+                Button? closeButton = FindLogicalChildren<Button>(window)
+                    .FirstOrDefault(b => Equals(b.ToolTip, "Close"));
+
+                Assert.NotNull(ctrlNBadge);
+                Assert.NotNull(ctrlPBadge);
+                Assert.NotNull(minimizeButton);
+                Assert.NotNull(maximizeButton);
+                Assert.NotNull(closeButton);
+
+                // Starting narrow must immediately hide Devices & Processes while keeping Min/Max/Close unclipped
+                Assert.Equal(Visibility.Collapsed, ctrlNBadge.Visibility);
+                Assert.Equal(Visibility.Collapsed, ctrlPBadge.Visibility);
+                AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, initialWidth);
+
+                // Even while the titlebar buttons are hidden, Device Selector and Process Picker remain reachable
+                window.Workspace.OpenDeviceSelector();
+                Assert.True(window.Workspace.IsDeviceSelectorOpen);
+                window.Workspace.CloseActiveModal();
+                Assert.False(window.Workspace.IsDeviceSelectorOpen);
+
+                await window.Workspace.OpenProcessPickerAsync();
+                Assert.True(window.Workspace.IsPickerOpen);
+                window.Workspace.CloseActiveModal();
+                Assert.False(window.Workspace.IsPickerOpen);
+
+                // Widening to narrow Compact (440px) keeps buttons hidden; widening to 760px reveals both
+                window.Width = 440.0;
+                window.UpdateLayout();
+                StaTestHelper.FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, ctrlNBadge.Visibility);
+                Assert.Equal(Visibility.Collapsed, ctrlPBadge.Visibility);
+                AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, 440.0);
+
+                window.Width = 760.0;
+                window.UpdateLayout();
+                StaTestHelper.FlushDispatcher();
+                Assert.Equal(Visibility.Visible, ctrlNBadge.Visibility);
+                Assert.Equal(Visibility.Visible, ctrlPBadge.Visibility);
+                AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, 760.0);
+
+                // Shrinking back down hides Devices & Processes again without clipping caption buttons
+                window.Width = 440.0;
+                window.UpdateLayout();
+                StaTestHelper.FlushDispatcher();
+                Assert.Equal(Visibility.Collapsed, ctrlNBadge.Visibility);
+                Assert.Equal(Visibility.Collapsed, ctrlPBadge.Visibility);
+                AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, 440.0);
             }
             finally
             {
@@ -340,6 +450,24 @@ public sealed class WpfThemeAndLayoutTests
                 window.Close();
             }
         });
+    }
+
+    private static void AssertCaptionButtonsUnclipped(
+        MainWindow window,
+        Button minimizeButton,
+        Button maximizeButton,
+        Button closeButton,
+        double width)
+    {
+        foreach (Button captionButton in new[] { minimizeButton, maximizeButton, closeButton })
+        {
+            Assert.Equal(Visibility.Visible, captionButton.Visibility);
+            Assert.Equal(captionButton.Width, captionButton.ActualWidth, 1);
+            Point topLeft = captionButton.TranslatePoint(new Point(0, 0), window);
+            Point topRight = captionButton.TranslatePoint(new Point(captionButton.ActualWidth, 0), window);
+            Assert.True(topLeft.X >= 0, $"Caption button '{captionButton.ToolTip}' clipped on left at width={width}");
+            Assert.True(topRight.X <= window.ActualWidth + 0.5, $"Caption button '{captionButton.ToolTip}' clipped on right ({topRight.X} > {window.ActualWidth}) at width={width}");
+        }
     }
 
     private static CoreTileViewModel CreateCoreTile(int index, string label, double load)

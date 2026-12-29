@@ -15,6 +15,8 @@ public struct SavedRemoteDevice: Codable, Equatable, Identifiable, Sendable {
     public var port: Int
     public var certificateFingerprintSha256: String
     public var osKind: String?
+    public var sshUsername: String?
+    public var sshPort: Int?
 
     public init(
         deviceId: String,
@@ -22,7 +24,9 @@ public struct SavedRemoteDevice: Codable, Equatable, Identifiable, Sendable {
         host: String,
         port: Int = TesselWireConstants.defaultPort,
         certificateFingerprintSha256: String,
-        osKind: String? = nil
+        osKind: String? = nil,
+        sshUsername: String? = nil,
+        sshPort: Int? = nil
     ) {
         self.deviceId = deviceId
         self.displayName = displayName
@@ -30,6 +34,9 @@ public struct SavedRemoteDevice: Codable, Equatable, Identifiable, Sendable {
         self.port = (port >= 1 && port <= 65535) ? port : TesselWireConstants.defaultPort
         self.certificateFingerprintSha256 = RemoteEndpointHelpers.normalizeFingerprint(certificateFingerprintSha256)
         self.osKind = osKind
+        let trimmedUser = sshUsername?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.sshUsername = (trimmedUser?.isEmpty == false) ? trimmedUser : nil
+        self.sshPort = sshPort.flatMap { (1...65535).contains($0) ? $0 : nil }
     }
 }
 
@@ -114,7 +121,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
                 host: host,
                 port: d.port,
                 certificateFingerprintSha256: d.certificateFingerprintSha256,
-                osKind: d.osKind
+                osKind: d.osKind,
+                sshUsername: d.sshUsername,
+                sshPort: d.sshPort
             ))
         }
         return result

@@ -21,27 +21,27 @@ Pressing the platform Process Picker shortcut (`Ctrl+P` on Windows; `Cmd+P` on m
 - **WHEN** a remote device pane (e.g., `"homelab-nas"`) is focused and the user presses `Ctrl+P` (Windows) or `Cmd+P` (macOS)
 - **THEN** Tessel sends `ProcessSubscribe(All)` to that remote agent, displays the target device name in the Process Picker header, streams live read-only remote process telemetry, and sends `ProcessUnsubscribe` immediately when the modal closes
 
-### Requirement: Default Name Sorting and Keyboard Sort Cycling
-The Process Picker MUST default to sorting processes alphabetically by Name and allow cycling sort columns via `Alt+Left` / `Alt+Right` (Windows) or `Option+Left` / `Option+Right` (macOS) across Name, CPU %, Memory, GPU %, Disk I/O, and PID.
+### Requirement: Default Name Sorting, Clickable Headers, and Keyboard Sort Cycling
+The Process Picker MUST default to sorting processes alphabetically by Name, support both clickable column headers and keyboard sort cycling via `Alt+Left` / `Alt+Right` (Windows) or `Option+Left` / `Option+Right` (macOS) across Name, CPU %, Memory, GPU %, Disk I/O, and PID with deterministic directions and tie-breakers, and preserve the highlighted `SelectedPid` across live refresh ticks.
 
-#### Scenario: User cycles sort column with Alt+Right and Alt+Left
-- **WHEN** the Process Picker is open (sorted by Name) and the user presses `Alt+Right` (Windows) or `Option+Right` (macOS)
-- **THEN** the active sort column advances to CPU % (descending), visibly highlights the active sort indicator, and re-orders the process list immediately; pressing `Alt+Left` / `Option+Left` steps back to Name (ascending)
+#### Scenario: User cycles sort column with Alt+Right and Alt+Left or clicks a column header
+- **WHEN** the Process Picker is open (sorted ascending by Name) and the user presses `Alt+Right` (`Option+Right`) or clicks a column header (`NAME`, `CPU`, `MEM`, `GPU`, `DISK`, `PID`)
+- **THEN** visual column order matches the keyboard cycle order (`NAME | CPU | MEM | GPU | DISK | PID`), keyboard cycling wraps at both ends, header clicks select the clicked column directly, Name/PID sort ascending and CPU/Memory/GPU/Disk sort descending with deterministic tie-breakers, and the highlighted `SelectedPid` stays selected across live refresh ticks
 
-### Requirement: Keyboard Navigation and Process Detail Modal
-The Process Picker MUST support `Up` / `Down` arrow selection and open a live, read-only Process Detail modal when the user presses `Enter` (or clicks a process row), displaying live CPU %, Working Set memory, Private memory, Disk I/O, GPU %, Thread count, Handle count, Uptime, PID, and Parent PID.
+### Requirement: Keyboard Navigation and Strictly Read-Only Process Detail Modal
+The Process Picker MUST support `Up` / `Down` arrow selection and open a strictly read-only Process Detail modal (exposing zero kill, suspend, or priority mutation actions) when the user presses `Enter` or clicks a row, displaying target device context when remote/multi-pane alongside live CPU %, Working Set, Private memory, Disk I/O, GPU %, Threads, Handles, Uptime, PID, and Parent PID with creation-time PID-reuse protection.
 
 #### Scenario: User inspects a process with Enter
-- **WHEN** a process row is highlighted in the Process Picker and the user presses `Enter`
-- **THEN** the Process Detail modal opens showing live-updating telemetry fields for that PID (CPU %, Working Set, Private Memory, Disk I/O, GPU %, Threads, Handles, Uptime, PID, Parent PID)
+- **WHEN** a process row is highlighted in the Process Picker and the user presses `Enter` (or clicks the row)
+- **THEN** the read-only Process Detail modal opens showing the target device badge (when monitoring a remote device or multiple panes) and live-updating telemetry fields for that PID (CPU %, Working Set, Private Memory, Disk I/O, GPU %, Threads, Handles, Uptime, PID, Parent PID)
 
-#### Scenario: Inspected process exits while Process Detail modal is open
-- **WHEN** the target process terminates while its Process Detail modal is displayed
-- **THEN** the modal updates its status indicator to `"EXITED"` and freezes the last known readings cleanly without throwing an error
+#### Scenario: Inspected process exits or its PID is reused while Process Detail modal is open
+- **WHEN** the target process terminates or the OS recycles its PID with a different creation timestamp while its Process Detail modal is displayed
+- **THEN** the modal updates its status indicator to `"EXITED"` and freezes the last known readings cleanly without showing metrics from a different process or throwing an error
 
 ### Requirement: Editor-Style Modal Dismissal
-Pressing `Esc` or the platform close shortcut (`Ctrl+W` on Windows; `Cmd+W` on macOS) MUST close the currently active modal (Process Picker, Process Detail, or Device Selector) before affecting open workspace panes and return keyboard focus cleanly to the dashboard.
+Pressing `Esc`, pressing the platform close shortcut (`Ctrl+W` on Windows; `Cmd+W` on macOS), or clicking the dimmed backdrop scrim MUST close the currently active modal (Process Picker, Process Detail, or Device Selector) before affecting open workspace panes and return keyboard focus cleanly to the dashboard.
 
-#### Scenario: User closes active modal with Ctrl+W or Esc
-- **WHEN** either the Process Picker, Process Detail, or Device Selector modal is open and the user presses `Esc`, `Ctrl+W` (Windows), or `Cmd+W` (macOS)
-- **THEN** the active modal closes immediately, any active remote process subscription is unsubscribed cleanly, and all open telemetry panes remain running uninterrupted
+#### Scenario: User closes active modal with Ctrl+W, Esc, or backdrop click
+- **WHEN** either the Process Picker, Process Detail, or Device Selector modal is open and the user presses `Esc`, `Ctrl+W` (Windows), `Cmd+W` (macOS), or clicks outside the modal card on the dimmed scrim
+- **THEN** the active modal closes immediately (or backs out of inline pairing first in Device Selector), any active remote process subscription is unsubscribed cleanly, and all open telemetry panes remain running uninterrupted

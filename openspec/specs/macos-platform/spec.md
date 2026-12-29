@@ -17,8 +17,8 @@ The repository MUST provide a pure native macOS 13+ Swift Package under `macos/`
 The macOS telemetry provider MUST collect live system telemetry without root privileges or kernel extensions—using Mach, `sysctl`, `IOKit`, `getifaddrs`, and runtime-resolved (`dlopen`) Apple Silicon energy/thermal sensors—and MUST degrade unavailable sensors safely to `nil` (`"—"`).
 
 #### Scenario: Application launches unprivileged on Apple Silicon Mac
-- **WHEN** `Tessel` runs as a standard non-root user on an Apple Silicon Mac
-- **THEN** the provider reports live aggregate and per-core CPU load (labeling P-cores and E-cores when exposed), Activity Monitor-aligned memory metrics, GPU utilization and unified memory allocation, storage read/write throughput, active non-virtual network adapter throughput, battery status, and any exposed IOReport/IOHID/SMC clocks, temperatures, wattage, and fan RPMs without prompting for administrator credentials
+- **WHEN** `Tessel` runs as a standard user on an Apple Silicon Mac
+- **THEN** the provider reports live aggregate and per-core CPU load (labeling P-cores and E-cores when exposed), Activity Monitor-aligned memory metrics, GPU utilization and unified memory allocation, storage read/write throughput, active non-virtual network adapter throughput, battery status, and any exposed IOReport/IOHID/SMC temperatures, wattage, and fan RPMs without prompting for administrator credentials (noting current Apple Silicon platform constraints: CPU clock frequency is unavailable/`"—"`, Committed memory reflects swap usage, ANE utilization is wattage-estimated, and system thread count is unavailable)
 
 #### Scenario: Application runs on virtualized CI or restricted hardware lacking SMC/IOReport sensors
 - **WHEN** `MacOsTelemetryProvider` samples on a virtualized macOS CI runner or hardware missing SMC, IOReport, IOHID, battery, fan, or NPU sensors

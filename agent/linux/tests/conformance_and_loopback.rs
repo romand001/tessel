@@ -513,3 +513,39 @@ async fn tls_loopback_auth_pinning_demand_processes_and_zero_idle_polling() {
     let _ = server_task.await;
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
+
+#[test]
+fn linux_hardware_parsers_sysconf_and_nvml_fallback() {
+    // Dynamic sysconf clk_tck & page_size
+    let (clk_tck, page_size) = tessel_agent::processes::query_linux_system_units();
+    assert!(clk_tck >= 10.0);
+    assert!(page_size >= 4096 && (page_size & (page_size - 1)) == 0);
+
+    // Coretemp per-core index parsing
+    assert_eq!(tessel_agent::telemetry::parse_coretemp_core_index("Core 0"), Some(0));
+    assert_eq!(tessel_agent::telemetry::parse_coretemp_core_index("Core 15"), Some(15));
+    assert_eq!(tessel_agent::telemetry::parse_coretemp_core_index("Package id 0"), None);
+
+    // AMD pp_dpm_sclk active clock parsing
+    let sclk = "0: 500Mhz\n1: 1850Mhz *\n2: 2400Mhz\n";
+    assert_eq!(tessel_agent::telemetry::parse_pp_dpm_sclk_active_mhz(sclk), Some(1850.0));
+    assert_eq!(tessel_agent::telemetry::parse_pp_dpm_sclk_active_mhz("0: 500Mhz\n"), None);
+
+    // Raspberry Pi / ARM SBC thermal zone classification
+    assert_eq!(tessel_agent::telemetry::classify_thermal_zone("cpu-thermal"), "CPU");
+    assert_eq!(tessel_agent::telemetry::classify_thermal_zone("bcm2835_thermal"), "CPU");
+    assert_eq!(tessel_agent::telemetry::classify_thermal_zone("x86_pkg_temp"), "CPU");
+    assert_eq!(tessel_agent::telemetry::classify_thermal_zone("iwlwifi_1"), "System");
+
+    // Battery current * voltage fallback (2.0A * 12.0V = 24.0W)
+    let watts = tessel_agent::telemetry::compute_battery_watts_from_micros(-2_000_000.0, 12_000_000.0);
+    assert!((watts.unwrap() - 24.0).abs() < 1e-6);
+    assert_eq!(tessel_agent::telemetry::compute_battery_watts_from_micros(1000.0, 0.0), None);
+
+    // Runtime NVML loader must never panic whether NVIDIA drivers are installed or not
+    if let Some(nvml) = tessel_agent::nvml::NvmlHandle::try_load() {
+        let snap = nvml.sample_gpu();
+        assert!(snap.is_some());
+        let _ = nvml.sample_process_utilization();
+    }
+}

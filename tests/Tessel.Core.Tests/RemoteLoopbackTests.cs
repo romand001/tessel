@@ -168,6 +168,62 @@ public sealed class RemoteLoopbackTests
         Assert.Equal("AABBCCDDEEFF0011", parsed.FingerprintPrefix);
     }
 
+    [Fact]
+    public void MdnsPacketHelper_CustomPortAndSshDiscoveryAndDeployScriptsWork()
+    {
+        // Custom agent port is preserved cleanly in SRV record
+        byte[] customPortPkt = MdnsPacketHelper.BuildAnnouncementPacket("linux-99", "pi-node", "linux", "11223344", 9483);
+        DiscoveredAgent? customParsed = MdnsPacketHelper.TryParseAnnouncement(customPortPkt, IPAddress.Parse("10.0.0.9"));
+        Assert.NotNull(customParsed);
+        Assert.Equal(9483, customParsed!.Port);
+
+        // SSH query packet contains _ssh._tcp.local
+        byte[] sshQuery = MdnsPacketHelper.BuildSshQueryPacket();
+        string queryAscii = System.Text.Encoding.Latin1.GetString(sshQuery);
+        Assert.Contains("_ssh", queryAscii);
+
+        // SSH install script includes SHA-256 verification, user-fallback marker, and status output
+        string script = RemoteAgentDeployer.BuildPosixSshInstallScript("1.2.0", agentPort: 8483);
+        Assert.Contains("SHA256SUMS.txt", script);
+        Assert.Contains("tessel-agent-v1.2.0-Linux-x86_64.tar.gz", script);
+        Assert.Contains("tessel-agent-v1.2.0-Linux-aarch64.tar.gz", script);
+        Assert.Contains("tessel-agent-v1.2.0-macOS-arm64.tar.gz", script);
+        Assert.Contains("TESSEL_DEPLOY_MODE=user-fallback", script);
+        Assert.Contains("--port 8483", script);
+
+        // Windows OpenSSH PowerShell script includes SHA-256 verification, scheduled task, fallback marker, and status output
+        string winScript = RemoteAgentDeployer.BuildWindowsSshPowerShellScript("1.2.0", agentPort: 8483);
+        Assert.Contains("SHA256SUMS.txt", winScript);
+        Assert.Contains("Get-FileHash", winScript);
+        Assert.Contains("TesselHeadlessAgent", winScript);
+        Assert.Contains("TESSEL_DEPLOY_MODE=user-fallback", winScript);
+        Assert.Contains("status --port 8483", winScript);
+
+        // SavedRemoteDevice preserves optional SSH username & port through normalize/clone
+        var normalized = AppSettings.NormalizeSavedRemoteDevices([
+            new SavedRemoteDevice
+            {
+                DeviceId = "remote:srv-1",
+                DisplayName = "srv-1",
+                Host = "10.0.0.5",
+                Port = 7483,
+                CertificateFingerprintSha256 = string.Join(':', Enumerable.Repeat("AA", 32)),
+                SshUsername = "  ops  ",
+                SshPort = 2222
+            }
+        ]);
+        Assert.Single(normalized);
+        Assert.Equal("ops", normalized[0].SshUsername);
+        Assert.Equal(2222, normalized[0].SshPort);
+        Assert.Equal(2222, normalized[0].Clone().SshPort);
+
+        // Copyable one-liners cover both POSIX and Windows
+        string posixOneLiner = RemoteAgentDeployer.BuildCopyableOneLiner("linux", "1.2.0", 7483);
+        string winOneLiner = RemoteAgentDeployer.BuildCopyableOneLiner("windows", "1.2.0", 7483);
+        Assert.Contains("curl -fsSL", posixOneLiner);
+        Assert.Contains("tessel-agent-v1.2.0-Windows-x64.zip", winOneLiner);
+    }
+
     private static SystemTelemetrySnapshot CreateSampleSnapshot() => new(
         TimestampUtc: DateTimeOffset.UtcNow,
         Uptime: TimeSpan.FromHours(2),

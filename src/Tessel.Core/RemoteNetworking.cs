@@ -334,11 +334,29 @@ public sealed class TesselAgentServer : IAsyncDisposable
                 return;
             }
 
-            if (_authFailures.TryGetValue(peerIp, out var failInfo) &&
-                DateTimeOffset.UtcNow - failInfo.LastUtc < TimeSpan.FromMinutes(1) &&
-                failInfo.Count >= 5)
+            int recentFailures = 0;
+            if (_authFailures.TryGetValue(peerIp, out var failInfo))
             {
-                await Task.Delay(Math.Min(5000, failInfo.Count * 500), serverCt).ConfigureAwait(false);
+                if (DateTimeOffset.UtcNow - failInfo.LastUtc >= TimeSpan.FromSeconds(AuthThrottlePolicy.WindowSeconds))
+                {
+                    _authFailures.TryRemove(peerIp, out _);
+                }
+                else
+                {
+                    recentFailures = failInfo.Count;
+                }
+            }
+
+            (int throttleDelayMs, bool isRateLimited) = AuthThrottlePolicy.Evaluate(recentFailures);
+            if (throttleDelayMs > 0)
+            {
+                await Task.Delay(throttleDelayMs, serverCt).ConfigureAwait(false);
+            }
+
+            if (isRateLimited)
+            {
+                await TrySendRawAsync(ssl, TesselWireCodec.EncodeError(new WireErrorMessage(WireErrorCode.RateLimited, "Too many failed authentication attempts; try again later")), serverCt).ConfigureAwait(false);
+                return;
             }
 
             if (!RemoteEndpointHelpers.FixedTimeTokenEquals(hello.Token, _identity.Token))
@@ -980,15 +998,19 @@ public static class MdnsPacketHelper
     public static readonly IPAddress MulticastAddress = IPAddress.Parse("224.0.0.251");
     public const int MulticastPort = 5353;
 
-    public static byte[] BuildQueryPacket()
+    public const string SshFullServiceName = "_ssh._tcp.local.";
+
+    public static byte[] BuildQueryPacket(string serviceName = TesselWireConstants.MdnsFullServiceName)
     {
         using var ms = new MemoryStream(64);
         // Header: QD=1
         ms.Write([0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
-        WriteDnsName(ms, TesselWireConstants.MdnsFullServiceName);
+        WriteDnsName(ms, serviceName);
         ms.Write([0x00, 0x0C, 0x00, 0x01]); // TYPE PTR, CLASS IN
         return ms.ToArray();
     }
+
+    public static byte[] BuildSshQueryPacket() => BuildQueryPacket(SshFullServiceName);
 
     public static byte[] BuildAnnouncementPacket(string agentId, string hostname, string osKind, string fingerprintPrefix, int port)
     {
@@ -1115,6 +1137,74 @@ public static class MdnsPacketHelper
         return new DiscoveredAgent(id, display, host, port is >= 1 and <= 65535 ? port : TesselWireConstants.DefaultPort, os, fp);
     }
 
+    /// <summary>
+    /// Parses an RFC 6762 mDNS response advertising `_ssh._tcp.local.` into a bare LAN host eligible
+    /// for one-click SSH agent installation.
+    /// </summary>
+    public static DiscoveredLanHost? TryParseSshAnnouncement(ReadOnlySpan<byte> packet, IPAddress sourceIp)
+    {
+        if (packet.Length < 12 || (packet[2] & 0x80) == 0) return null;
+        int qd = (packet[4] << 8) | packet[5];
+        int totalRecords = ((packet[6] << 8) | packet[7]) + ((packet[8] << 8) | packet[9]) + ((packet[10] << 8) | packet[11]);
+        if (totalRecords == 0) return null;
+
+        int offset = 12;
+        for (int i = 0; i < qd; i++)
+        {
+            if (!SkipDnsName(packet, ref offset) || offset + 4 > packet.Length) return null;
+            offset += 4;
+        }
+
+        bool sawSsh = false;
+        int sshPort = 22;
+        string? instanceName = null;
+
+        for (int i = 0; i < totalRecords; i++)
+        {
+            string? name = ReadDnsName(packet, ref offset, depth: 0);
+            if (name is null || offset + 10 > packet.Length) break;
+            ushort rtype = (ushort)((packet[offset] << 8) | packet[offset + 1]);
+            ushort rdlen = (ushort)((packet[offset + 8] << 8) | packet[offset + 9]);
+            offset += 10;
+            if (offset + rdlen > packet.Length) break;
+
+            if (name.Contains("_ssh._tcp", StringComparison.OrdinalIgnoreCase))
+            {
+                sawSsh = true;
+                int dotIdx = name.IndexOf("._ssh._tcp", StringComparison.OrdinalIgnoreCase);
+                if (dotIdx > 0 && string.IsNullOrWhiteSpace(instanceName))
+                {
+                    instanceName = name[..dotIdx];
+                }
+            }
+
+            if (rtype == 33 && rdlen >= 6 && name.Contains("_ssh._tcp", StringComparison.OrdinalIgnoreCase))
+            {
+                int parsedPort = (packet[offset + 4] << 8) | packet[offset + 5];
+                if (parsedPort is >= 1 and <= 65535) sshPort = parsedPort;
+            }
+            else if (rtype == 12 && name.Equals("_ssh._tcp.local", StringComparison.OrdinalIgnoreCase))
+            {
+                int ptrOffset = offset;
+                string? target = ReadDnsName(packet, ref ptrOffset, depth: 0);
+                if (!string.IsNullOrWhiteSpace(target))
+                {
+                    sawSsh = true;
+                    int dotIdx = target.IndexOf("._ssh._tcp", StringComparison.OrdinalIgnoreCase);
+                    if (dotIdx > 0) instanceName = target[..dotIdx];
+                }
+            }
+
+            offset += rdlen;
+        }
+
+        if (!sawSsh) return null;
+
+        string ipStr = sourceIp.ToString();
+        string display = string.IsNullOrWhiteSpace(instanceName) ? ipStr : instanceName.Trim();
+        return new DiscoveredLanHost(display, ipStr, sshPort, "SSH");
+    }
+
     private static void WriteDnsName(Stream ms, string fqdn)
     {
         foreach (string label in fqdn.TrimEnd('.').Split('.'))
@@ -1186,6 +1276,7 @@ public static class MdnsPacketHelper
 public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
 {
     private readonly ConcurrentDictionary<string, (DiscoveredAgent Agent, DateTimeOffset LastSeenUtc)> _agents = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DiscoveredLanHost Host, DateTimeOffset LastSeenUtc)> _lanHosts = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _cts;
     private Task? _listenTask;
 
@@ -1194,6 +1285,13 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
             .Where(v => DateTimeOffset.UtcNow - v.LastSeenUtc < TimeSpan.FromMinutes(3))
             .Select(v => v.Agent)
             .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    public IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts =>
+        _lanHosts.Values
+            .Where(v => DateTimeOffset.UtcNow - v.LastSeenUtc < TimeSpan.FromMinutes(3))
+            .Select(v => v.Host)
+            .OrderBy(h => h.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
     public event EventHandler? DiscoveredAgentsChanged;
@@ -1227,9 +1325,11 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
             udp.Client.Bind(new IPEndPoint(IPAddress.Any, MdnsPacketHelper.MulticastPort));
             udp.JoinMulticastGroup(MdnsPacketHelper.MulticastAddress);
 
-            byte[] query = MdnsPacketHelper.BuildQueryPacket();
+            byte[] tesselQuery = MdnsPacketHelper.BuildQueryPacket();
+            byte[] sshQuery = MdnsPacketHelper.BuildSshQueryPacket();
             var mcastEndpoint = new IPEndPoint(MdnsPacketHelper.MulticastAddress, MdnsPacketHelper.MulticastPort);
-            await udp.SendAsync(query, mcastEndpoint, ct).ConfigureAwait(false);
+            await udp.SendAsync(tesselQuery, mcastEndpoint, ct).ConfigureAwait(false);
+            await udp.SendAsync(sshQuery, mcastEndpoint, ct).ConfigureAwait(false);
 
             DateTimeOffset lastQuery = DateTimeOffset.UtcNow;
             while (!ct.IsCancellationRequested)
@@ -1245,12 +1345,18 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
                         _agents[agent.AgentId] = (agent, DateTimeOffset.UtcNow);
                         DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
                     }
+                    else if (MdnsPacketHelper.TryParseSshAnnouncement(res.Buffer, res.RemoteEndPoint.Address) is DiscoveredLanHost lanHost)
+                    {
+                        _lanHosts[$"{lanHost.Host}:{lanHost.SshPort}"] = (lanHost, DateTimeOffset.UtcNow);
+                        DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
+                    }
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     if (DateTimeOffset.UtcNow - lastQuery > TimeSpan.FromSeconds(20))
                     {
-                        await udp.SendAsync(query, mcastEndpoint, ct).ConfigureAwait(false);
+                        await udp.SendAsync(tesselQuery, mcastEndpoint, ct).ConfigureAwait(false);
+                        await udp.SendAsync(sshQuery, mcastEndpoint, ct).ConfigureAwait(false);
                         lastQuery = DateTimeOffset.UtcNow;
                     }
                 }

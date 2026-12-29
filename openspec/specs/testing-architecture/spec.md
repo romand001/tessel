@@ -11,7 +11,7 @@ All pure domain logic in `src/Tessel.Core` (C#) and `macos/Sources/TesselCore` (
 
 #### Scenario: Core unit tests execute in a non-elevated CLI shell
 - **WHEN** `dotnet test tests/Tessel.Core.Tests` runs on Windows and `swift test` runs on macOS without Administrator/root elevation or a display session
-- **THEN** both domain suites execute deterministically and pass without skipping or hardware dependencies, verifying `100%` viewport coverage, zero overlap, zero orphan holes, strictly monotonic heatmap luminance with `>= 4.5:1` contrast, `Full`/`Compact`/`Micro` density thresholds, and 100% of `shared/conformance-tests/*.json` and `shared/design-tokens.json`
+- **THEN** both domain suites execute deterministically and pass without skipping or hardware dependencies, verifying `100%` viewport coverage, zero overlap, zero orphan holes, strictly monotonic heatmap luminance with `>= 4.5:1` contrast, `Full`/`Compact`/`Micro` density thresholds, dynamic titlebar shortcut-button fit rules (`ShouldShowTitlebarActions`), and 100% of `shared/conformance-tests/*.json` and `shared/design-tokens.json`
 
 ### Requirement: Non-Elevated STA WPF and ViewModel Test Suite
 The solution MUST include an automated STA WPF test suite (`tests/Tessel.App.Tests`) running without elevation or interactive dialogs to verify themes, zero-scroll synchronous layout, Silicon Die toggling, Thermals & Power rendering, density tiers, ViewModel/keyboard navigation, Tessel branding and `Tessel.ico` integrity, and isolated one-time legacy settings fallback.
@@ -20,9 +20,9 @@ The solution MUST include an automated STA WPF test suite (`tests/Tessel.App.Tes
 - **WHEN** `tests/Tessel.App.Tests` instantiates `MainWindow`, `BentoGridView`, `MiniStripView`, `CoreMatrixControl`, and modals using injected test doubles across wide (`LeftAnchored`), square/tall (`TopAnchored`), short-wide (`HorizontalRibbon`), and narrow (`MiniStrip`) viewports with both `6`-tile and `7`-tile NPU configurations
 - **THEN** all views measure and arrange with zero vertical or horizontal scrollbars, zero tile overlap, zero viewport overflow, responsive `Physical`/`Logical` and `Full`/`Compact`/`Micro` transitions, `Ctrl+T`/`0.5s`/`1s`/`2s` switching, and deterministic `Ctrl+P`/`Alt+Left`/`Alt+Right`/`Enter`/`Esc`/`Ctrl+W` modal flows
 
-#### Scenario: Tessel branding, 6-frame icon, and isolated settings migration are verified
-- **WHEN** `tests/Tessel.App.Tests` inspects `MainWindow`, `Tessel.ico`, and `SettingsStore` inside isolated temp directories
-- **THEN** `MainWindow` shows `Title == "Tessel"`, `TESSEL` wordmark and `TesselLogoMark` (collapsing in `MiniStrip`), `Tessel.ico` contains valid `16/24/32/48/64/256` icon frames, and `SettingsStore` verifies one-time non-destructive legacy fallback without touching real user `%LocalAppData%` files
+#### Scenario: Tessel branding, 6-frame icon, dynamic titlebar chrome, and isolated settings migration are verified
+- **WHEN** `tests/Tessel.App.Tests` inspects `MainWindow`, `Tessel.ico`, and `SettingsStore` inside isolated temp directories across wide, narrow non-MiniStrip, and MiniStrip widths
+- **THEN** `MainWindow` shows `Title == "Tessel"`, `TESSEL` wordmark and `TesselLogoMark` (collapsing in `MiniStrip`), hides **Devices** and **Processes** titlebar buttons dynamically whenever space is insufficient while keeping `Minimize`, `Maximize`, and `Close` visible and unclipped inside window bounds (and preserving `Ctrl+N`/`Ctrl+P` shortcuts), `Tessel.ico` contains valid `16/24/32/48/64/256` icon frames, and `SettingsStore` verifies one-time non-destructive legacy fallback without touching real user `%LocalAppData%` files
 
 ### Requirement: Dependency Injection Seams for Testability
 Dashboard, workspace, remote networking, and modal presentation components MUST accept injected telemetry, process-telemetry, settings-store, remote-client, discovery, and credential-store abstractions (`ITelemetryProvider`, `IProcessTelemetryProvider`, `ISettingsStore`, `IRemoteAgentClient`, `IDeviceDiscoveryService`, `ICredentialStore` on Windows and their Swift protocol equivalents on macOS) and support suppressing automatic background polling or network loops during automated tests.

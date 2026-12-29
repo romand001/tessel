@@ -14,6 +14,7 @@ test -f "$REPO_ROOT/shared/conformance-tests/bento-packing.json"
 test -f "$REPO_ROOT/shared/conformance-tests/silicon-die-heatmap.json"
 test -f "$REPO_ROOT/shared/conformance-tests/remote-protocol.json"
 test -f "$REPO_ROOT/shared/conformance-tests/pane-workspace.json"
+test -f "$REPO_ROOT/shared/conformance-tests/agent-deployment.json"
 test -f "$REPO_ROOT/shared/mock-snapshots/apple-silicon-unified.json"
 
 echo "==> Building TesselMac (Tessel + tessel-agent Swift Package)..."

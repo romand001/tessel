@@ -26,25 +26,52 @@ When the workspace contains only a single Local device pane, the application MUS
 
 #### Scenario: Multi-pane or remote workspace displays slim Obsidian pane headers
 - **WHEN** two or more panes are open, or a single remote device pane is displayed
-- **THEN** each pane renders a `22px`/`22pt` Obsidian header showing device name, connection status dot/latency (or `RECONNECTING`), maximize/restore control, close control, and an active cyan focus border on the focused pane
+- **THEN** each pane renders a `22px`/`22pt` Obsidian header showing device name, OS tag, connection status dot and badge (`LOCAL`, `<N> ms`, `ONLINE`, `CONNECTING`, `RECONNECTING`, `AUTH FAILED`, `CERT MISMATCH`, or `OFFLINE`), maximize/restore control, close control, an active cyan focus border on the focused pane, click-anywhere pane focus, and `4px`/`4pt` draggable splitters clamped to `[0.15, 0.85]`
+
+#### Scenario: Narrow split pane enters MiniStrip without collapsing the window titlebar
+- **WHEN** an individual split pane narrows below `380px`/`380pt` while the overall window width remains `>= 380px`/`380pt`
+- **THEN** only that narrow pane switches internally to `MiniStripView` while the window-level `IsWindowMiniStrip` flag remains `false` so the main 32px/32pt titlebar brand stays intact
 
 ### Requirement: Keyboard-First Pane Navigation, Structural Move, Resize, Maximize, and Close
-Both Windows and macOS Tessel apps MUST keep `Ctrl+T`/`Cmd+T` for Always-on-Top and provide keyboard pane controls: `Ctrl+N`/`Cmd+N` (Device Selector), `Alt+Arrows`/`Option+Arrows` (focus), `Alt+Shift+Arrows`/`Option+Shift+Arrows` (structural move/re-split), `Alt+=`/`Alt+-` (`Option+=`/`Option+-`) and splitter drag (resize `[0.15, 0.85]`), `Ctrl+E`/`Cmd+E` (maximize toggle), and `Ctrl+W`/`Cmd+W` (modal-first close with last-pane Local fallback).
+Both Windows and macOS Tessel apps MUST keep `Ctrl+T`/`Cmd+T` for Always-on-Top and provide keyboard pane controls: `Ctrl+N`/`Cmd+N` (Device Selector), `Alt+Arrows`/`Option+Arrows` (focus), `Alt+Shift+Arrows`/`Option+Shift+Arrows` (structural move/re-split), `Alt+=`/`Alt+-` (`Option+=`/`Option+-`) and splitter drag (resize `[0.15, 0.85]` in `0.05` keyboard steps), `Ctrl+E`/`Cmd+E` (maximize toggle), and `Ctrl+W`/`Cmd+W` (modal-first close with last-pane Local fallback).
 
 #### Scenario: User navigates, structurally moves, resizes, maximizes, and closes panes via keyboard
 - **WHEN** panes `[Local | ServerA]` are open side-by-side with `ServerA` focused and the user presses `Alt+Shift+Up` (`Option+Shift+Up`), then `Alt+=` (`Option+=`), then `Ctrl+E` (`Cmd+E`), then `Alt+Down` (`Option+Down`), then `Ctrl+W` (`Cmd+W`)
 - **THEN** `Alt+Shift+Up` reorganizes the split vertically into `[ServerA / Local]`, `Alt+=` grows `ServerA` to `0.55`, `Ctrl+E` maximizes `ServerA` while `Local` keeps recording sparkline ticks, `Alt+Down` unmaximizes and focuses `Local`, and `Ctrl+W` closes `Local` leaving `ServerA` (and a subsequent `Ctrl+W` falls back cleanly to `Local` without exiting Tessel)
 
+#### Scenario: macOS accepts physical resize keyCodes and Ctrl aliases for workspace shortcuts
+- **WHEN** a macOS user presses `Option+=` or `Option+-` (which produce `≠`/`–` characters on macOS keyboards) or uses `Ctrl` in place of `Cmd` for `T`/`N`/`P`/`W`/`E`
+- **THEN** physical keyCode matching (`24`/`69` and `27`/`78`) resizes the focused pane reliably and `Ctrl`-prefixed global shortcuts invoke the same workspace actions as `Cmd`
+
 ### Requirement: Searchable Device Selector (`Ctrl+N` / `Cmd+N`) and Inline Pairing Modal
-Pressing `Ctrl+N` (Windows) or `Cmd+N` (macOS) MUST open a `Ctrl+P`-style searchable Device Selector overlay listing `This Device (Local)`, mDNS-discovered LAN agents, and saved remote devices, supporting direct `host[:port]` entry in the search box and inline TOFU SHA-256 certificate fingerprint verification and token entry when pairing a new remote device.
+Pressing `Ctrl+N` (Windows) or `Cmd+N` (macOS) MUST open a `Ctrl+P`-style searchable Device Selector overlay listing `This Device (Local)`, saved remote devices (deduplicated against LAN discoveries), discovered LAN agents, and synthetic manual `host[:port]` entries, supporting `Shift+Enter` axis inversion, backdrop-click dismissal, two-step `Esc`/`Ctrl+W`/`Cmd+W` cancellation from inline TOFU pairing, and inline SHA-256 fingerprint verification and token entry.
 
 #### Scenario: User types a manual Tailscale/LAN host in Ctrl+N and pairs inline
-- **WHEN** the user opens `Ctrl+N` / `Cmd+N`, types `"100.64.1.12"` (or `"nas.local:7483"`), presses `Enter`, verifies the displayed SHA-256 certificate fingerprint, enters the agent's pairing token, and confirms
-- **THEN** Tessel verifies the token over TLS 1.3, pins the fingerprint in persisted device metadata, stores the token in the OS credential store (`ICredentialStore`), opens a live split pane for that device, and reconnects automatically on future sessions without re-prompting
+- **WHEN** the user opens `Ctrl+N` / `Cmd+N`, types `"100.64.1.12"` (or `"nas.local:7483"`), presses `Enter` (or `Shift+Enter` to invert the split axis), verifies the displayed SHA-256 certificate fingerprint, enters the agent's pairing token, and confirms
+- **THEN** Tessel verifies the token over TLS, pins the fingerprint in persisted device metadata, stores the token in the OS credential store (`ICredentialStore`), opens a live split pane for that device, and reconnects automatically on future sessions without re-prompting
 
-### Requirement: Workspace Persistence and Disconnected Remote Pane Resilience
-Tessel MUST persist both the saved/paired remote device directory (storing tokens in Windows DPAPI / macOS Keychain rather than plaintext JSON) and the open split-pane tree layout in platform settings across restarts. When a remote agent disconnects or is unreachable at startup, its pane MUST stay open displaying dimmed last-known readings (or waiting placeholder), a `RECONNECTING` badge, and automatic exponential-backoff reconnection.
+#### Scenario: User cancels inline pairing before closing Device Selector
+- **WHEN** the Device Selector is in inline pairing mode and the user presses `Esc` or `Ctrl+W`/`Cmd+W` (or clicks Cancel)
+- **THEN** the first dismissal cancels pairing and returns focus to the searchable device list, and a second `Esc`/`Ctrl+W`/`Cmd+W` (or clicking the backdrop scrim) closes the Device Selector modal
+
+### Requirement: Workspace Persistence, Disconnected Resilience, and Permanent Auth/Pin Errors
+Tessel MUST persist saved remote device metadata (storing tokens in OS credential stores rather than plaintext JSON) and split-pane layout across restarts. Transient remote disconnects MUST keep the pane open at dimmed (`0.45`) opacity with a `RECONNECTING` badge and exponential backoff, while permanent failures (`AUTH FAILED`, `CERT MISMATCH`, or missing stored token) MUST halt automatic retries and display the specific error badge.
 
 #### Scenario: Remote server reboots while monitored in a split pane
 - **WHEN** an active remote pane loses its TCP/TLS connection while the user is monitoring it
-- **THEN** the pane stays in its exact split position, dims its last known telemetry values, displays a `RECONNECTING` status indicator, retries with exponential backoff in the background, and resumes live telemetry automatically once the agent returns online
+- **THEN** the pane stays in its exact split position, dims its last known telemetry values (`0.45` opacity), displays a `RECONNECTING` status indicator, retries with exponential backoff in the background, and resumes live telemetry automatically once the agent returns online
+
+#### Scenario: Remote pane encounters certificate mismatch or invalid token
+- **WHEN** a saved remote pane fails to connect with `CertificateMismatch`, `AuthFailed`, or a missing stored credential token
+- **THEN** the pane remains dimmed displaying `CERT MISMATCH` or `AUTH FAILED`, stops automatic background reconnection retries instead of looping indefinitely, and exposes an inline `RE-PAIR` action in the pane header (and `Re-pair` / `Forget` controls in the Device Selector) so the user can update the pinned fingerprint/token or remove the saved device cleanly
+
+### Requirement: Saved Device Management, Network SSH Install, and Agent Update From App
+Both Windows and macOS apps MUST provide UI controls in the Device Selector and pane headers to forget saved devices (with inline two-step confirmation, clearing `settings.json` and OS credentials), re-pair saved devices, discover bare LAN hosts (`_ssh._tcp`) to push-install `tessel-agent` via SSH (verifying `SHA256SUMS.txt` or uploading a local archive, with copyable one-liner fallback), and update outdated agents using live app version comparison.
+
+#### Scenario: User forgets or re-pairs a saved remote device from Device Selector
+- **WHEN** the user triggers Forget (`✕` → `Sure?`, or pressing `Delete` twice) on a saved remote device, or clicks `Re-pair` on a saved device (or `RE-PAIR` in an errored pane header)
+- **THEN** the first Forget click/keypress arms an inline red `Sure?` confirmation (canceled if selection or query changes) and the second closes any open pane, deletes its token from DPAPI/Keychain, and removes it from `settings.json`; `Re-pair` re-probes its TLS leaf certificate and opens the inline TOFU pairing form while preserving any saved non-secret `SshUsername` / `SshPort` metadata
+
+#### Scenario: User installs or updates tessel-agent on a LAN device via SSH from the app
+- **WHEN** the user selects a discovered `_ssh._tcp` LAN host (`INSTALL`), an outdated connected pane (`↑ UPDATE`), or a saved device's `Update` action, provides SSH target credentials (pre-filled from saved `SshUsername`/`SshPort` when available), and confirms
+- **THEN** Tessel probes the remote OS over SSH (supporting Linux/macOS POSIX shell and Windows OpenSSH PowerShell targets), deploys the matching `tessel-agent` binary verified against `SHA256SUMS.txt` (surfacing a clear warning if falling back from system service to user-mode background launch), persists optional `SshUsername`/`SshPort`, parses `tessel-agent status` output, and auto-pairs or reconnects the pane while keeping `tessel-wire/1` strictly read-only

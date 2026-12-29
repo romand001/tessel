@@ -367,5 +367,61 @@
       "inputMs": 5000,
       "expectedMs": 2000
     }
+  ],
+  "titlebarActionsCases": [
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 400,
+      "requiredWidth": 210,
+      "expected": true
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 210,
+      "requiredWidth": 210,
+      "expected": true
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 209.9,
+      "requiredWidth": 210,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 120,
+      "requiredWidth": 210,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 0,
+      "requiredWidth": 210,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": -10,
+      "requiredWidth": 210,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": true,
+      "availableWidth": 260,
+      "requiredWidth": 210,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 300,
+      "requiredWidth": 0,
+      "expected": false
+    },
+    {
+      "isWindowMiniStrip": false,
+      "availableWidth": 300,
+      "requiredWidth": -5,
+      "expected": false
+    }
   ]
 }

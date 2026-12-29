@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import TesselCore
+import TesselMacTelemetry
 
 /// Push-only telemetry placeholder for remote panes driven by streaming `TelemetryTick` messages.
 private final class PushOnlyTelemetryProvider: TelemetryProviding {
@@ -160,7 +161,9 @@ public enum DeviceSelectorEntryKind: Equatable, Sendable {
     case local
     case savedRemote
     case discoveredLan
+    case discoveredLanSsh
     case manualEndpoint
+    case manualSshInstall
 }
 
 public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
@@ -177,6 +180,15 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
     public let port: Int
     public let savedDevice: SavedRemoteDevice?
     public let discoveredAgent: DiscoveredAgent?
+    public let discoveredLanHost: DiscoveredLanHost?
+    public let sshPort: Int
+    public let hasUpdateAvailable: Bool
+    public let agentVersion: String?
+    public let isPendingForget: Bool
+
+    public var isSavedRemote: Bool { kind == .savedRemote }
+    public var isSshInstallEntry: Bool { kind == .discoveredLanSsh || kind == .manualSshInstall }
+    public var forgetButtonText: String { isPendingForget ? "Sure?" : "✕" }
 
     public init(
         kind: DeviceSelectorEntryKind,
@@ -190,7 +202,12 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
         host: String = "",
         port: Int = TesselWireConstants.defaultPort,
         savedDevice: SavedRemoteDevice? = nil,
-        discoveredAgent: DiscoveredAgent? = nil
+        discoveredAgent: DiscoveredAgent? = nil,
+        discoveredLanHost: DiscoveredLanHost? = nil,
+        sshPort: Int = 22,
+        hasUpdateAvailable: Bool = false,
+        agentVersion: String? = nil,
+        isPendingForget: Bool = false
     ) {
         self.kind = kind
         self.deviceId = deviceId
@@ -204,22 +221,42 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
         self.port = port
         self.savedDevice = savedDevice
         self.discoveredAgent = discoveredAgent
+        self.discoveredLanHost = discoveredLanHost
+        self.sshPort = sshPort
+        self.hasUpdateAvailable = hasUpdateAvailable
+        self.agentVersion = agentVersion
+        self.isPendingForget = isPendingForget
     }
 }
 
-/// ViewModel for the `Cmd+N` searchable Device Selector & inline TLS 1.3 TOFU pairing modal.
+/// ViewModel for the `Cmd+N` searchable Device Selector, inline TLS TOFU pairing, and SSH install/update modal.
 @MainActor
 public final class DeviceSelectorViewModel: ObservableObject {
     @Published public var searchQuery: String = "" {
         didSet {
-            if oldValue != searchQuery { rebuildList() }
+            if oldValue != searchQuery {
+                pendingForgetDeviceId = nil
+                rebuildList()
+            }
         }
     }
-    @Published public var selectedDeviceId: String?
+    @Published public var selectedDeviceId: String? {
+        didSet {
+            if !isRebuilding,
+               let pending = pendingForgetDeviceId,
+               selectedDeviceId != pending {
+                pendingForgetDeviceId = nil
+                rebuildList()
+            }
+        }
+    }
+    @Published public private(set) var pendingForgetDeviceId: String?
     @Published public private(set) var filteredItems: [DeviceSelectorItem] = []
 
     @Published public private(set) var isPairingMode: Bool = false
+    @Published public private(set) var isDeployMode: Bool = false
     @Published public var isProbingOrPairing: Bool = false
+    @Published public var isDeploying: Bool = false
     @Published public var pendingInvertAxis: Bool = false
     @Published public private(set) var pairingHost: String = ""
     @Published public private(set) var pairingPort: Int = TesselWireConstants.defaultPort
@@ -229,15 +266,44 @@ public final class DeviceSelectorViewModel: ObservableObject {
     @Published public var pairingTokenInput: String = ""
     @Published public var pairingError: String = ""
 
+    @Published public var deployHost: String = ""
+    @Published public var deployUsername: String = NSUserName()
+    @Published public var deploySshPortText: String = "22"
+    @Published public var deployAgentPortText: String = "7483"
+    @Published public var deployLocalArchivePath: String = ""
+    @Published public var deployStatusMessage: String = ""
+    @Published public var deployError: String = ""
+    @Published public private(set) var deployIsUpdate: Bool = false
+    @Published public private(set) var deployTargetVersion: String = RemoteAgentDeployer.defaultAppVersion
+    @Published public private(set) var deployOsHint: String = "linux"
+    public private(set) var deployTargetDeviceId: String?
+
+    public var isListMode: Bool { !isPairingMode && !isDeployMode }
     public var pairingEndpointText: String { "\(pairingHost):\(pairingPort)" }
+    public var deployTitleText: String {
+        deployIsUpdate
+            ? "UPDATE TESSEL AGENT (v\(deployTargetVersion)) VIA SSH"
+            : "INSTALL TESSEL AGENT (v\(deployTargetVersion)) VIA SSH"
+    }
+    public var deployConfirmButtonText: String {
+        deployIsUpdate ? "Update via SSH (Enter)" : "Install & Auto-Pair via SSH (Enter)"
+    }
+    public var deployCopyableOneLiner: String {
+        let port = Int(deployAgentPortText).flatMap { (1...65535).contains($0) ? $0 : nil } ?? TesselWireConstants.defaultPort
+        return RemoteAgentDeployer.buildCopyableOneLiner(osKind: deployOsHint, version: deployTargetVersion, agentPort: port)
+    }
     public var selectedItem: DeviceSelectorItem? {
         filteredItems.first(where: { $0.deviceId == selectedDeviceId }) ?? filteredItems.first
     }
 
     private var savedDevices: [SavedRemoteDevice] = []
     private var discoveredAgents: [DiscoveredAgent] = []
+    private var discoveredLanHosts: [DiscoveredLanHost] = []
     private var openDeviceIds: Set<String> = []
     private var connectedDeviceIds: Set<String> = []
+    private var agentVersionsByDeviceId: [String: String?] = [:]
+    private var appVersion: String = RemoteAgentDeployer.defaultAppVersion
+    private var isRebuilding: Bool = false
 
     public init() {}
 
@@ -245,27 +311,64 @@ public final class DeviceSelectorViewModel: ObservableObject {
         savedDevices: [SavedRemoteDevice],
         discoveredAgents: [DiscoveredAgent],
         openDeviceIds: [String],
-        connectedDeviceIds: [String]
+        connectedDeviceIds: [String],
+        discoveredLanHosts: [DiscoveredLanHost] = [],
+        agentVersionsByDeviceId: [String: String?] = [:],
+        appVersion: String = RemoteAgentDeployer.defaultAppVersion
     ) {
         self.savedDevices = savedDevices
         self.discoveredAgents = discoveredAgents
+        self.discoveredLanHosts = discoveredLanHosts
         self.openDeviceIds = Set(openDeviceIds)
         self.connectedDeviceIds = Set(connectedDeviceIds)
+        self.agentVersionsByDeviceId = agentVersionsByDeviceId
+        self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
+        if let pending = pendingForgetDeviceId, !savedDevices.contains(where: { $0.deviceId == pending }) {
+            pendingForgetDeviceId = nil
+        }
         rebuildList()
+    }
+
+    /// Two-step inline Forget confirmation: first call arms the row ("Sure?") and returns false;
+    /// second consecutive call for the same deviceId disarms and returns true to execute deletion.
+    public func requestOrConfirmForget(_ deviceId: String) -> Bool {
+        guard !deviceId.isEmpty else { return false }
+        if pendingForgetDeviceId == deviceId {
+            pendingForgetDeviceId = nil
+            rebuildList()
+            return true
+        }
+        pendingForgetDeviceId = deviceId
+        rebuildList()
+        return false
+    }
+
+    public func clearPendingForget() {
+        if pendingForgetDeviceId != nil {
+            pendingForgetDeviceId = nil
+            rebuildList()
+        }
     }
 
     public func resetForOpen() {
         isPairingMode = false
+        isDeployMode = false
         isProbingOrPairing = false
+        isDeploying = false
         pendingInvertAxis = false
         pairingError = ""
         pairingTokenInput = ""
         pairingFingerprintSha256 = ""
+        deployError = ""
+        deployStatusMessage = ""
+        pendingForgetDeviceId = nil
         searchQuery = ""
         rebuildList()
     }
 
     public func beginPairingStep(host: String, port: Int, displayName: String, osKind: String, fingerprintSha256: String, invertAxis: Bool) {
+        pendingForgetDeviceId = nil
+        isDeployMode = false
         pairingHost = host
         pairingPort = port
         pairingDisplayName = displayName.isEmpty ? host : displayName
@@ -283,6 +386,44 @@ public final class DeviceSelectorViewModel: ObservableObject {
         isProbingOrPairing = false
         pairingError = ""
         pairingTokenInput = ""
+    }
+
+    public func beginDeployStep(
+        host: String,
+        sshPort: Int = 22,
+        agentPort: Int = TesselWireConstants.defaultPort,
+        isUpdate: Bool = false,
+        targetDeviceId: String? = nil,
+        osHint: String = "linux",
+        targetVersion: String? = nil,
+        sshUsername: String? = nil
+    ) {
+        pendingForgetDeviceId = nil
+        isPairingMode = false
+        deployHost = host
+        if let user = sshUsername?.trimmingCharacters(in: .whitespacesAndNewlines), !user.isEmpty {
+            deployUsername = user
+        } else if deployUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            deployUsername = NSUserName()
+        }
+        deploySshPortText = "\((1...65535).contains(sshPort) ? sshPort : 22)"
+        deployAgentPortText = "\((1...65535).contains(agentPort) ? agentPort : TesselWireConstants.defaultPort)"
+        deployLocalArchivePath = ""
+        deployStatusMessage = ""
+        deployError = ""
+        deployTargetDeviceId = targetDeviceId
+        deployOsHint = osHint.isEmpty ? "linux" : osHint
+        deployTargetVersion = (targetVersion?.isEmpty == false) ? targetVersion! : appVersion
+        deployIsUpdate = isUpdate
+        isDeploying = false
+        isDeployMode = true
+    }
+
+    public func cancelDeployStep() {
+        isDeployMode = false
+        isDeploying = false
+        deployError = ""
+        deployStatusMessage = ""
     }
 
     public func selectNext() {
@@ -328,32 +469,46 @@ public final class DeviceSelectorViewModel: ObservableObject {
         }
         var matchedDiscIds = Set<String>()
 
+        var knownHosts = Set<String>()
         for saved in savedDevices {
+            knownHosts.insert(saved.host.lowercased())
+            knownHosts.insert(saved.displayName.lowercased())
             let rawId = saved.deviceId.hasPrefix("remote:") ? String(saved.deviceId.dropFirst(7)) : saved.deviceId
             let match = discById[rawId] ?? discByEndpoint["\(saved.host.lowercased()):\(saved.port)"]
             if let match { matchedDiscIds.insert(match.agentId) }
 
             let isOpen = openDeviceIds.contains(saved.deviceId)
             let isConnected = connectedDeviceIds.contains(saved.deviceId)
-            let badge = isOpen ? (isConnected ? "OPEN" : "RECONNECTING") : (match != nil ? "ONLINE" : "SAVED")
+            let agentVer = agentVersionsByDeviceId[saved.deviceId] ?? nil
+            let updateAvail = AgentVersionComparer.isUpdateAvailable(agentVersion: agentVer, appVersion: appVersion)
+            let badge = updateAvail
+                ? "UPDATE"
+                : (isOpen ? (isConnected ? "OPEN" : "RECONNECTING") : (match != nil ? "ONLINE" : "SAVED"))
+            let sub = (agentVer?.isEmpty == false) ? "\(saved.host):\(saved.port)  •  v\(agentVer!)" : "\(saved.host):\(saved.port)"
 
             let entry = DeviceSelectorItem(
                 kind: .savedRemote,
                 deviceId: saved.deviceId,
                 displayName: saved.displayName,
-                subtitle: "\(saved.host):\(saved.port)",
+                subtitle: sub,
                 osTag: (saved.osKind ?? "REMOTE").uppercased(),
                 statusBadge: badge,
                 isOpen: isOpen,
                 requiresPairing: false,
                 host: saved.host,
                 port: saved.port,
-                savedDevice: saved
+                savedDevice: saved,
+                hasUpdateAvailable: updateAvail,
+                agentVersion: agentVer,
+                isPendingForget: pendingForgetDeviceId == saved.deviceId
             )
             if matches(entry, query: q) { items.append(entry) }
         }
 
-        for agent in discoveredAgents where !matchedDiscIds.contains(agent.agentId) {
+        for agent in discoveredAgents {
+            knownHosts.insert(agent.host.lowercased())
+            knownHosts.insert(agent.displayName.lowercased())
+            if matchedDiscIds.contains(agent.agentId) { continue }
             let entry = DeviceSelectorItem(
                 kind: .discoveredLan,
                 deviceId: "remote:\(agent.agentId)",
@@ -370,6 +525,27 @@ public final class DeviceSelectorViewModel: ObservableObject {
             if matches(entry, query: q) { items.append(entry) }
         }
 
+        for lanHost in discoveredLanHosts {
+            if knownHosts.contains(lanHost.host.lowercased()) || knownHosts.contains(lanHost.hostname.lowercased()) {
+                continue
+            }
+            let entry = DeviceSelectorItem(
+                kind: .discoveredLanSsh,
+                deviceId: "ssh:\(lanHost.host):\(lanHost.sshPort)",
+                displayName: lanHost.hostname,
+                subtitle: "\(lanHost.host):\(lanHost.sshPort)  •  Install Tessel Agent via SSH",
+                osTag: lanHost.osHint.uppercased(),
+                statusBadge: "INSTALL",
+                isOpen: false,
+                requiresPairing: false,
+                host: lanHost.host,
+                port: TesselWireConstants.defaultPort,
+                discoveredLanHost: lanHost,
+                sshPort: lanHost.sshPort
+            )
+            if matches(entry, query: q) { items.append(entry) }
+        }
+
         if let ep = RemoteEndpointHelpers.parseEndpoint(q) {
             let exactSaved = savedDevices.contains { $0.host.caseInsensitiveCompare(ep.host) == .orderedSame && $0.port == ep.port }
             if !exactSaved {
@@ -377,7 +553,7 @@ public final class DeviceSelectorViewModel: ObservableObject {
                     kind: .manualEndpoint,
                     deviceId: "manual:\(ep.host):\(ep.port)",
                     displayName: "Connect to \(ep.host):\(ep.port)...",
-                    subtitle: "Pair new remote Tessel agent via TLS 1.3 TOFU + token",
+                    subtitle: "Pair existing remote Tessel agent via TLS TOFU + token",
                     osTag: "MANUAL",
                     statusBadge: "PAIR",
                     isOpen: false,
@@ -385,9 +561,24 @@ public final class DeviceSelectorViewModel: ObservableObject {
                     host: ep.host,
                     port: ep.port
                 ))
+                items.append(DeviceSelectorItem(
+                    kind: .manualSshInstall,
+                    deviceId: "ssh-manual:\(ep.host)",
+                    displayName: "Install Tessel Agent on \(ep.host) via SSH...",
+                    subtitle: "Deploy verified tessel-agent release over SSH & auto-pair",
+                    osTag: "SSH",
+                    statusBadge: "INSTALL",
+                    isOpen: false,
+                    requiresPairing: false,
+                    host: ep.host,
+                    port: ep.port,
+                    sshPort: 22
+                ))
             }
         }
 
+        isRebuilding = true
+        defer { isRebuilding = false }
         filteredItems = items
         if let cur = selectedDeviceId, items.contains(where: { $0.deviceId == cur }) {
             return
@@ -420,8 +611,11 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
     private let remoteProcessAdapter: RemoteProcessProviderAdapter?
     private var reconnectTask: Task<Void, Never>?
 
+    private let appVersion: String
+
     @Published public private(set) var displayName: String
     @Published public private(set) var osTag: String
+    @Published public private(set) var agentVersion: String?
     @Published public private(set) var connectionState: RemoteConnectionState
     @Published public private(set) var latencyMs: Int?
     @Published public private(set) var statusBadgeText: String
@@ -430,6 +624,8 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
 
     public var isConnected: Bool { !isRemote || connectionState == .connected }
     public var isDimmed: Bool { isRemote && connectionState != .connected }
+    public var isUpdateAvailable: Bool { isRemote && AgentVersionComparer.isUpdateAvailable(agentVersion: agentVersion, appVersion: appVersion) }
+    public var needsRepair: Bool { isRemote && (connectionState == .authFailed || connectionState == .certificateMismatch) }
 
     public init(
         localDeviceId: String = PaneWorkspaceEngine.localDeviceId,
@@ -439,6 +635,7 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
     ) {
         self.deviceId = localDeviceId
         self.isRemote = false
+        self.appVersion = RemoteAgentDeployer.defaultAppVersion
         self.displayName = displayName
         self.osTag = "MACOS"
         self.dashboard = dashboard
@@ -457,10 +654,12 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
         dashboard: DashboardViewModel,
         remoteClient: RemoteAgentClientProtocol,
         credentialStore: CredentialStoring,
-        intervalProvider: @escaping () -> Int
+        intervalProvider: @escaping () -> Int,
+        appVersion: String = RemoteAgentDeployer.defaultAppVersion
     ) {
         self.deviceId = device.deviceId
         self.isRemote = true
+        self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
         self.remoteDevice = device
         self.displayName = device.displayName
         self.osTag = (device.osKind ?? "REMOTE").uppercased()
@@ -485,6 +684,7 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
             Task { @MainActor [weak self] in
                 if !manifest.hostname.isEmpty { self?.displayName = manifest.hostname }
                 if !manifest.osKind.isEmpty { self?.osTag = manifest.osKind.uppercased() }
+                if !manifest.agentVersion.isEmpty { self?.agentVersion = manifest.agentVersion }
             }
         }
         remoteClient.onTelemetryReceived = { [weak self] snapshot in
@@ -632,6 +832,8 @@ public final class WorkspaceViewModel: ObservableObject {
     private let credentialStore: CredentialStoring
     private let discoveryService: DeviceDiscoveryProviding
     private let clientFactory: RemoteAgentClientFactory
+    private let deployerService: RemoteAgentDeployerServing
+    private let appVersion: String
     private var panesByDeviceId: [String: DevicePaneViewModel] = [:]
     private var activeProcessPane: DevicePaneViewModel?
     private var cancellables: Set<AnyCancellable> = []
@@ -671,13 +873,17 @@ public final class WorkspaceViewModel: ObservableObject {
         discoveryService: DeviceDiscoveryProviding,
         clientFactory: RemoteAgentClientFactory,
         startDiscovery: Bool = true,
-        restoreSavedLayout: Bool = true
+        restoreSavedLayout: Bool = true,
+        deployerService: RemoteAgentDeployerServing = MacSshRemoteAgentDeployerService(),
+        appVersion: String = RemoteAgentDeployer.defaultAppVersion
     ) {
         self.localDashboard = localDashboard
         self.settingsStore = settingsStore
         self.credentialStore = credentialStore
         self.discoveryService = discoveryService
         self.clientFactory = clientFactory
+        self.deployerService = deployerService
+        self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
         self.deviceSelector = DeviceSelectorViewModel()
 
         localDashboard.settings.savedRemoteDevices = AppSettings.normalizeSavedRemoteDevices(localDashboard.settings.savedRemoteDevices)
@@ -815,6 +1021,10 @@ public final class WorkspaceViewModel: ObservableObject {
                 deviceSelector.cancelPairingStep()
                 return
             }
+            if deviceSelector.isDeployMode {
+                deviceSelector.cancelDeployStep()
+                return
+            }
             isDeviceSelectorOpen = false
             return
         }
@@ -902,6 +1112,19 @@ public final class WorkspaceViewModel: ObservableObject {
             return
         }
 
+        if item.isSshInstallEntry {
+            deviceSelector.beginDeployStep(
+                host: item.host,
+                sshPort: item.sshPort,
+                agentPort: item.port,
+                isUpdate: false,
+                targetDeviceId: nil,
+                osHint: item.osTag.caseInsensitiveCompare("WINDOWS") == .orderedSame ? "windows" : "linux",
+                targetVersion: appVersion
+            )
+            return
+        }
+
         if item.kind == .savedRemote, let saved = item.savedDevice,
            let token = credentialStore.getToken(deviceId: saved.deviceId), !token.isEmpty {
             openOrFocusRemoteDevice(saved, invertAxis: invertAxis)
@@ -909,22 +1132,149 @@ public final class WorkspaceViewModel: ObservableObject {
             return
         }
 
+        await probeAndBeginPairing(
+            host: item.host,
+            port: item.port,
+            displayName: item.discoveredAgent?.displayName ?? item.savedDevice?.displayName ?? item.host,
+            osKind: item.discoveredAgent?.osKind ?? item.savedDevice?.osKind ?? "remote",
+            invertAxis: invertAxis
+        )
+    }
+
+    public func forgetSavedRemoteDevice(_ deviceId: String) {
+        guard !deviceId.isEmpty, deviceId != PaneWorkspaceEngine.localDeviceId else { return }
+        if let openLeaf = PaneWorkspaceEngine.collectLeaves(workspaceState.root).first(where: { $0.deviceId == deviceId }),
+           let paneId = openLeaf.paneId {
+            closePane(paneId)
+        } else if let pane = panesByDeviceId.removeValue(forKey: deviceId) {
+            pane.stop()
+        }
+
+        credentialStore.deleteToken(deviceId: deviceId)
+        localDashboard.settings.savedRemoteDevices.removeAll { $0.deviceId == deviceId }
+        localDashboard.settings.savedRemoteDevices = AppSettings.normalizeSavedRemoteDevices(localDashboard.settings.savedRemoteDevices)
+        settingsStore.save(localDashboard.settings)
+        refreshDeviceSelectorInventory()
+    }
+
+    public func beginRepairSavedDevice(_ deviceId: String) async {
+        guard let saved = localDashboard.settings.savedRemoteDevices.first(where: { $0.deviceId == deviceId }) else { return }
+        openDeviceSelector()
+        await probeAndBeginPairing(
+            host: saved.host,
+            port: saved.port,
+            displayName: saved.displayName,
+            osKind: saved.osKind ?? "remote",
+            invertAxis: false
+        )
+    }
+
+    public func openSshUpdateForDevice(_ deviceId: String) {
+        guard let saved = localDashboard.settings.savedRemoteDevices.first(where: { $0.deviceId == deviceId }) else { return }
+        openDeviceSelector()
+        deviceSelector.beginDeployStep(
+            host: saved.host,
+            sshPort: saved.sshPort ?? 22,
+            agentPort: saved.port,
+            isUpdate: true,
+            targetDeviceId: saved.deviceId,
+            osHint: saved.osKind ?? "linux",
+            targetVersion: appVersion,
+            sshUsername: saved.sshUsername
+        )
+    }
+
+    @discardableResult
+    public func confirmSshDeploy() async -> Bool {
+        let host = deviceSelector.deployHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !host.isEmpty else {
+            deviceSelector.deployError = "Enter a target hostname or IP address."
+            return false
+        }
+
+        let sshPort = Int(deviceSelector.deploySshPortText).flatMap { (1...65535).contains($0) ? $0 : nil } ?? 22
+        let agentPort = Int(deviceSelector.deployAgentPortText).flatMap { (1...65535).contains($0) ? $0 : nil } ?? TesselWireConstants.defaultPort
+        let localArchive = deviceSelector.deployLocalArchivePath.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        deviceSelector.isDeploying = true
+        deviceSelector.deployError = ""
+        deviceSelector.deployStatusMessage = "Connecting to \(host) via SSH..."
+
+        let req = RemoteDeployRequest(
+            host: host,
+            username: deviceSelector.deployUsername.trimmingCharacters(in: .whitespacesAndNewlines),
+            sshPort: sshPort,
+            agentPort: agentPort,
+            targetVersion: deviceSelector.deployTargetVersion,
+            localArchivePath: localArchive.isEmpty ? nil : localArchive
+        )
+
+        let result = await deployerService.deployViaSsh(request: req) { [weak self] msg in
+            Task { @MainActor [weak self] in
+                self?.deviceSelector.deployStatusMessage = msg
+            }
+        }
+        deviceSelector.isDeploying = false
+
+        guard result.success else {
+            deviceSelector.deployError = result.summary
+            return false
+        }
+
+        deviceSelector.deployStatusMessage = result.summary
+
+        if let status = result.status {
+            let canonicalId = "remote:\(status.agentId)"
+            let osKind: String
+            if status.agentId.lowercased().hasPrefix("mac-") { osKind = "macos" }
+            else if status.agentId.lowercased().hasPrefix("win-") { osKind = "windows" }
+            else { osKind = "linux" }
+
+            let saved = SavedRemoteDevice(
+                deviceId: canonicalId,
+                displayName: status.hostname,
+                host: host,
+                port: status.port,
+                certificateFingerprintSha256: RemoteEndpointHelpers.normalizeFingerprint(status.fingerprintSha256),
+                osKind: osKind,
+                sshUsername: req.username.isEmpty ? nil : req.username,
+                sshPort: req.sshPort
+            )
+            upsertSavedRemoteDevice(saved)
+            credentialStore.saveToken(deviceId: canonicalId, token: status.token)
+            restartRemotePaneIfOpen(saved)
+            openOrFocusRemoteDevice(saved, invertAxis: false)
+            isDeviceSelectorOpen = false
+            return true
+        }
+
+        if let targetId = deviceSelector.deployTargetDeviceId,
+           var existing = localDashboard.settings.savedRemoteDevices.first(where: { $0.deviceId == targetId }) {
+            if !req.username.isEmpty { existing.sshUsername = req.username }
+            existing.sshPort = req.sshPort
+            upsertSavedRemoteDevice(existing)
+            restartRemotePaneIfOpen(existing)
+        }
+        return true
+    }
+
+    private func probeAndBeginPairing(host: String, port: Int, displayName: String, osKind: String, invertAxis: Bool) async {
         deviceSelector.isProbingOrPairing = true
         deviceSelector.pairingError = ""
         do {
             let probeClient = clientFactory.createClient()
-            let probe = try await probeClient.probeCertificate(host: item.host, port: item.port)
+            let probe = try await probeClient.probeCertificate(host: host, port: port)
             deviceSelector.beginPairingStep(
-                host: item.host,
-                port: item.port,
-                displayName: item.discoveredAgent?.displayName ?? item.host,
-                osKind: item.discoveredAgent?.osKind ?? "remote",
+                host: host,
+                port: port,
+                displayName: displayName,
+                osKind: osKind,
                 fingerprintSha256: probe.certificateFingerprintSha256,
                 invertAxis: invertAxis
             )
         } catch {
             deviceSelector.isProbingOrPairing = false
-            deviceSelector.pairingError = "Could not reach \(item.host):\(item.port): \(error.localizedDescription)"
+            deviceSelector.pairingError = "Could not reach \(host):\(port): \(error.localizedDescription)"
         }
     }
 
@@ -954,16 +1304,20 @@ public final class WorkspaceViewModel: ObservableObject {
             await verifyClient.disconnect()
 
             let canonicalId = "remote:\(manifest.agentId)"
+            let prior = localDashboard.settings.savedRemoteDevices.first(where: { $0.deviceId == canonicalId })
             let saved = SavedRemoteDevice(
                 deviceId: canonicalId,
                 displayName: manifest.hostname.isEmpty ? deviceSelector.pairingHost : manifest.hostname,
                 host: deviceSelector.pairingHost,
                 port: deviceSelector.pairingPort,
                 certificateFingerprintSha256: deviceSelector.pairingFingerprintSha256,
-                osKind: manifest.osKind
+                osKind: manifest.osKind,
+                sshUsername: prior?.sshUsername,
+                sshPort: prior?.sshPort
             )
             upsertSavedRemoteDevice(saved)
             credentialStore.saveToken(deviceId: canonicalId, token: token)
+            restartRemotePaneIfOpen(saved)
 
             openOrFocusRemoteDevice(saved, invertAxis: deviceSelector.pendingInvertAxis)
             deviceSelector.isProbingOrPairing = false
@@ -1045,10 +1399,20 @@ public final class WorkspaceViewModel: ObservableObject {
             dashboard: dash,
             remoteClient: client,
             credentialStore: credentialStore,
-            intervalProvider: { [weak self] in self?.samplingIntervalMs ?? AppSettings.defaultIntervalMs }
+            intervalProvider: { [weak self] in self?.samplingIntervalMs ?? AppSettings.defaultIntervalMs },
+            appVersion: appVersion
         )
         panesByDeviceId[device.deviceId] = pane
         pane.startRemoteSession()
+    }
+
+    private func restartRemotePaneIfOpen(_ updatedDevice: SavedRemoteDevice) {
+        if let oldPane = panesByDeviceId.removeValue(forKey: updatedDevice.deviceId) {
+            oldPane.stop()
+            createAndStartRemotePane(updatedDevice)
+            syncPaneFocusFlags()
+            objectWillChange.send()
+        }
     }
 
     private func ensureRemotePanesMaterialized() {
@@ -1097,11 +1461,15 @@ public final class WorkspaceViewModel: ObservableObject {
     private func refreshDeviceSelectorInventory() {
         let openIds = PaneWorkspaceEngine.collectLeaves(workspaceState.root).compactMap(\.deviceId)
         let connectedIds = panesByDeviceId.values.filter(\.isConnected).map(\.deviceId)
+        let versions = Dictionary(uniqueKeysWithValues: panesByDeviceId.map { ($0.key, $0.value.agentVersion) })
         deviceSelector.updateInventory(
             savedDevices: localDashboard.settings.savedRemoteDevices,
             discoveredAgents: discoveryService.discoveredAgents,
             openDeviceIds: openIds,
-            connectedDeviceIds: connectedIds
+            connectedDeviceIds: connectedIds,
+            discoveredLanHosts: discoveryService.discoveredLanHosts,
+            agentVersionsByDeviceId: versions,
+            appVersion: appVersion
         )
     }
 
