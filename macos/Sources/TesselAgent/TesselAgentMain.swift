@@ -87,10 +87,9 @@ struct TesselAgentMain {
                 let sigTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
                 signal(SIGINT, SIG_IGN)
                 signal(SIGTERM, SIG_IGN)
-                var resumed = false
+                let once = SignalOnceFlag()
                 let stopHandler = {
-                    guard !resumed else { return }
-                    resumed = true
+                    guard once.trySet() else { return }
                     server.stop()
                     sigInt.cancel()
                     sigTerm.cancel()
@@ -105,5 +104,17 @@ struct TesselAgentMain {
             fputs("error: \(error)\n", stderr)
             exit(1)
         }
+    }
+}
+
+private final class SignalOnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    func trySet() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if flag { return false }
+        flag = true
+        return true
     }
 }

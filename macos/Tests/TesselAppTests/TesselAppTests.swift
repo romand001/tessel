@@ -418,11 +418,21 @@ final class TesselAppTests: XCTestCase {
             port: Int(port),
             certificateFingerprintSha256: probe.certificateFingerprintSha256
         )
+        final class SyncFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var done = false
+            func trySet() -> Bool {
+                lock.lock(); defer { lock.unlock() }
+                if done { return false }
+                done = true
+                return true
+            }
+        }
+
         let tickExpectation = expectation(description: "Received TelemetryTick over TLS 1.3")
-        var receivedOnce = false
+        let fulfilled = SyncFlag()
         client.onTelemetryReceived = { snap in
-            if !receivedOnce && !snap.cpu.name.isEmpty {
-                receivedOnce = true
+            if !snap.cpu.name.isEmpty && fulfilled.trySet() {
                 tickExpectation.fulfill()
             }
         }

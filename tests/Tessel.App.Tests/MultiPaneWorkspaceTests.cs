@@ -210,7 +210,7 @@ public sealed class MultiPaneWorkspaceTests
             Assert.Equal(PaneWorkspaceEngine.LocalDeviceId, workspace.FocusedPane.DeviceId);
 
             // Push telemetry to background remote pane while Local is focused & verify disconnect dimming
-            remoteClient.PushTelemetry(TelemetryFixtures.CreateSnapshot(cpuLoad: 88.0));
+            remoteClient.PushTelemetry(TelemetryFixtures.CreateSnapshot(cpuPercent: 88.0));
             DevicePaneViewModel remotePane = workspace.GetPaneForDevice("remote:nas-01")!;
             Assert.Equal("88%", remotePane.Dashboard.CpuLoadText);
 
@@ -353,7 +353,7 @@ public sealed class MultiPaneWorkspaceTests
         try
         {
             using TesselAgentIdentity identity = TesselAgentIdentity.LoadOrCreate(tempDir);
-            var serverTel = new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot(cpuLoad: 64.0));
+            var serverTel = new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot(cpuPercent: 64.0));
             var serverProc = new FakeProcessTelemetryProvider();
 
             await using var server = new TesselAgentServer(identity, serverTel, serverProc, osKind: "windows");

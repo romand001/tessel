@@ -301,8 +301,9 @@ public final class MacAgentServer: @unchecked Sendable {
                 conn.cancel()
                 return
             }
-            let task = Task { [weak self] in
-                await self?.handleConnection(conn)
+            let task = Task<Void, Never> { [weak self] in
+                guard let self else { return }
+                await self.handleConnection(conn)
             }
             self.lock.lock()
             self.activeTasks.append(task)
@@ -310,19 +311,18 @@ public final class MacAgentServer: @unchecked Sendable {
         }
 
         let boundPort: UInt16 = try await withCheckedThrowingContinuation { cont in
-            var resumed = false
+            let once = OnceFlag()
             listener.stateUpdateHandler = { state in
-                guard !resumed else { return }
                 switch state {
                 case .ready:
-                    resumed = true
+                    guard once.trySet() else { return }
                     let p = listener.port?.rawValue ?? port
                     cont.resume(returning: p)
                 case .failed(let err):
-                    resumed = true
+                    guard once.trySet() else { return }
                     cont.resume(throwing: MacRemoteError.connectionFailed("NWListener failed: \(err)"))
                 case .cancelled:
-                    resumed = true
+                    guard once.trySet() else { return }
                     cont.resume(throwing: MacRemoteError.connectionFailed("NWListener cancelled."))
                 default:
                     break
@@ -350,15 +350,14 @@ public final class MacAgentServer: @unchecked Sendable {
         defer { connection.cancel() }
 
         let ready: Bool = await withCheckedContinuation { cont in
-            var done = false
+            let once = OnceFlag()
             connection.stateUpdateHandler = { state in
-                guard !done else { return }
                 switch state {
                 case .ready:
-                    done = true
+                    guard once.trySet() else { return }
                     cont.resume(returning: true)
                 case .failed, .cancelled:
-                    done = true
+                    guard once.trySet() else { return }
                     cont.resume(returning: false)
                 default:
                     break
@@ -769,18 +768,17 @@ public final class MacRemoteAgentClient: RemoteAgentClientProtocol, @unchecked S
 
     private func waitForReady(_ conn: NWConnection) async throws {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            var done = false
+            let once = OnceFlag()
             conn.stateUpdateHandler = { state in
-                guard !done else { return }
                 switch state {
                 case .ready:
-                    done = true
+                    guard once.trySet() else { return }
                     cont.resume(returning: ())
                 case .failed(let err):
-                    done = true
+                    guard once.trySet() else { return }
                     cont.resume(throwing: MacRemoteError.connectionFailed("Connection failed: \(err)"))
                 case .cancelled:
-                    done = true
+                    guard once.trySet() else { return }
                     cont.resume(throwing: MacRemoteError.connectionFailed("Connection cancelled."))
                 default:
                     break
@@ -806,6 +804,19 @@ public final class MacRemoteAgentClient: RemoteAgentClientProtocol, @unchecked S
         let der = SecCertificateCopyData(leaf) as Data
         let digest = Data(SHA256.hash(data: der))
         return RemoteEndpointHelpers.formatFingerprintSha256(digest)
+    }
+}
+
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+
+    func trySet() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if flag { return false }
+        flag = true
+        return true
     }
 }
 

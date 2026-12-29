@@ -104,7 +104,9 @@ internal sealed class InMemorySettingsStore : ISettingsStore
         WindowHeight = s.WindowHeight,
         AlwaysOnTop = s.AlwaysOnTop,
         SamplingIntervalMs = s.SamplingIntervalMs,
-        CoreDisplayMode = s.CoreDisplayMode
+        CoreDisplayMode = s.CoreDisplayMode,
+        SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(s.SavedRemoteDevices),
+        WorkspaceLayout = s.WorkspaceLayout?.DeepClone()
     };
 }
 

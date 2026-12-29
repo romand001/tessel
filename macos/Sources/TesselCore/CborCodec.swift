@@ -444,11 +444,11 @@ public enum CborCodec {
         let exp = Int((bits >> 10) & 0x1F)
         let mant = Int(bits & 0x03FF)
         if exp == 0 {
-            return sign * ldexp(Double(mant), -24)
+            return sign * scalbn(Double(mant), -24)
         } else if exp == 31 {
             return mant == 0 ? sign * Double.infinity : Double.nan
         } else {
-            return sign * ldexp(Double(mant + 1024), exp - 25)
+            return sign * scalbn(Double(mant + 1024), exp - 25)
         }
     }
 }
