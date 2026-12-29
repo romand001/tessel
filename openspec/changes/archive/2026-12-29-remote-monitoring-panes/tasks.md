@@ -26,9 +26,9 @@
 ## 5. Stage 3D — Triple-Platform Verification & CI Integration
 
 - [x] 5.1 Update `.github/workflows/ci.yml` to add `linux-agent-verify` (`ubuntu-latest` running `bash scripts/verify-linux-agent.sh`) alongside `windows-verify` and `macos-verify`, and update `scripts/verify-macos.sh` to verify the new shared conformance fixtures and `tessel-agent` build.
-- [ ] 5.2 Run local Linux verification (`dotnet test tests/Tessel.Core.Tests`, `bash scripts/verify-linux-agent.sh`, `openspec validate --all --strict`) and push `feat/remote-monitoring-panes` to verify all three GitHub Actions CI jobs (`windows-verify`, `macos-verify`, `linux-agent-verify`) pass completely with zero warnings or failures.
+- [x] 5.2 Run local Linux verification (`dotnet test tests/Tessel.Core.Tests`, `bash scripts/verify-linux-agent.sh`, `openspec validate --all --strict`) and push `feat/remote-monitoring-panes` to verify all three GitHub Actions CI jobs (`windows-verify`, `macos-verify`, `linux-agent-verify`) pass completely with zero warnings or failures.
 
 ## 6. Stage 4 & Stage 5 — Independent Verification Gate, Archive & Final Check
 
-- [ ] 6.1 Complete Independent Verification Gate (`Verification Status: PASSED` in `docs/spec-reviews/remote-monitoring-panes.md`) with an Independent QA / Verification Engineer auditing all automated Linux, Windows CI, and macOS CI logs against the Verification Rubric.
-- [ ] 6.2 Archive `remote-monitoring-panes` via `openspec-archive-change` (merging delta specs into `openspec/specs/`), update `Archive Status: ARCHIVED` in `docs/spec-reviews/remote-monitoring-panes.md`, and confirm final `openspec validate --all --strict`, local verification, and triple-platform CI exit `0`.
+- [x] 6.1 Complete Independent Verification Gate (`Verification Status: PASSED` in `docs/spec-reviews/remote-monitoring-panes.md`) with an Independent QA / Verification Engineer auditing all automated Linux, Windows CI, and macOS CI logs against the Verification Rubric.
+- [x] 6.2 Archive `remote-monitoring-panes` via `openspec-archive-change` (merging delta specs into `openspec/specs/`), update `Archive Status: ARCHIVED` in `docs/spec-reviews/remote-monitoring-panes.md`, and confirm final `openspec validate --all --strict`, local verification, and triple-platform CI exit `0`.

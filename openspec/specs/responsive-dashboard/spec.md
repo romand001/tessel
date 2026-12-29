@@ -78,11 +78,11 @@ Primary charts, sparklines, thermal intensity bars, and the Silicon Die grid ins
 - **THEN** secondary labels and extra sub-rows collapse cleanly while hero numbers and fluid visuals stay legible without clipping, and all collapsed details remain accessible in the tile's hover tooltip
 
 ### Requirement: Window Ergonomics and Local Preference Persistence
-The application MUST support always-on-top (`Ctrl+T` Windows; `Cmd+T` macOS), sampling cadence (`0.5s / 1s / 2s`), and local persistence of normal window bounds, always-on-top state, cadence, and core view mode in `%LocalAppData%\Tessel\settings.json` on Windows (with one-time legacy `%LocalAppData%\TaskMan\settings.json` migration) and `~/Library/Application Support/Tessel/settings.json` on macOS.
+The application MUST support always-on-top (`Ctrl+T`/`Cmd+T`), global sampling cadence (`0.5s / 1s / 2s`), and local persistence of normal window bounds, always-on-top state, cadence, core view mode, saved remote device metadata (excluding plaintext tokens), and split-pane layout in `%LocalAppData%\Tessel\settings.json` (with one-time legacy `TaskMan` migration) on Windows and `~/Library/Application Support/Tessel/settings.json` on macOS.
 
 #### Scenario: User pins window always-on-top and restarts
 - **WHEN** the user presses `Ctrl+T` (Windows) or `Cmd+T` (macOS) to enable always-on-top, resizes the window to a side-monitor strip, closes the app (even while minimized or maximized), and relaunches it
-- **THEN** the app restores the last normal window position and size (clamped to visible screen bounds), always-on-top state, core view mode, and sampling cadence from the platform settings file
+- **THEN** the app restores the last normal window position and size (clamped to visible screen bounds), always-on-top state, core view mode, sampling cadence, saved remote devices, and open split-pane layout from the platform settings file
 
 #### Scenario: First launch migrates legacy TaskMan settings one time non-destructively
 - **WHEN** `%LocalAppData%\Tessel\settings.json` does not exist on Windows and a valid `%LocalAppData%\TaskMan\settings.json` exists on load

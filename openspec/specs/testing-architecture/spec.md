@@ -25,11 +25,15 @@ The solution MUST include an automated STA WPF test suite (`tests/Tessel.App.Tes
 - **THEN** `MainWindow` shows `Title == "Tessel"`, `TESSEL` wordmark and `TesselLogoMark` (collapsing in `MiniStrip`), `Tessel.ico` contains valid `16/24/32/48/64/256` icon frames, and `SettingsStore` verifies one-time non-destructive legacy fallback without touching real user `%LocalAppData%` files
 
 ### Requirement: Dependency Injection Seams for Testability
-Dashboard and modal presentation components MUST accept injected telemetry, process-telemetry, and settings-store abstractions (`ITelemetryProvider`, `IProcessTelemetryProvider`, `ISettingsStore`) and support suppressing automatic background polling during automated tests.
+Dashboard, workspace, remote networking, and modal presentation components MUST accept injected telemetry, process-telemetry, settings-store, remote-client, discovery, and credential-store abstractions (`ITelemetryProvider`, `IProcessTelemetryProvider`, `ISettingsStore`, `IRemoteAgentClient`, `IDeviceDiscoveryService`, `ICredentialStore` on Windows and their Swift protocol equivalents on macOS) and support suppressing automatic background polling or network loops during automated tests.
 
 #### Scenario: Test doubles simulate unavailable sensors and dynamic NPU visibility
 - **WHEN** an automated test injects a stub telemetry provider emitting `null` sensors or toggling NPU availability
 - **THEN** the UI and ViewModels render `"—"` fallbacks and update `6`-tile vs `7`-tile NPU packing deterministically without touching live kernel drivers
+
+#### Scenario: Test doubles simulate remote discovery, pairing, and disconnect recovery
+- **WHEN** an automated test injects stub `IDeviceDiscoveryService`, `ICredentialStore`, and `IRemoteAgentClient` implementations
+- **THEN** multi-pane workspace tests verify `Ctrl+N` / `Cmd+N` filtering, inline pairing, `Ctrl+P` / `Cmd+P` focused-pane scoping, `Alt+Arrows` / `Alt+Shift+Arrows` / `Alt+=` / `Ctrl+E` / `Ctrl+W` flows, and `RECONNECTING` state recovery deterministically without requiring LAN multicast or external servers
 
 ### Requirement: Defensive Non-Elevated Telemetry Provider Smoke Verification
 Windows and macOS hardware and process telemetry providers MUST support defensive unprivileged smoke execution inside `tests/Tessel.App.Tests` and `macos/Tests/TesselAppTests`, degrading restricted or missing sensors to `null`/`nil` without throwing unhandled exceptions.
@@ -44,3 +48,10 @@ Every OpenSpec change MUST document its testing tiers, isolation seams, and veri
 #### Scenario: Independent verifier audits automated and live verification evidence
 - **WHEN** the Independent Verification Engineer runs `scripts/verify.ps1` and evaluates the rubric for `Tessel.exe` (and installer packages when applicable)
 - **THEN** every hardware telemetry panel, Silicon Die heatmap, zero-scroll dynamic packing regime, unified Thermals & Power tile, persistence behavior, keyboard process workflow, and branding/packaging check is audited against explicit pass/fail criteria with honest environment status recorded
+
+### Requirement: Headless Agent Loopback and Linux Agent Verification Suite
+The repository MUST provide automated TLS 1.3 loopback tests verifying `tessel-wire/1` handshake, TOFU fingerprint pinning, constant-time token authentication, telemetry streaming, and on-demand read-only process streaming, plus `scripts/verify-linux-agent.sh` running Rust build, CBOR conformance, TLS loopback, and non-root `/proc`/`sysfs` smoke tests for `agent/linux`.
+
+#### Scenario: Linux agent verification script runs on Ubuntu CI without root
+- **WHEN** `bash scripts/verify-linux-agent.sh` executes on a standard non-root Linux host or `ubuntu-latest` CI runner
+- **THEN** `cargo test` validates 100% of `shared/conformance-tests/remote-protocol.json`, passes async TLS 1.3 loopback authentication/streaming/error tests, completes live `/proc` telemetry and process smoke checks with safe `None` degradation for absent sensors, and builds the Linux `tessel-agent` binary with zero warnings
