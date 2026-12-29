@@ -7,13 +7,14 @@ namespace Tessel.App;
 
 /// <summary>
 /// Application entry point wiring live or <c>--mock-snapshot</c> telemetry services, settings store,
-/// and the Obsidian dashboard window.
+/// credential store, LAN mDNS discovery, and the Obsidian multi-pane workspace window.
 /// </summary>
 public partial class App : Application
 {
     private ITelemetryProvider? _telemetryProvider;
     private IProcessTelemetryProvider? _processProvider;
     private DashboardViewModel? _viewModel;
+    private WorkspaceViewModel? _workspace;
 
     /// <summary>
     /// Attempts to resolve <c>--mock-snapshot &lt;name-or-path&gt;</c> into static providers
@@ -61,6 +62,17 @@ public partial class App : Application
                 settingsStore,
                 autoStartPolling: false);
 
+            _workspace = new WorkspaceViewModel(
+                _viewModel,
+                _processProvider!,
+                settingsStore,
+                new InMemoryCredentialStore(),
+                new NullDeviceDiscoveryService(),
+                new DefaultRemoteAgentClientFactory(),
+                ownsLocalDashboard: false,
+                startDiscovery: false,
+                restoreSavedLayout: false);
+
             // Seed the initial snapshot asynchronously without blocking the UI thread
             _ = _viewModel.SampleOnceAsync();
         }
@@ -73,15 +85,27 @@ public partial class App : Application
                 _processProvider,
                 settingsStore,
                 autoStartPolling: true);
+
+            _workspace = new WorkspaceViewModel(
+                _viewModel,
+                _processProvider,
+                settingsStore,
+                new DpapiCredentialStore(),
+                new UdpMdnsDiscoveryService(),
+                new DefaultRemoteAgentClientFactory(),
+                ownsLocalDashboard: false,
+                startDiscovery: true,
+                restoreSavedLayout: true);
         }
 
-        var mainWindow = new MainWindow(_viewModel);
+        var mainWindow = new MainWindow(_workspace);
         MainWindow = mainWindow;
         mainWindow.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _workspace?.Dispose();
         _viewModel?.Dispose();
         _processProvider?.Dispose();
         _telemetryProvider?.Dispose();

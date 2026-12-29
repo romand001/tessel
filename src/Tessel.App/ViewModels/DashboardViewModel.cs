@@ -198,6 +198,7 @@ public sealed class FanItemViewModel
 public sealed class DashboardViewModel : ObservableObject, IDisposable
 {
     private readonly ITelemetryProvider _telemetryProvider;
+    private readonly IProcessTelemetryProvider _processProvider;
     private readonly ISettingsStore _settingsStore;
     private readonly SemaphoreSlim _sampleGate = new(1, 1);
     private readonly SemaphoreSlim _processGate = new(1, 1);
@@ -326,7 +327,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         bool autoStartPolling = true)
     {
         _telemetryProvider = telemetryProvider ?? throw new ArgumentNullException(nameof(telemetryProvider));
-        ArgumentNullException.ThrowIfNull(processProvider);
+        _processProvider = processProvider ?? throw new ArgumentNullException(nameof(processProvider));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
 
         Settings = _settingsStore.Load() ?? new AppSettings();
@@ -408,6 +409,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     public TelemetryHistoryStore HistoryStore { get; }
     public ProcessPickerViewModel ProcessPicker { get; }
     public ProcessDetailViewModel ProcessDetail { get; }
+    internal IProcessTelemetryProvider ProcessProvider => _processProvider;
 
     public ObservableCollection<CoreTileViewModel> CoreTiles { get; }
     public ObservableCollection<TemperatureItemViewModel> Temperatures { get; }
@@ -754,6 +756,31 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
         }
+    }
+
+    /// <summary>
+    /// Applies a pre-sampled snapshot pushed by a remote streaming agent without running local polling.
+    /// </summary>
+    public void ApplyExternalSnapshot(SystemTelemetrySnapshot snapshot)
+    {
+        if (_disposed || snapshot is null)
+        {
+            return;
+        }
+
+        ApplyTelemetrySnapshot(snapshot);
+    }
+
+    /// <summary>
+    /// Updates cadence and history buffer capacity for secondary/remote panes without duplicating settings writes.
+    /// </summary>
+    public void SyncCadenceFromWorkspace(int ms)
+    {
+        int normalized = AppSettings.NormalizeSamplingIntervalMs(ms);
+        SamplingIntervalMs = normalized;
+        Settings.SamplingIntervalMs = normalized;
+        HistoryStore.ResizeForInterval(normalized);
+        RefreshHistoriesFromStore();
     }
 
     /// <summary>

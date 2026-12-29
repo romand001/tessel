@@ -191,4 +191,247 @@ final class TesselAppTests: XCTestCase {
         let exited = try await procProvider.sampleSingleProcess(pid: 999_999, lastKnown: ghost)
         XCTAssertEqual(exited?.isExited, true)
     }
+
+    private final class StubDiscovery: DeviceDiscoveryProviding {
+        var discoveredAgents: [DiscoveredAgent] = []
+        var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)?
+        func start() {}
+        func stop() {}
+        func publish(_ agents: [DiscoveredAgent]) {
+            discoveredAgents = agents
+            onDiscoveredAgentsChanged?(agents)
+        }
+    }
+
+    private final class StubRemoteClient: RemoteAgentClientProtocol {
+        var state: RemoteConnectionState = .disconnected
+        var manifest: ServerManifestMessage?
+        var latencyMs: Int?
+        var lastError: String?
+        var subscribeAllCount = 0
+        var subscribeSingleCount = 0
+        var unsubscribeCount = 0
+
+        var onStateChanged: ((RemoteConnectionState) -> Void)?
+        var onManifestReceived: ((ServerManifestMessage) -> Void)?
+        var onTelemetryReceived: ((SystemTelemetrySnapshot) -> Void)?
+        var onProcessListReceived: (([ProcessMetricsSnapshot]) -> Void)?
+        var onSingleProcessReceived: ((ProcessMetricsSnapshot?) -> Void)?
+        var onLatencyUpdated: ((Int?) -> Void)?
+
+        func probeCertificate(host: String, port: Int) async throws -> TlsProbeResult {
+            TlsProbeResult(host: host, port: port, certificateFingerprintSha256: Array(repeating: "AA", count: 32).joined(separator: ":"))
+        }
+
+        func connect(device: SavedRemoteDevice, token: String, intervalMs: Int) async throws -> ServerManifestMessage {
+            let m = ServerManifestMessage(
+                protocolVersion: 1, agentId: "nas-01", hostname: "homelab-nas", osKind: "linux",
+                osVersion: "Ubuntu 24.04", arch: "x86_64", agentVersion: "1.0.0", cpuName: "AMD EPYC",
+                physicalCoreCount: 4, logicalThreadCount: 8,
+                physicalCoreLabels: ["C0", "C1", "C2", "C3"],
+                logicalThreadLabels: ["T0", "T1", "T2", "T3", "T4", "T5", "T6", "T7"],
+                gpuName: "GPU", gpuVramTotalMB: nil, memoryTotalGB: 64.0,
+                driveNames: ["nvme0"], fanNames: [], npuName: nil,
+                hasBattery: false, isElevated: false, hasHardwareSensors: true
+            )
+            manifest = m
+            state = .connected
+            onStateChanged?(.connected)
+            onManifestReceived?(m)
+            latencyMs = 2
+            onLatencyUpdated?(2)
+            return m
+        }
+
+        func setCadence(intervalMs: Int) async throws {}
+        func subscribeProcesses(mode: ProcessSubscriptionMode, pid: Int?) async throws {
+            if mode == .all {
+                subscribeAllCount += 1
+                onProcessListReceived?([ProcessMetricsSnapshot(
+                    pid: 777, parentPid: 1, name: "remote-nginx", cpuPercent: 14.2,
+                    workingSetBytes: 64_000_000, privateBytes: 32_000_000, diskBytesPerSec: 0,
+                    gpuPercent: nil, threadCount: 4, handleCount: 24, uptimeSeconds: 1800
+                )])
+            } else {
+                subscribeSingleCount += 1
+                onSingleProcessReceived?(ProcessMetricsSnapshot(
+                    pid: pid ?? 777, parentPid: 1, name: "remote-nginx", cpuPercent: 14.2,
+                    workingSetBytes: 64_000_000, privateBytes: 32_000_000, diskBytesPerSec: 0,
+                    gpuPercent: nil, threadCount: 4, handleCount: 24, uptimeSeconds: 1800
+                ))
+            }
+        }
+        func unsubscribeProcesses() async throws { unsubscribeCount += 1 }
+        func disconnect() async {
+            state = .disconnected
+            onStateChanged?(.disconnected)
+        }
+    }
+
+    private final class StubFactory: RemoteAgentClientFactory {
+        var created: [StubRemoteClient] = []
+        func createClient() -> RemoteAgentClientProtocol {
+            let c = StubRemoteClient()
+            created.append(c)
+            return c
+        }
+    }
+
+    @MainActor
+    func testWorkspaceViewModelMultiPanePairingShortcutsAndPersistence() async throws {
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tessel-mac-ws-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let settingsURL = tempDir.appendingPathComponent("settings.json")
+        let settingsStore = SettingsStore(
+            fileURL: settingsURL,
+            virtualScreenBoundsProvider: { WindowBounds(left: 0, top: 0, width: 1440, height: 900) }
+        )
+        let creds = InMemoryCredentialStore()
+        let discovery = StubDiscovery()
+        let factory = StubFactory()
+
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settingsStore,
+            autoStartPolling: false
+        )
+        await localDash.sampleOnce()
+
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settingsStore,
+            credentialStore: creds,
+            discoveryService: discovery,
+            clientFactory: factory,
+            startDiscovery: false,
+            restoreSavedLayout: false
+        )
+
+        // Single-local-pane visual invariance
+        XCTAssertFalse(workspace.showPaneHeaders)
+        XCTAssertTrue(workspace.isSingleLocalPane)
+
+        // Open Cmd+N Device Selector, discover agent, inline TOFU pair
+        discovery.publish([DiscoveredAgent(agentId: "nas-01", displayName: "homelab-nas", host: "192.168.1.50", port: 7483, osKind: "linux", fingerprintPrefix: "AABB")])
+        workspace.openDeviceSelector()
+        XCTAssertTrue(workspace.isDeviceSelectorOpen)
+        let nas = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.displayName == "homelab-nas" }))
+        await workspace.activateDeviceSelectorItem(nas)
+        XCTAssertTrue(workspace.deviceSelector.isPairingMode)
+
+        workspace.deviceSelector.pairingTokenInput = "TESL-MAC-SECRET"
+        let ok = await workspace.confirmInlinePairing()
+        XCTAssertTrue(ok)
+        XCTAssertTrue(workspace.showPaneHeaders)
+        XCTAssertEqual(workspace.focusedPane.deviceId, "remote:nas-01")
+
+        // Wait briefly for remote pane background connect
+        try await Task.sleep(nanoseconds: 80_000_000)
+        let remoteClient = try XCTUnwrap(factory.created.last)
+        XCTAssertEqual(remoteClient.state, .connected)
+
+        // Focused remote pane Cmd+P subscribes on demand and shows remote device badge
+        await workspace.openProcessPicker()
+        XCTAssertEqual(workspace.processPicker.targetDeviceBadgeText, "PROCESSES · homelab-nas")
+        XCTAssertEqual(workspace.processPicker.filteredProcesses.first?.name, "remote-nginx")
+        workspace.closeActiveModal()
+        try await Task.sleep(nanoseconds: 30_000_000)
+        XCTAssertGreaterThanOrEqual(remoteClient.unsubscribeCount, 1)
+
+        // Structural move, resize, maximize, unmaximize via direction, persistence check (zero plaintext tokens!)
+        workspace.moveFocusedPane(.up)
+        XCTAssertEqual(workspace.workspaceState.root.axis, .vertical)
+        workspace.resizeFocusedPane(deltaRatio: 0.05)
+        XCTAssertEqual(workspace.workspaceState.root.ratio, 0.55, accuracy: 1e-4)
+
+        workspace.toggleMaximizeFocusedPane()
+        XCTAssertNotNil(workspace.workspaceState.maximizedPaneId)
+        workspace.focusDirection(.down)
+        XCTAssertNil(workspace.workspaceState.maximizedPaneId)
+        XCTAssertEqual(workspace.focusedPane.deviceId, PaneWorkspaceEngine.localDeviceId)
+
+        let rawSettings = try String(contentsOf: settingsURL, encoding: .utf8)
+        XCTAssertFalse(rawSettings.contains("TESL-MAC-SECRET"))
+        let reloaded = settingsStore.load()
+        XCTAssertEqual(reloaded.savedRemoteDevices.count, 1)
+        XCTAssertNotNil(reloaded.workspaceLayout)
+
+        // Close Local -> lone remote keeps header -> Close lone remote falls back to Local without header
+        workspace.closeFocusedPane()
+        XCTAssertEqual(workspace.focusedPane.deviceId, "remote:nas-01")
+        XCTAssertTrue(workspace.showPaneHeaders)
+        workspace.closeFocusedPane()
+        XCTAssertEqual(workspace.focusedPane.deviceId, PaneWorkspaceEngine.localDeviceId)
+        XCTAssertFalse(workspace.showPaneHeaders)
+
+        workspace.stopAll()
+    }
+
+    func testMacAgentServerAndClientTlsLoopback() async throws {
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tessel-mac-tls-loopback-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let id1 = try MacAgentIdentity.loadOrCreate(configDir: tempDir)
+        let id2 = try MacAgentIdentity.loadOrCreate(configDir: tempDir)
+        XCTAssertEqual(id1.agentId, id2.agentId)
+        XCTAssertEqual(id1.token, id2.token)
+        XCTAssertEqual(id1.fingerprintSha256, id2.fingerprintSha256)
+
+        let server = MacAgentServer(
+            identity: id1,
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes)
+        )
+        let port = try await server.start(port: 0, advertiseBonjour: false)
+        defer { server.stop() }
+
+        let client = MacRemoteAgentClient()
+        let probe = try await client.probeCertificate(host: "127.0.0.1", port: Int(port))
+        XCTAssertEqual(probe.certificateFingerprintSha256, id1.fingerprintSha256)
+
+        // Pin mismatch rejects BEFORE authenticating
+        let badPinDevice = SavedRemoteDevice(
+            deviceId: "remote:\(id1.agentId)",
+            displayName: "loopback",
+            host: "127.0.0.1",
+            port: Int(port),
+            certificateFingerprintSha256: Array(repeating: "00", count: 32).joined(separator: ":")
+        )
+        do {
+            _ = try await client.connect(device: badPinDevice, token: id1.token, intervalMs: 500)
+            XCTFail("Expected pin mismatch failure")
+        } catch {
+            XCTAssertEqual(client.state, .certificateMismatch)
+        }
+
+        // Valid pin + valid token receives ServerManifest and live TelemetryTick
+        let goodDevice = SavedRemoteDevice(
+            deviceId: "remote:\(id1.agentId)",
+            displayName: "loopback",
+            host: "127.0.0.1",
+            port: Int(port),
+            certificateFingerprintSha256: probe.certificateFingerprintSha256
+        )
+        let tickExpectation = expectation(description: "Received TelemetryTick over TLS 1.3")
+        var receivedOnce = false
+        client.onTelemetryReceived = { snap in
+            if !receivedOnce && !snap.cpu.name.isEmpty {
+                receivedOnce = true
+                tickExpectation.fulfill()
+            }
+        }
+
+        let manifest = try await client.connect(device: goodDevice, token: id1.token, intervalMs: 500)
+        XCTAssertEqual(manifest.agentId, id1.agentId)
+        XCTAssertEqual(client.state, .connected)
+
+        await fulfillment(of: [tickExpectation], timeout: 5.0)
+        await client.disconnect()
+    }
 }

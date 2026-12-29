@@ -3,12 +3,30 @@ import SwiftUI
 import TesselCore
 
 /// Root Obsidian Telemetry macOS window with slim 32pt titlebar (leaving room for native top-left traffic lights),
-/// adaptive BentoGrid / MiniStrip surface, keyboard-first process modals, and AppKit window ergonomics.
+/// single-local-pane visual invariance OR binary split-tree multi-pane workspace, `Cmd+N` Device Selector,
+/// focused-pane `Cmd+P` Process Picker, and reliable `NSEvent` shortcut routing.
 public struct MainWindowView: View {
-    @ObservedObject public var viewModel: DashboardViewModel
+    @ObservedObject public var workspace: WorkspaceViewModel
+    @ObservedObject public var localDashboard: DashboardViewModel
 
+    public init(workspace: WorkspaceViewModel) {
+        self.workspace = workspace
+        self.localDashboard = workspace.localDashboard
+    }
+
+    @MainActor
     public init(viewModel: DashboardViewModel) {
-        self.viewModel = viewModel
+        let ws = WorkspaceViewModel(
+            localDashboard: viewModel,
+            settingsStore: SettingsStore(),
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: NullDeviceDiscoveryService(),
+            clientFactory: DefaultMacRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false
+        )
+        self.workspace = ws
+        self.localDashboard = viewModel
     }
 
     public var body: some View {
@@ -18,26 +36,43 @@ public struct MainWindowView: View {
                     .frame(height: CGFloat(ObsidianDesignTokens.titlebarHeight))
 
                 ZStack {
-                    if viewModel.isMiniStrip {
-                        MiniStripView(viewModel: viewModel)
+                    if workspace.isSingleLocalPane {
+                        if localDashboard.isMiniStrip {
+                            MiniStripView(viewModel: localDashboard)
+                        } else {
+                            BentoGridView(viewModel: localDashboard)
+                        }
                     } else {
-                        BentoGridView(viewModel: viewModel)
+                        WorkspacePaneHostView(workspace: workspace)
                     }
 
-                    if viewModel.isPickerOpen {
-                        ProcessPickerModal(
-                            viewModel: viewModel.processPicker,
-                            onSelectPid: { pid in
-                                Task { await viewModel.openProcessDetail(pid: pid) }
+                    if workspace.isDeviceSelectorOpen {
+                        DeviceSelectorModal(
+                            viewModel: workspace.deviceSelector,
+                            onActivateItem: { item, invertAxis in
+                                Task { await workspace.activateDeviceSelectorItem(item, invertAxis: invertAxis) }
                             },
-                            onClose: { viewModel.closeActiveModal() }
+                            onConfirmPairing: {
+                                Task { _ = await workspace.confirmInlinePairing() }
+                            },
+                            onClose: { workspace.closeActiveModal() }
                         )
                     }
 
-                    if viewModel.isDetailOpen {
+                    if workspace.isPickerOpen {
+                        ProcessPickerModal(
+                            viewModel: workspace.processPicker,
+                            onSelectPid: { pid in
+                                Task { await workspace.openProcessDetail(pid: pid) }
+                            },
+                            onClose: { workspace.closeActiveModal() }
+                        )
+                    }
+
+                    if workspace.isDetailOpen {
                         ProcessDetailModal(
-                            viewModel: viewModel.processDetail,
-                            onClose: { viewModel.closeActiveModal() }
+                            viewModel: workspace.processDetail,
+                            onClose: { workspace.closeActiveModal() }
                         )
                     }
                 }
@@ -51,18 +86,18 @@ public struct MainWindowView: View {
             )
             .background(
                 MacWindowConfigurator(
-                    viewModel: viewModel,
-                    alwaysOnTop: viewModel.alwaysOnTop
+                    workspace: workspace,
+                    alwaysOnTop: workspace.alwaysOnTop
                 )
             )
             .onAppear {
-                viewModel.updateViewportSize(
+                workspace.updateWindowViewportSize(
                     width: Double(geo.size.width),
                     height: max(1.0, Double(geo.size.height) - ObsidianDesignTokens.titlebarHeight)
                 )
             }
             .onChange(of: geo.size) { newSize in
-                viewModel.updateViewportSize(
+                workspace.updateWindowViewportSize(
                     width: Double(newSize.width),
                     height: max(1.0, Double(newSize.height) - ObsidianDesignTokens.titlebarHeight)
                 )
@@ -80,7 +115,7 @@ public struct MainWindowView: View {
             // Reserve space on the left for native macOS traffic lights (close / minimize / zoom)
             Color.clear.frame(width: 68, height: 1)
 
-            if !viewModel.isMiniStrip {
+            if !workspace.isWindowMiniStrip {
                 HStack(spacing: 7) {
                     TesselLogoMark()
                         .frame(width: 16, height: 16)
@@ -92,9 +127,9 @@ public struct MainWindowView: View {
 
             // Sampling Cadence Pill (0.5s | 1s | 2s)
             HStack(spacing: 1) {
-                cadenceButton("0.5s", ms: AppSettings.fastIntervalMs, active: viewModel.isFastCadence)
-                cadenceButton("1s", ms: AppSettings.defaultIntervalMs, active: viewModel.isDefaultCadence)
-                cadenceButton("2s", ms: AppSettings.slowIntervalMs, active: viewModel.isSlowCadence)
+                cadenceButton("0.5s", ms: AppSettings.fastIntervalMs, active: workspace.isFastCadence)
+                cadenceButton("1s", ms: AppSettings.defaultIntervalMs, active: workspace.isDefaultCadence)
+                cadenceButton("2s", ms: AppSettings.slowIntervalMs, active: workspace.isSlowCadence)
             }
             .padding(1)
             .background(ObsidianTheme.cardSurface)
@@ -106,10 +141,32 @@ public struct MainWindowView: View {
 
             Spacer(minLength: 0)
 
-            // Cmd+P Processes Button (collapsed < 380pt)
-            if !viewModel.isMiniStrip {
+            // Cmd+N Devices Button (collapsed < 380pt)
+            if !workspace.isWindowMiniStrip {
+                Button(action: { workspace.openDeviceSelector() }) {
+                    HStack(spacing: 5) {
+                        Text("Devices")
+                            .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
+                            .foregroundColor(ObsidianTheme.secondaryText)
+                        Text("⌘N")
+                            .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
+                            .foregroundColor(ObsidianTheme.severityNominal)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(ObsidianTheme.cardSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("Open Device Selector (⌘N)")
+
+                // Cmd+P Processes Button (collapsed < 380pt)
                 Button(action: {
-                    Task { await viewModel.openProcessPicker() }
+                    Task { await workspace.openProcessPicker() }
                 }) {
                     HStack(spacing: 5) {
                         Text("Processes")
@@ -132,18 +189,18 @@ public struct MainWindowView: View {
                 .help("Open Process Picker (⌘P)")
             }
 
-            // Cmd+T Always-on-Top Pin Button
-            Button(action: { viewModel.toggleAlwaysOnTop() }) {
+            // Cmd+T Always-on-Top Pin Button (unchanged)
+            Button(action: { workspace.toggleAlwaysOnTop() }) {
                 Text("PIN")
                     .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                    .foregroundColor(viewModel.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.mutedText)
+                    .foregroundColor(workspace.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.mutedText)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(viewModel.alwaysOnTop ? ObsidianTheme.severityNominal.opacity(0.14) : ObsidianTheme.cardSurface)
+                    .background(workspace.alwaysOnTop ? ObsidianTheme.severityNominal.opacity(0.14) : ObsidianTheme.cardSurface)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(viewModel.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.hairlineBorder, lineWidth: 1)
+                            .stroke(workspace.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.hairlineBorder, lineWidth: 1)
                     )
             }
             .buttonStyle(.plain)
@@ -157,7 +214,7 @@ public struct MainWindowView: View {
     }
 
     private func cadenceButton(_ label: String, ms: Int, active: Bool) -> some View {
-        Button(action: { viewModel.setSamplingInterval(ms) }) {
+        Button(action: { workspace.setSamplingInterval(ms) }) {
             Text(label)
                 .font(ObsidianTheme.monoFont(size: 10, weight: .medium))
                 .foregroundColor(active ? ObsidianTheme.severityNominal : ObsidianTheme.mutedText)
@@ -174,11 +231,11 @@ public struct MainWindowView: View {
 /// AppKit bridge configuring frameless dark NSWindow chrome, Always-on-Top floating level,
 /// clamped window bounds restoration/persistence, and reliable local keyboard shortcut routing.
 private struct MacWindowConfigurator: NSViewRepresentable {
-    let viewModel: DashboardViewModel
+    let workspace: WorkspaceViewModel
     let alwaysOnTop: Bool
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(viewModel: viewModel)
+        Coordinator(workspace: workspace)
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -200,13 +257,13 @@ private struct MacWindowConfigurator: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, NSWindowDelegate {
-        private let viewModel: DashboardViewModel
+        private let workspace: WorkspaceViewModel
         private weak var attachedWindow: NSWindow?
         private var keyMonitor: Any?
         private var lastNormalFrame: NSRect?
 
-        init(viewModel: DashboardViewModel) {
-            self.viewModel = viewModel
+        init(workspace: WorkspaceViewModel) {
+            self.workspace = workspace
         }
 
         deinit {
@@ -226,18 +283,18 @@ private struct MacWindowConfigurator: NSViewRepresentable {
             window.backgroundColor = NSColor(ObsidianTheme.canvas)
             window.styleMask.insert(.fullSizeContentView)
             window.minSize = NSSize(width: WindowBoundsClamper.minWidth, height: WindowBoundsClamper.minHeight)
-            window.level = viewModel.alwaysOnTop ? .floating : .normal
+            window.level = workspace.alwaysOnTop ? .floating : .normal
 
-            // Restore saved window bounds clamped safely to current screens
             let screens = NSScreen.screens
             let unionRect = screens.isEmpty
                 ? CGRect(x: 0, y: 0, width: 1920, height: 1080)
                 : screens.map(\.visibleFrame).reduce(screens[0].visibleFrame) { $0.union($1) }
+            let s = workspace.localDashboard.settings
             let clamped = WindowBoundsClamper.clamp(
-                savedLeft: viewModel.settings.windowLeft,
-                savedTop: viewModel.settings.windowTop,
-                savedWidth: viewModel.settings.windowWidth,
-                savedHeight: viewModel.settings.windowHeight,
+                savedLeft: s.windowLeft,
+                savedTop: s.windowTop,
+                savedWidth: s.windowWidth,
+                savedHeight: s.windowHeight,
                 virtualLeft: Double(unionRect.origin.x),
                 virtualTop: Double(unionRect.origin.y),
                 virtualWidth: Double(unionRect.width),
@@ -250,24 +307,19 @@ private struct MacWindowConfigurator: NSViewRepresentable {
             installKeyMonitor()
         }
 
-        func windowDidResize(_ notification: Notification) {
-            captureNormalFrame()
-        }
-
-        func windowDidMove(_ notification: Notification) {
-            captureNormalFrame()
-        }
+        func windowDidResize(_ notification: Notification) { captureNormalFrame() }
+        func windowDidMove(_ notification: Notification) { captureNormalFrame() }
 
         func windowWillClose(_ notification: Notification) {
             if let frame = lastNormalFrame {
-                viewModel.saveWindowBounds(
+                workspace.saveWindowBounds(
                     left: Double(frame.origin.x),
                     top: Double(frame.origin.y),
                     width: Double(frame.width),
                     height: Double(frame.height)
                 )
             }
-            viewModel.stopPolling()
+            workspace.stopAll()
             if let monitor = keyMonitor {
                 NSEvent.removeMonitor(monitor)
                 keyMonitor = nil
@@ -296,57 +348,115 @@ private struct MacWindowConfigurator: NSViewRepresentable {
         private func handleKeyDown(_ event: NSEvent) -> Bool {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            let isCmdOrCtrl = flags.contains(.command) || flags.contains(.control)
 
-            // Cmd+P (or Ctrl+P alias): Open / refocus Process Picker
-            if (flags.contains(.command) || flags.contains(.control)) && chars == "p" {
-                Task { @MainActor in await viewModel.openProcessPicker() }
+            // Cmd+T: Toggle Always-on-Top (preserved unchanged)
+            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "t" {
+                workspace.toggleAlwaysOnTop()
                 return true
             }
 
-            // Cmd+T (or Ctrl+T alias): Toggle Always-on-Top
-            if (flags.contains(.command) || flags.contains(.control)) && chars == "t" {
-                viewModel.toggleAlwaysOnTop()
+            // Cmd+N: Open Device Selector
+            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "n" {
+                workspace.openDeviceSelector()
                 return true
             }
 
-            // Esc or Cmd+W (when modal open): Close active modal
-            if viewModel.isAnyModalOpen {
-                if event.keyCode == 53 || ((flags.contains(.command) || flags.contains(.control)) && chars == "w") {
-                    viewModel.closeActiveModal()
-                    return true
-                }
+            // Cmd+P: Open Process Picker scoped to focused pane
+            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "p" {
+                Task { @MainActor in await workspace.openProcessPicker() }
+                return true
             }
 
-            // Process Picker keyboard navigation
-            if viewModel.isPickerOpen {
-                // Option+Left / Option+Right cycle sort columns
-                if flags.contains(.option) && event.keyCode == 123 {
-                    viewModel.processPicker.cycleSortLeft()
+            // Intercept Cmd+W before AppKit performClose so it closes active modal first, else closes pane
+            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "w" {
+                if workspace.isAnyModalOpen {
+                    workspace.closeActiveModal()
+                } else {
+                    workspace.closeFocusedPane()
+                }
+                return true
+            }
+
+            // Modal-active keyboard routing
+            if workspace.isAnyModalOpen {
+                if event.keyCode == 53 { // Escape
+                    workspace.closeActiveModal()
                     return true
                 }
-                if flags.contains(.option) && event.keyCode == 124 {
-                    viewModel.processPicker.cycleSortRight()
-                    return true
-                }
-                // Down / Up arrow selection
-                if event.keyCode == 125 {
-                    viewModel.processPicker.selectNext()
-                    return true
-                }
-                if event.keyCode == 126 {
-                    viewModel.processPicker.selectPrevious()
-                    return true
-                }
-                // Return / Enter opens Process Detail
-                if event.keyCode == 36 || event.keyCode == 76 {
-                    if let pid = viewModel.processPicker.selectedPid {
-                        Task { @MainActor in await viewModel.openProcessDetail(pid: pid) }
+
+                if workspace.isDeviceSelectorOpen {
+                    if !workspace.deviceSelector.isPairingMode {
+                        if event.keyCode == 125 { workspace.deviceSelector.selectNext(); return true }
+                        if event.keyCode == 126 { workspace.deviceSelector.selectPrevious(); return true }
+                        if event.keyCode == 36 || event.keyCode == 76 {
+                            if let item = workspace.deviceSelector.selectedItem {
+                                let invert = flags.contains(.shift)
+                                Task { @MainActor in await workspace.activateDeviceSelectorItem(item, invertAxis: invert) }
+                            }
+                            return true
+                        }
+                    } else if event.keyCode == 36 || event.keyCode == 76 {
+                        Task { @MainActor in _ = await workspace.confirmInlinePairing() }
+                        return true
                     }
+                    return false
+                }
+
+                if workspace.isPickerOpen {
+                    if flags.contains(.option) && event.keyCode == 123 { workspace.processPicker.cycleSortLeft(); return true }
+                    if flags.contains(.option) && event.keyCode == 124 { workspace.processPicker.cycleSortRight(); return true }
+                    if event.keyCode == 125 { workspace.processPicker.selectNext(); return true }
+                    if event.keyCode == 126 { workspace.processPicker.selectPrevious(); return true }
+                    if event.keyCode == 36 || event.keyCode == 76 {
+                        if let pid = workspace.processPicker.selectedPid {
+                            Task { @MainActor in await workspace.openProcessDetail(pid: pid) }
+                        }
+                        return true
+                    }
+                }
+                return false
+            }
+
+            // Multi-pane shortcuts (only when no modal is open)
+            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "e" {
+                workspace.toggleMaximizeFocusedPane()
+                return true
+            }
+
+            // Option+Shift+Arrows (structural move) checked BEFORE Option+Arrows (spatial focus)
+            if flags.contains(.option) && flags.contains(.shift), let dir = Self.arrowDirection(keyCode: event.keyCode) {
+                workspace.moveFocusedPane(dir)
+                return true
+            }
+
+            if flags.contains(.option) && !flags.contains(.shift) {
+                if let dir = Self.arrowDirection(keyCode: event.keyCode) {
+                    workspace.focusDirection(dir)
+                    return true
+                }
+                // Match physical keyCodes (24 = '=', 69 = numpad '+'; 27 = '-', 78 = numpad '-') so Option+= ('≠') works reliably
+                if event.keyCode == 24 || event.keyCode == 69 || chars == "=" || chars == "+" {
+                    workspace.resizeFocusedPane(deltaRatio: PaneWorkspaceEngine.defaultResizeStep)
+                    return true
+                }
+                if event.keyCode == 27 || event.keyCode == 78 || chars == "-" {
+                    workspace.resizeFocusedPane(deltaRatio: -PaneWorkspaceEngine.defaultResizeStep)
                     return true
                 }
             }
 
             return false
+        }
+
+        private static func arrowDirection(keyCode: UInt16) -> PaneDirection? {
+            switch keyCode {
+            case 123: return .left
+            case 124: return .right
+            case 126: return .up
+            case 125: return .down
+            default: return nil
+            }
         }
     }
 }

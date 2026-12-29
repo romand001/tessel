@@ -430,6 +430,201 @@ public sealed class SharedConformanceTests
         Assert.Equal(expectedNpuAvailable ? 7 : 6, plan.Placements.Count);
     }
 
+    [Fact]
+    public void Conformance_RemoteProtocol_MatchesAllGoldenVectors()
+    {
+        using JsonDocument doc = LoadJson("conformance-tests", "remote-protocol.json");
+        JsonElement root = doc.RootElement;
+
+        Assert.Equal(TesselWireConstants.ProtocolVersion, root.GetProperty("protocolVersion").GetInt32());
+        Assert.Equal(TesselWireConstants.DefaultPort, root.GetProperty("defaultPort").GetInt32());
+        Assert.Equal(TesselWireConstants.MaxFramePayloadBytes, root.GetProperty("maxFramePayloadBytes").GetInt32());
+
+        // CBOR primitive canonical encodings & round-trip decodings
+        foreach (JsonElement prim in root.GetProperty("cborPrimitives").EnumerateArray())
+        {
+            string kind = prim.GetProperty("kind").GetString()!;
+            string expectedHex = prim.GetProperty("expectedHex").GetString()!;
+            CborValue val = kind switch
+            {
+                "null" => CborValue.NullValue,
+                "bool" => CborValue.FromBool(prim.GetProperty("value").GetBoolean()),
+                "uint" => CborValue.FromUInt(prim.GetProperty("value").GetUInt64()),
+                "int" => CborValue.FromInt(prim.GetProperty("value").GetInt64()),
+                "float64" => CborValue.FromFloat64(prim.GetProperty("value").GetDouble()),
+                "text" => CborValue.FromText(prim.GetProperty("value").GetString()!),
+                "intmap-sorted" => CborValue.FromIntMap(new Dictionary<ulong, CborValue>
+                {
+                    [10] = CborValue.FromText("b"),
+                    [2] = CborValue.FromInt(7),
+                    [0] = CborValue.TrueValue
+                }),
+                _ => throw new InvalidOperationException($"Unknown primitive kind {kind}")
+            };
+
+            byte[] encoded = CborCodec.Encode(val);
+            Assert.Equal(expectedHex, Convert.ToHexString(encoded).ToLowerInvariant());
+
+            CborValue decoded = CborCodec.Decode(encoded);
+            Assert.Equal(expectedHex, Convert.ToHexString(CborCodec.Encode(decoded)).ToLowerInvariant());
+        }
+
+        // Framed tessel-wire/1 decode -> re-encode byte-for-byte identity
+        ServerManifestMessage? parsedManifest = null;
+        TelemetryTickMessage? parsedTick = null;
+
+        foreach (JsonElement wf in root.GetProperty("wireFrames").EnumerateArray())
+        {
+            string expectedHex = wf.GetProperty("frameHex").GetString()!;
+            byte[] raw = Convert.FromHexString(expectedHex);
+            (WireMessageType type, byte[] payload) = TesselWireCodec.DecodeFrame(raw);
+            Assert.Equal((WireMessageType)wf.GetProperty("msgType").GetInt32(), type);
+
+            byte[] reEncoded = type switch
+            {
+                WireMessageType.ClientHello => TesselWireCodec.EncodeClientHello(TesselWireCodec.DecodeClientHello(payload)),
+                WireMessageType.ServerManifest => TesselWireCodec.EncodeServerManifest(parsedManifest = TesselWireCodec.DecodeServerManifest(payload)),
+                WireMessageType.SetCadence => TesselWireCodec.EncodeSetCadence(TesselWireCodec.DecodeSetCadence(payload)),
+                WireMessageType.TelemetryTick => TesselWireCodec.EncodeTelemetryTick(parsedTick = TesselWireCodec.DecodeTelemetryTick(payload)),
+                WireMessageType.ProcessSubscribe => TesselWireCodec.EncodeProcessSubscribe(TesselWireCodec.DecodeProcessSubscribe(payload)),
+                WireMessageType.ProcessUnsubscribe => TesselWireCodec.EncodeProcessUnsubscribe(),
+                WireMessageType.ProcessListTick => TesselWireCodec.EncodeProcessListTick(TesselWireCodec.DecodeProcessListTick(payload)),
+                WireMessageType.SingleProcessTick => TesselWireCodec.EncodeSingleProcessTick(TesselWireCodec.DecodeSingleProcessTick(payload)),
+                WireMessageType.Ping => TesselWireCodec.EncodePing(TesselWireCodec.DecodePing(payload)),
+                WireMessageType.Pong => TesselWireCodec.EncodePong(TesselWireCodec.DecodePong(payload)),
+                WireMessageType.Error => TesselWireCodec.EncodeError(TesselWireCodec.DecodeError(payload)),
+                _ => throw new InvalidOperationException($"Unexpected wire type {type}")
+            };
+
+            Assert.Equal(expectedHex, Convert.ToHexString(reEncoded).ToLowerInvariant());
+        }
+
+        // Verify manifest + tick reassembly
+        Assert.NotNull(parsedManifest);
+        Assert.NotNull(parsedTick);
+        SystemTelemetrySnapshot reassembled = RemoteSnapshotReassembler.Reassemble(parsedManifest!, parsedTick!);
+        Assert.Equal("AMD Ryzen 9 7950X", reassembled.Cpu.Name);
+        Assert.Equal(2, reassembled.Cpu.PhysicalCores.Count);
+        Assert.Equal("C0", reassembled.Cpu.PhysicalCores[0].Label);
+        Assert.Equal(64.0, reassembled.Memory.TotalGB, 6);
+        Assert.Equal("nvme0n1", reassembled.Storage.Drives[0].Name);
+        Assert.Equal("CPU Fan", reassembled.PowerCooling.Fans[0].Name);
+
+        // Unknown integer key ignored gracefully for forward compatibility
+        JsonElement compat = root.GetProperty("unknownKeyForwardCompat");
+        PongMessage pong = TesselWireCodec.DecodePong(Convert.FromHexString(compat.GetProperty("payloadHex").GetString()!));
+        Assert.Equal(compat.GetProperty("expectedSeq").GetUInt64(), pong.Seq);
+        Assert.Equal(compat.GetProperty("expectedSentUnixMs").GetInt64(), pong.SentUnixMs);
+
+        // Malformed CBOR and frames MUST throw CborFormatException
+        foreach (JsonElement bad in root.GetProperty("invalidInputs").EnumerateArray())
+        {
+            string kind = bad.GetProperty("kind").GetString()!;
+            byte[] bytes = Convert.FromHexString(bad.GetProperty("hex").GetString()!);
+            if (kind == "cbor")
+            {
+                Assert.Throws<CborFormatException>(() => CborCodec.Decode(bytes));
+            }
+            else
+            {
+                Assert.Throws<CborFormatException>(() => TesselWireCodec.DecodeFrame(bytes));
+            }
+        }
+
+        // Endpoint parsing
+        foreach (JsonElement ep in root.GetProperty("endpointCases").EnumerateArray())
+        {
+            bool ok = RemoteEndpointHelpers.TryParseEndpoint(ep.GetProperty("input").GetString(), out string host, out int port);
+            Assert.Equal(ep.GetProperty("valid").GetBoolean(), ok);
+            if (ok)
+            {
+                Assert.Equal(ep.GetProperty("host").GetString(), host);
+                Assert.Equal(ep.GetProperty("port").GetInt32(), port);
+            }
+        }
+
+        // Backoff schedule & fingerprint normalization
+        int[] expectedBackoff = root.GetProperty("reconnectBackoffMs").EnumerateArray().Select(x => x.GetInt32()).ToArray();
+        for (int i = 0; i < expectedBackoff.Length; i++)
+        {
+            Assert.Equal(expectedBackoff[i], RemoteEndpointHelpers.ComputeReconnectBackoffMs(i));
+        }
+
+        JsonElement fp = root.GetProperty("fingerprintNormalize");
+        Assert.Equal(fp.GetProperty("expected").GetString(), RemoteEndpointHelpers.NormalizeFingerprint(fp.GetProperty("input").GetString()));
+        Assert.Equal(fp.GetProperty("expected").GetString(), RemoteEndpointHelpers.NormalizeFingerprint(fp.GetProperty("compactInput").GetString()));
+    }
+
+    [Fact]
+    public void Conformance_PaneWorkspace_MatchesAllGoldenVectors()
+    {
+        using JsonDocument doc = LoadJson("conformance-tests", "pane-workspace.json");
+        JsonElement root = doc.RootElement;
+
+        Assert.Equal(PaneWorkspaceEngine.MinSplitRatio, root.GetProperty("minSplitRatio").GetDouble(), 6);
+        Assert.Equal(PaneWorkspaceEngine.MaxSplitRatio, root.GetProperty("maxSplitRatio").GetDouble(), 6);
+        Assert.Equal(PaneWorkspaceEngine.SplitterThickness, root.GetProperty("splitterThickness").GetDouble(), 6);
+        Assert.Equal(PaneWorkspaceEngine.PaneHeaderHeight, root.GetProperty("paneHeaderHeight").GetDouble(), 6);
+
+        foreach (JsonElement scenario in root.GetProperty("scenarios").EnumerateArray())
+        {
+            double w = scenario.GetProperty("viewportWidth").GetDouble();
+            double h = scenario.GetProperty("viewportHeight").GetDouble();
+            WorkspaceState state = WorkspaceState.CreateDefaultLocal();
+
+            foreach (JsonElement step in scenario.GetProperty("steps").EnumerateArray())
+            {
+                string op = step.GetProperty("op").GetString()!;
+                state = op switch
+                {
+                    "init" => WorkspaceState.CreateDefaultLocal(),
+                    "open" => PaneWorkspaceEngine.OpenOrFocusDevice(state, step.GetProperty("deviceId").GetString()!, w, h, step.GetProperty("invertAxis").GetBoolean()),
+                    "focusDir" => PaneWorkspaceEngine.FocusDirection(state, Enum.Parse<PaneDirection>(step.GetProperty("direction").GetString()!), w, h),
+                    "moveStructural" => PaneWorkspaceEngine.MoveStructural(state, Enum.Parse<PaneDirection>(step.GetProperty("direction").GetString()!), w, h),
+                    "resizeFocused" => PaneWorkspaceEngine.ResizeFocused(state, step.GetProperty("delta").GetDouble()),
+                    "toggleMaximize" => PaneWorkspaceEngine.ToggleMaximize(state),
+                    "closeFocused" => PaneWorkspaceEngine.CloseFocusedPane(state),
+                    _ => throw new InvalidOperationException($"Unknown workspace op {op}")
+                };
+
+                JsonElement expected = step.GetProperty("expected");
+                Assert.Equal(expected.GetProperty("focusedPaneId").GetString(), state.FocusedPaneId);
+                string? expMax = expected.GetProperty("maximizedPaneId").ValueKind == JsonValueKind.Null
+                    ? null
+                    : expected.GetProperty("maximizedPaneId").GetString();
+                Assert.Equal(expMax, state.MaximizedPaneId);
+                Assert.Equal(expected.GetProperty("showPaneHeaders").GetBoolean(), state.ShowPaneHeaders);
+
+                WorkspaceLayoutPlan plan = PaneWorkspaceEngine.ComputeLayout(state, w, h);
+                JsonElement[] expPanes = expected.GetProperty("panes").EnumerateArray().ToArray();
+                Assert.Equal(expPanes.Length, plan.Panes.Count);
+                for (int i = 0; i < expPanes.Length; i++)
+                {
+                    Assert.Equal(expPanes[i].GetProperty("paneId").GetString(), plan.Panes[i].PaneId);
+                    Assert.Equal(expPanes[i].GetProperty("deviceId").GetString(), plan.Panes[i].DeviceId);
+                    Assert.Equal(expPanes[i].GetProperty("x").GetDouble(), plan.Panes[i].X, 3);
+                    Assert.Equal(expPanes[i].GetProperty("y").GetDouble(), plan.Panes[i].Y, 3);
+                    Assert.Equal(expPanes[i].GetProperty("width").GetDouble(), plan.Panes[i].Width, 3);
+                    Assert.Equal(expPanes[i].GetProperty("height").GetDouble(), plan.Panes[i].Height, 3);
+                    Assert.Equal(expPanes[i].GetProperty("isFocused").GetBoolean(), plan.Panes[i].IsFocused);
+                    Assert.Equal(expPanes[i].GetProperty("isMaximized").GetBoolean(), plan.Panes[i].IsMaximized);
+                }
+
+                JsonElement[] expSplitters = expected.GetProperty("splitters").EnumerateArray().ToArray();
+                Assert.Equal(expSplitters.Length, plan.Splitters.Count);
+                for (int i = 0; i < expSplitters.Length; i++)
+                {
+                    Assert.Equal(expSplitters[i].GetProperty("splitId").GetString(), plan.Splitters[i].SplitId);
+                    Assert.Equal(expSplitters[i].GetProperty("axis").GetString(), plan.Splitters[i].Axis.ToString());
+                    Assert.Equal(expSplitters[i].GetProperty("x").GetDouble(), plan.Splitters[i].X, 3);
+                    Assert.Equal(expSplitters[i].GetProperty("y").GetDouble(), plan.Splitters[i].Y, 3);
+                    Assert.Equal(expSplitters[i].GetProperty("width").GetDouble(), plan.Splitters[i].Width, 3);
+                    Assert.Equal(expSplitters[i].GetProperty("height").GetDouble(), plan.Splitters[i].Height, 3);
+                }
+            }
+        }
+    }
+
     private static CoreSample ParseCoreSample(JsonElement el) => new(
         Index: el.GetProperty("index").GetInt32(),
         Label: el.GetProperty("label").GetString()!,

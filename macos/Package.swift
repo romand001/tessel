@@ -8,7 +8,9 @@ let package = Package(
     ],
     products: [
         .executable(name: "Tessel", targets: ["TesselApp"]),
+        .executable(name: "tessel-agent", targets: ["TesselAgent"]),
         .library(name: "TesselCore", targets: ["TesselCore"]),
+        .library(name: "TesselMacTelemetry", targets: ["TesselMacTelemetry"]),
         .library(name: "TesselAppKit", targets: ["TesselAppKit"])
     ],
     targets: [
@@ -27,20 +29,39 @@ let package = Package(
             path: "Sources/TesselCore"
         ),
         .target(
-            name: "TesselAppKit",
+            name: "TesselMacTelemetry",
             dependencies: ["TesselCore", "CTesselSensors"],
+            path: "Sources/TesselMacTelemetry",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("Foundation"),
+                .linkedFramework("Network"),
+                .linkedFramework("Security")
+            ]
+        ),
+        .target(
+            name: "TesselAppKit",
+            dependencies: ["TesselCore", "CTesselSensors", "TesselMacTelemetry"],
             path: "Sources/TesselAppKit",
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("IOKit"),
-                .linkedFramework("CoreFoundation")
+                .linkedFramework("CoreFoundation"),
+                .linkedFramework("Network"),
+                .linkedFramework("Security")
             ]
         ),
         .executableTarget(
             name: "TesselApp",
             dependencies: ["TesselCore", "TesselAppKit"],
             path: "Sources/TesselApp"
+        ),
+        .executableTarget(
+            name: "TesselAgent",
+            dependencies: ["TesselCore", "TesselMacTelemetry"],
+            path: "Sources/TesselAgent"
         ),
         .testTarget(
             name: "TesselCoreTests",
@@ -49,7 +70,7 @@ let package = Package(
         ),
         .testTarget(
             name: "TesselAppTests",
-            dependencies: ["TesselCore", "TesselAppKit"],
+            dependencies: ["TesselCore", "TesselMacTelemetry", "TesselAppKit"],
             path: "Tests/TesselAppTests"
         )
     ]

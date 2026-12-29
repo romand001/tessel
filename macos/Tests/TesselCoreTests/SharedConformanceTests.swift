@@ -452,6 +452,212 @@ final class SharedConformanceTests: XCTestCase {
         }
     }
 
+    func testConformanceRemoteProtocol() throws {
+        let root = try Self.loadJSON("conformance-tests", "remote-protocol.json")
+        XCTAssertEqual(TesselWireConstants.protocolVersion, root["protocolVersion"] as? Int)
+        XCTAssertEqual(TesselWireConstants.defaultPort, root["defaultPort"] as? Int)
+        XCTAssertEqual(TesselWireConstants.maxFramePayloadBytes, root["maxFramePayloadBytes"] as? Int)
+
+        for prim in root["cborPrimitives"] as! [[String: Any]] {
+            let kind = prim["kind"] as! String
+            let expectedHex = prim["expectedHex"] as! String
+            let val: CborValue
+            switch kind {
+            case "null": val = .null
+            case "bool": val = .bool(prim["value"] as! Bool)
+            case "uint": val = .uint((prim["value"] as! NSNumber).uint64Value)
+            case "int": val = .fromInt64((prim["value"] as! NSNumber).int64Value)
+            case "float64": val = .float64((prim["value"] as! NSNumber).doubleValue)
+            case "text": val = .text(prim["value"] as! String)
+            case "intmap-sorted": val = .intMap([10: .text("b"), 2: .fromInt(7), 0: .bool(true)])
+            default:
+                XCTFail("Unknown CBOR primitive kind \(kind)")
+                return
+            }
+
+            let encoded = try CborCodec.encode(val)
+            XCTAssertEqual(Self.hexString(encoded), expectedHex, "Primitive \(prim["name"] ?? "")")
+            let decoded = try CborCodec.decode(encoded)
+            XCTAssertEqual(Self.hexString(try CborCodec.encode(decoded)), expectedHex)
+        }
+
+        var parsedManifest: ServerManifestMessage?
+        var parsedTick: TelemetryTickMessage?
+
+        for wf in root["wireFrames"] as! [[String: Any]] {
+            let expectedHex = wf["frameHex"] as! String
+            let raw = Self.dataFromHex(expectedHex)
+            let (header, payload) = try TesselWireCodec.decodeFrame(raw)
+            XCTAssertEqual(Int(header.rawMessageType), wf["msgType"] as? Int)
+            guard let msgType = header.messageType else {
+                XCTFail("Unknown message type \(header.rawMessageType)")
+                return
+            }
+
+            let reEncoded: Data
+            switch msgType {
+            case .clientHello: reEncoded = try TesselWireCodec.encodeClientHello(try TesselWireCodec.decodeClientHello(payload))
+            case .serverManifest:
+                let m = try TesselWireCodec.decodeServerManifest(payload)
+                parsedManifest = m
+                reEncoded = try TesselWireCodec.encodeServerManifest(m)
+            case .setCadence: reEncoded = try TesselWireCodec.encodeSetCadence(try TesselWireCodec.decodeSetCadence(payload))
+            case .telemetryTick:
+                let t = try TesselWireCodec.decodeTelemetryTick(payload)
+                parsedTick = t
+                reEncoded = try TesselWireCodec.encodeTelemetryTick(t)
+            case .processSubscribe: reEncoded = try TesselWireCodec.encodeProcessSubscribe(try TesselWireCodec.decodeProcessSubscribe(payload))
+            case .processUnsubscribe:
+                _ = try TesselWireCodec.decodeProcessUnsubscribe(payload)
+                reEncoded = try TesselWireCodec.encodeProcessUnsubscribe()
+            case .processListTick: reEncoded = try TesselWireCodec.encodeProcessListTick(try TesselWireCodec.decodeProcessListTick(payload))
+            case .singleProcessTick: reEncoded = try TesselWireCodec.encodeSingleProcessTick(try TesselWireCodec.decodeSingleProcessTick(payload))
+            case .ping: reEncoded = try TesselWireCodec.encodePing(try TesselWireCodec.decodePing(payload))
+            case .pong: reEncoded = try TesselWireCodec.encodePong(try TesselWireCodec.decodePong(payload))
+            case .error: reEncoded = try TesselWireCodec.encodeError(try TesselWireCodec.decodeError(payload))
+            }
+
+            XCTAssertEqual(Self.hexString(reEncoded), expectedHex, "Wire frame \(wf["name"] ?? "")")
+        }
+
+        let manifest = try XCTUnwrap(parsedManifest)
+        let tick = try XCTUnwrap(parsedTick)
+        let reassembled = RemoteSnapshotReassembler.reassemble(manifest: manifest, tick: tick)
+        XCTAssertEqual(reassembled.cpu.name, "AMD Ryzen 9 7950X")
+        XCTAssertEqual(reassembled.cpu.physicalCores.count, 2)
+        XCTAssertEqual(reassembled.cpu.physicalCores[0].label, "C0")
+        XCTAssertEqual(reassembled.memory.totalGB, 64.0, accuracy: 1e-6)
+        XCTAssertEqual(reassembled.storage.drives[0].name, "nvme0n1")
+        XCTAssertEqual(reassembled.powerCooling.fans[0].name, "CPU Fan")
+
+        let compat = root["unknownKeyForwardCompat"] as! [String: Any]
+        let pong = try TesselWireCodec.decodePong(Self.dataFromHex(compat["payloadHex"] as! String))
+        XCTAssertEqual(pong.seq, (compat["expectedSeq"] as! NSNumber).uint64Value)
+        XCTAssertEqual(pong.sentUnixMs, (compat["expectedSentUnixMs"] as! NSNumber).int64Value)
+
+        for bad in root["invalidInputs"] as! [[String: Any]] {
+            let kind = bad["kind"] as! String
+            let bytes = Self.dataFromHex(bad["hex"] as! String)
+            if kind == "cbor" {
+                XCTAssertThrowsError(try CborCodec.decode(bytes), "Expected CBOR error for \(bad["name"] ?? "")")
+            } else {
+                XCTAssertThrowsError(try TesselWireCodec.decodeFrame(bytes), "Expected frame error for \(bad["name"] ?? "")")
+            }
+        }
+
+        for ep in root["endpointCases"] as! [[String: Any]] {
+            let parsed = RemoteEndpointHelpers.parseEndpoint(ep["input"] as? String)
+            let expectedValid = ep["valid"] as! Bool
+            XCTAssertEqual(parsed != nil, expectedValid)
+            if let parsed, expectedValid {
+                XCTAssertEqual(parsed.host, ep["host"] as? String)
+                XCTAssertEqual(parsed.port, ep["port"] as? Int)
+            }
+        }
+
+        let expectedBackoff = root["reconnectBackoffMs"] as! [Int]
+        for (i, exp) in expectedBackoff.enumerated() {
+            XCTAssertEqual(RemoteEndpointHelpers.computeReconnectBackoffMs(attempt: i), exp)
+        }
+
+        let fp = root["fingerprintNormalize"] as! [String: Any]
+        XCTAssertEqual(RemoteEndpointHelpers.normalizeFingerprint(fp["input"] as? String), fp["expected"] as? String)
+        XCTAssertEqual(RemoteEndpointHelpers.normalizeFingerprint(fp["compactInput"] as? String), fp["expected"] as? String)
+    }
+
+    func testConformancePaneWorkspace() throws {
+        let root = try Self.loadJSON("conformance-tests", "pane-workspace.json")
+        XCTAssertEqual(PaneWorkspaceEngine.minSplitRatio, root["minSplitRatio"] as! Double, accuracy: 1e-6)
+        XCTAssertEqual(PaneWorkspaceEngine.maxSplitRatio, root["maxSplitRatio"] as! Double, accuracy: 1e-6)
+        XCTAssertEqual(PaneWorkspaceEngine.splitterThickness, root["splitterThickness"] as! Double, accuracy: 1e-6)
+        XCTAssertEqual(PaneWorkspaceEngine.paneHeaderHeight, root["paneHeaderHeight"] as! Double, accuracy: 1e-6)
+
+        for scenario in root["scenarios"] as! [[String: Any]] {
+            let w = scenario["viewportWidth"] as! Double
+            let h = scenario["viewportHeight"] as! Double
+            var state = WorkspaceState.createDefaultLocal()
+
+            for step in scenario["steps"] as! [[String: Any]] {
+                let op = step["op"] as! String
+                switch op {
+                case "init":
+                    state = .createDefaultLocal()
+                case "open":
+                    state = PaneWorkspaceEngine.openOrFocusDevice(
+                        state: state,
+                        deviceId: step["deviceId"] as! String,
+                        viewportWidth: w,
+                        viewportHeight: h,
+                        invertAxis: step["invertAxis"] as! Bool
+                    )
+                case "focusDir":
+                    let dir = PaneDirection(rawValue: step["direction"] as! String)!
+                    state = PaneWorkspaceEngine.focusDirection(state: state, direction: dir, viewportWidth: w, viewportHeight: h)
+                case "moveStructural":
+                    let dir = PaneDirection(rawValue: step["direction"] as! String)!
+                    state = PaneWorkspaceEngine.moveStructural(state: state, direction: dir, viewportWidth: w, viewportHeight: h)
+                case "resizeFocused":
+                    state = PaneWorkspaceEngine.resizeFocused(state: state, deltaRatio: step["delta"] as! Double)
+                case "toggleMaximize":
+                    state = PaneWorkspaceEngine.toggleMaximize(state: state)
+                case "closeFocused":
+                    state = PaneWorkspaceEngine.closeFocusedPane(state: state)
+                default:
+                    XCTFail("Unknown workspace op \(op)")
+                    return
+                }
+
+                let expected = step["expected"] as! [String: Any]
+                XCTAssertEqual(state.focusedPaneId, expected["focusedPaneId"] as? String)
+                XCTAssertEqual(state.maximizedPaneId, expected["maximizedPaneId"] as? String)
+                XCTAssertEqual(state.showPaneHeaders, expected["showPaneHeaders"] as? Bool)
+
+                let plan = PaneWorkspaceEngine.computeLayout(state: state, width: w, height: h)
+                let expPanes = expected["panes"] as! [[String: Any]]
+                XCTAssertEqual(plan.panes.count, expPanes.count)
+                for (actual, exp) in zip(plan.panes, expPanes) {
+                    XCTAssertEqual(actual.paneId, exp["paneId"] as? String)
+                    XCTAssertEqual(actual.deviceId, exp["deviceId"] as? String)
+                    XCTAssertEqual(actual.x, exp["x"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.y, exp["y"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.width, exp["width"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.height, exp["height"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.isFocused, exp["isFocused"] as? Bool)
+                    XCTAssertEqual(actual.isMaximized, exp["isMaximized"] as? Bool)
+                }
+
+                let expSplitters = expected["splitters"] as! [[String: Any]]
+                XCTAssertEqual(plan.splitters.count, expSplitters.count)
+                for (actual, exp) in zip(plan.splitters, expSplitters) {
+                    XCTAssertEqual(actual.splitId, exp["splitId"] as? String)
+                    XCTAssertEqual(actual.axis.rawValue, exp["axis"] as? String)
+                    XCTAssertEqual(actual.x, exp["x"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.y, exp["y"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.width, exp["width"] as! Double, accuracy: 1e-3)
+                    XCTAssertEqual(actual.height, exp["height"] as! Double, accuracy: 1e-3)
+                }
+            }
+        }
+    }
+
+    private static func hexString(_ data: Data) -> String {
+        data.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func dataFromHex(_ hex: String) -> Data {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(hex.count / 2)
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            if let b = UInt8(hex[idx..<next], radix: 16) {
+                bytes.append(b)
+            }
+            idx = next
+        }
+        return Data(bytes)
+    }
+
     private func parseCoreSample(_ dict: [String: Any]) -> CoreSample {
         CoreSample(
             index: dict["index"] as! Int,

@@ -9,7 +9,8 @@ namespace Tessel.App.ViewModels;
 /// </summary>
 public sealed class ProcessDetailViewModel : ObservableObject
 {
-    private readonly IProcessTelemetryProvider _processProvider;
+    private IProcessTelemetryProvider _processProvider;
+    private string _targetDeviceName = string.Empty;
 
     private ProcessMetricsSnapshot? _lastKnown;
     private int _pid;
@@ -44,6 +45,29 @@ public sealed class ProcessDetailViewModel : ObservableObject
     }
 
     public ProcessMetricsSnapshot? LastKnownSnapshot => _lastKnown;
+
+    public string TargetDeviceName
+    {
+        get => _targetDeviceName;
+        private set
+        {
+            if (SetProperty(ref _targetDeviceName, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(HasTargetDeviceLabel));
+            }
+        }
+    }
+
+    public bool HasTargetDeviceLabel => !string.IsNullOrWhiteSpace(_targetDeviceName);
+
+    /// <summary>
+    /// Re-scopes the Process Detail modal to a different pane's process provider (local or remote).
+    /// </summary>
+    public void SetProcessSource(IProcessTelemetryProvider provider, string? targetDeviceName)
+    {
+        _processProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+        TargetDeviceName = targetDeviceName ?? string.Empty;
+    }
 
     public int Pid
     {

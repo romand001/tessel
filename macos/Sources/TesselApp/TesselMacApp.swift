@@ -3,12 +3,14 @@ import SwiftUI
 import TesselAppKit
 import TesselCore
 
-/// Native macOS SwiftUI entry point supporting both live unprivileged telemetry and `--mock-snapshot <name>` mode.
+/// Native macOS SwiftUI entry point supporting live multi-pane monitoring, Bonjour discovery,
+/// Keychain credential storage, and `--mock-snapshot <name>` deterministic verification mode.
 @main
 struct TesselMacApp: App {
-    @StateObject private var viewModel: DashboardViewModel
+    @StateObject private var workspace: WorkspaceViewModel
 
     init() {
+        let settingsStore = SettingsStore()
         let args = CommandLine.arguments
         if let idx = args.firstIndex(of: "--mock-snapshot"), idx + 1 < args.count {
             let nameOrPath = args[idx + 1]
@@ -17,11 +19,20 @@ struct TesselMacApp: App {
                 let vm = DashboardViewModel(
                     telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
                     processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
-                    settingsStore: SettingsStore(),
+                    settingsStore: settingsStore,
                     autoStartPolling: false
                 )
                 vm.applyTelemetrySnapshot(fixture.snapshot)
-                _viewModel = StateObject(wrappedValue: vm)
+                let ws = WorkspaceViewModel(
+                    localDashboard: vm,
+                    settingsStore: settingsStore,
+                    credentialStore: InMemoryCredentialStore(),
+                    discoveryService: NullDeviceDiscoveryService(),
+                    clientFactory: DefaultMacRemoteAgentClientFactory(),
+                    startDiscovery: false,
+                    restoreSavedLayout: false
+                )
+                _workspace = StateObject(wrappedValue: ws)
                 return
             }
         }
@@ -29,34 +40,51 @@ struct TesselMacApp: App {
         let vm = DashboardViewModel(
             telemetryProvider: MacOsTelemetryProvider(),
             processProvider: MacOsProcessTelemetryProvider(),
-            settingsStore: SettingsStore(),
+            settingsStore: settingsStore,
             autoStartPolling: true
         )
-        _viewModel = StateObject(wrappedValue: vm)
+        let ws = WorkspaceViewModel(
+            localDashboard: vm,
+            settingsStore: settingsStore,
+            credentialStore: KeychainCredentialStore(),
+            discoveryService: BonjourDeviceDiscoveryService(),
+            clientFactory: DefaultMacRemoteAgentClientFactory(),
+            startDiscovery: true,
+            restoreSavedLayout: true
+        )
+        _workspace = StateObject(wrappedValue: ws)
     }
 
     var body: some Scene {
         WindowGroup(ObsidianDesignTokens.appName) {
-            MainWindowView(viewModel: viewModel)
+            MainWindowView(workspace: workspace)
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            // Note: Keyboard shortcuts are handled centrally by MainWindowView's local NSEvent monitor
+            // to avoid double-firing menu shortcuts while preserving menu-bar discoverability.
             CommandMenu("Tessel") {
-                Button("Open Process Picker") {
-                    Task { await viewModel.openProcessPicker() }
+                Button("Open Device Selector (⌘N)") {
+                    workspace.openDeviceSelector()
                 }
-                .keyboardShortcut("p", modifiers: .command)
-
-                Button(viewModel.alwaysOnTop ? "Disable Always on Top" : "Enable Always on Top") {
-                    viewModel.toggleAlwaysOnTop()
+                Button("Open Process Picker (⌘P)") {
+                    Task { await workspace.openProcessPicker() }
                 }
-                .keyboardShortcut("t", modifiers: .command)
+                Button(workspace.alwaysOnTop ? "Disable Always on Top (⌘T)" : "Enable Always on Top (⌘T)") {
+                    workspace.toggleAlwaysOnTop()
+                }
+                Button("Toggle Maximize Focused Pane (⌘E)") {
+                    workspace.toggleMaximizeFocusedPane()
+                }
+                Button("Close Focused Pane (⌘W)") {
+                    workspace.closeFocusedPane()
+                }
 
                 Divider()
 
-                Button("Sampling: 0.5s") { viewModel.setSamplingInterval(AppSettings.fastIntervalMs) }
-                Button("Sampling: 1s") { viewModel.setSamplingInterval(AppSettings.defaultIntervalMs) }
-                Button("Sampling: 2s") { viewModel.setSamplingInterval(AppSettings.slowIntervalMs) }
+                Button("Sampling: 0.5s") { workspace.setSamplingInterval(AppSettings.fastIntervalMs) }
+                Button("Sampling: 1s") { workspace.setSamplingInterval(AppSettings.defaultIntervalMs) }
+                Button("Sampling: 2s") { workspace.setSamplingInterval(AppSettings.slowIntervalMs) }
             }
         }
     }

@@ -101,7 +101,9 @@ public final class SettingsStore: SettingsStoring {
             windowHeight: clamped.height,
             alwaysOnTop: loaded.alwaysOnTop,
             samplingIntervalMs: AppSettings.normalizeSamplingIntervalMs(loaded.samplingIntervalMs),
-            coreDisplayMode: loaded.coreDisplayMode
+            coreDisplayMode: loaded.coreDisplayMode,
+            savedRemoteDevices: AppSettings.normalizeSavedRemoteDevices(loaded.savedRemoteDevices),
+            workspaceLayout: loaded.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) }
         )
     }
 
@@ -118,7 +120,9 @@ public final class SettingsStore: SettingsStoring {
             windowHeight: safeHeight,
             alwaysOnTop: source.alwaysOnTop,
             samplingIntervalMs: AppSettings.normalizeSamplingIntervalMs(source.samplingIntervalMs),
-            coreDisplayMode: source.coreDisplayMode
+            coreDisplayMode: source.coreDisplayMode,
+            savedRemoteDevices: AppSettings.normalizeSavedRemoteDevices(source.savedRemoteDevices),
+            workspaceLayout: source.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) }
         )
     }
 

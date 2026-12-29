@@ -27,5 +27,8 @@ packaging/Output/
 macos/.build/
 .swiftpm/
 
+# Linux Rust agent
+agent/linux/target/
+
 # Local agent skills
 .agents/

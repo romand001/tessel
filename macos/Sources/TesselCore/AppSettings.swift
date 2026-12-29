@@ -6,6 +6,33 @@ public enum CoreDisplayMode: String, Codable, Equatable, Sendable, CaseIterable 
     case logical = "Logical"
 }
 
+/// Persisted metadata for a paired remote Tessel agent (tokens live in macOS Keychain, never in settings.json).
+public struct SavedRemoteDevice: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { deviceId }
+    public var deviceId: String
+    public var displayName: String
+    public var host: String
+    public var port: Int
+    public var certificateFingerprintSha256: String
+    public var osKind: String?
+
+    public init(
+        deviceId: String,
+        displayName: String,
+        host: String,
+        port: Int = TesselWireConstants.defaultPort,
+        certificateFingerprintSha256: String,
+        osKind: String? = nil
+    ) {
+        self.deviceId = deviceId
+        self.displayName = displayName
+        self.host = host
+        self.port = (port >= 1 && port <= 65535) ? port : TesselWireConstants.defaultPort
+        self.certificateFingerprintSha256 = RemoteEndpointHelpers.normalizeFingerprint(certificateFingerprintSha256)
+        self.osKind = osKind
+    }
+}
+
 /// User preferences persisted locally between launches.
 public struct AppSettings: Codable, Equatable, Sendable {
     public static let fastIntervalMs: Int = 500
@@ -19,6 +46,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var alwaysOnTop: Bool
     public var samplingIntervalMs: Int
     public var coreDisplayMode: CoreDisplayMode
+    public var savedRemoteDevices: [SavedRemoteDevice]
+    public var workspaceLayout: WorkspaceState?
+
+    private enum CodingKeys: String, CodingKey {
+        case windowLeft, windowTop, windowWidth, windowHeight, alwaysOnTop, samplingIntervalMs, coreDisplayMode
+        case savedRemoteDevices, workspaceLayout
+    }
 
     public init(
         windowLeft: Double? = nil,
@@ -27,7 +61,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         windowHeight: Double = 780,
         alwaysOnTop: Bool = false,
         samplingIntervalMs: Int = AppSettings.defaultIntervalMs,
-        coreDisplayMode: CoreDisplayMode = .physical
+        coreDisplayMode: CoreDisplayMode = .physical,
+        savedRemoteDevices: [SavedRemoteDevice] = [],
+        workspaceLayout: WorkspaceState? = nil
     ) {
         self.windowLeft = windowLeft
         self.windowTop = windowTop
@@ -36,6 +72,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.alwaysOnTop = alwaysOnTop
         self.samplingIntervalMs = samplingIntervalMs
         self.coreDisplayMode = coreDisplayMode
+        self.savedRemoteDevices = savedRemoteDevices
+        self.workspaceLayout = workspaceLayout
+    }
+
+    /// Backward-compatible decoder so existing pre-workspace `settings.json` files load cleanly.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.windowLeft = try c.decodeIfPresent(Double.self, forKey: .windowLeft)
+        self.windowTop = try c.decodeIfPresent(Double.self, forKey: .windowTop)
+        self.windowWidth = try c.decodeIfPresent(Double.self, forKey: .windowWidth) ?? 1240
+        self.windowHeight = try c.decodeIfPresent(Double.self, forKey: .windowHeight) ?? 780
+        self.alwaysOnTop = try c.decodeIfPresent(Bool.self, forKey: .alwaysOnTop) ?? false
+        self.samplingIntervalMs = try c.decodeIfPresent(Int.self, forKey: .samplingIntervalMs) ?? AppSettings.defaultIntervalMs
+        self.coreDisplayMode = try c.decodeIfPresent(CoreDisplayMode.self, forKey: .coreDisplayMode) ?? .physical
+        self.savedRemoteDevices = try c.decodeIfPresent([SavedRemoteDevice].self, forKey: .savedRemoteDevices) ?? []
+        self.workspaceLayout = try c.decodeIfPresent(WorkspaceState.self, forKey: .workspaceLayout)
     }
 
     /// Normalizes a persisted or requested interval to one of the supported cadences (500, 1000, 2000 ms).
@@ -43,6 +95,29 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if ms <= 750 { return fastIntervalMs }
         if ms >= 1500 { return slowIntervalMs }
         return defaultIntervalMs
+    }
+
+    /// Sanitizes saved remote device metadata (deduplicating by deviceId and normalizing port/fingerprint).
+    public static func normalizeSavedRemoteDevices(_ devices: [SavedRemoteDevice]) -> [SavedRemoteDevice] {
+        var result: [SavedRemoteDevice] = []
+        var seen = Set<String>()
+        for d in devices {
+            let id = d.deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+            let host = d.host.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !id.isEmpty, !host.isEmpty, id != PaneWorkspaceEngine.localDeviceId, seen.insert(id).inserted else {
+                continue
+            }
+            let display = d.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            result.append(SavedRemoteDevice(
+                deviceId: id,
+                displayName: display.isEmpty ? host : display,
+                host: host,
+                port: d.port,
+                certificateFingerprintSha256: d.certificateFingerprintSha256,
+                osKind: d.osKind
+            ))
+        }
+        return result
     }
 }
 

@@ -125,8 +125,12 @@ public struct ProcessRowItem: Identifiable, Equatable, Sendable {
 /// ViewModel for the keyboard-first Process Picker modal (`Cmd+P`).
 @MainActor
 public final class ProcessPickerViewModel: ObservableObject {
-    private let processProvider: ProcessTelemetryProviding
+    private var processProvider: ProcessTelemetryProviding
     private var allProcesses: [ProcessMetricsSnapshot] = []
+
+    @Published public var targetDeviceName: String = ""
+    public var hasTargetDeviceLabel: Bool { !targetDeviceName.isEmpty }
+    public var targetDeviceBadgeText: String { hasTargetDeviceLabel ? "PROCESSES · \(targetDeviceName)" : "" }
 
     @Published public var searchQuery: String = "" {
         didSet {
@@ -145,6 +149,15 @@ public final class ProcessPickerViewModel: ObservableObject {
 
     public init(processProvider: ProcessTelemetryProviding) {
         self.processProvider = processProvider
+    }
+
+    public func setProcessSource(_ provider: ProcessTelemetryProviding, targetDeviceName: String?) {
+        self.processProvider = provider
+        self.targetDeviceName = targetDeviceName ?? ""
+        self.allProcesses = []
+        self.totalProcessCount = 0
+        self.filteredProcesses = []
+        self.selectedPid = nil
     }
 
     public func refresh() async {
@@ -219,9 +232,11 @@ public final class ProcessPickerViewModel: ObservableObject {
 /// ViewModel for the read-only live Process Detail modal (`Enter`).
 @MainActor
 public final class ProcessDetailViewModel: ObservableObject {
-    private let processProvider: ProcessTelemetryProviding
+    private var processProvider: ProcessTelemetryProviding
     private var targetPid: Int?
     private var lastKnown: ProcessMetricsSnapshot?
+
+    @Published public private(set) var targetDeviceName: String = ""
 
     @Published public private(set) var name: String = TelemetryFormatter.unavailable
     @Published public private(set) var pidText: String = TelemetryFormatter.unavailable
@@ -241,6 +256,11 @@ public final class ProcessDetailViewModel: ObservableObject {
 
     public init(processProvider: ProcessTelemetryProviding) {
         self.processProvider = processProvider
+    }
+
+    public func setProcessSource(_ provider: ProcessTelemetryProviding, targetDeviceName: String?) {
+        self.processProvider = provider
+        self.targetDeviceName = targetDeviceName ?? ""
     }
 
     public func load(pid: Int, known: ProcessMetricsSnapshot?) async {
@@ -293,6 +313,7 @@ public final class ProcessDetailViewModel: ObservableObject {
 @MainActor
 public final class DashboardViewModel: ObservableObject {
     private let telemetryProvider: TelemetryProviding
+    public let localProcessProvider: ProcessTelemetryProviding
     private let settingsStore: SettingsStoring
     private var pollingTask: Task<Void, Never>?
     private var latestSnapshot: SystemTelemetrySnapshot?
@@ -412,6 +433,7 @@ public final class DashboardViewModel: ObservableObject {
         autoStartPolling: Bool = true
     ) {
         self.telemetryProvider = telemetryProvider
+        self.localProcessProvider = processProvider
         self.settingsStore = settingsStore
 
         var loaded = settingsStore.load()
@@ -477,6 +499,14 @@ public final class DashboardViewModel: ObservableObject {
             stopPolling()
             startPolling()
         }
+    }
+
+    public func syncCadenceFromWorkspace(_ ms: Int) {
+        let normalized = AppSettings.normalizeSamplingIntervalMs(ms)
+        samplingIntervalMs = normalized
+        settings.samplingIntervalMs = normalized
+        historyStore.resizeForInterval(normalized)
+        refreshHistoriesFromStore()
     }
 
     public func toggleAlwaysOnTop() {

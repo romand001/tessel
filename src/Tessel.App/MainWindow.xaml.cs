@@ -8,43 +8,50 @@ using Tessel.Core;
 namespace Tessel.App;
 
 /// <summary>
-/// Frameless Obsidian Telemetry main window with custom 32px titlebar, adaptive layout switching,
-/// global keyboard routing, and virtual-screen-clamped geometry persistence.
+/// Frameless Obsidian Telemetry main window with custom 32px titlebar, adaptive single- or multi-pane
+/// split-tree workspace, global keyboard routing, and virtual-screen-clamped geometry persistence.
 /// </summary>
 public partial class MainWindow : Window
 {
+    private readonly WorkspaceViewModel _workspace;
     private readonly DashboardViewModel _viewModel;
-    private readonly bool _ownsViewModel;
+    private readonly bool _ownsWorkspace;
     private Rect _lastNormalBounds;
 
     public MainWindow()
-        : this(CreateDefaultViewModel(), ownsViewModel: true)
+        : this(CreateDefaultWorkspace(), ownsWorkspace: true)
     {
     }
 
     public MainWindow(DashboardViewModel viewModel)
-        : this(viewModel, ownsViewModel: false)
+        : this(CreateSingleDeviceWrapper(viewModel), ownsWorkspace: true)
     {
     }
 
-    private MainWindow(DashboardViewModel viewModel, bool ownsViewModel)
+    public MainWindow(WorkspaceViewModel workspace)
+        : this(workspace, ownsWorkspace: false)
     {
-        _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
-        _ownsViewModel = ownsViewModel;
+    }
+
+    private MainWindow(WorkspaceViewModel workspace, bool ownsWorkspace)
+    {
+        _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
+        _viewModel = workspace.LocalDashboard;
+        _ownsWorkspace = ownsWorkspace;
 
         EnsureThemeLoaded();
         InitializeComponent();
 
-        DataContext = _viewModel;
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        DataContext = _workspace;
+        _workspace.PropertyChanged += OnWorkspacePropertyChanged;
 
         // Restore saved bounds clamped safely to current virtual desktop
         WindowStartupLocation = WindowStartupLocation.Manual;
         WindowBounds clamped = WindowBoundsClamper.Clamp(
-            _viewModel.Settings.WindowLeft,
-            _viewModel.Settings.WindowTop,
-            _viewModel.Settings.WindowWidth,
-            _viewModel.Settings.WindowHeight,
+            _workspace.Settings.WindowLeft,
+            _workspace.Settings.WindowTop,
+            _workspace.Settings.WindowWidth,
+            _workspace.Settings.WindowHeight,
             SystemParameters.VirtualScreenLeft,
             SystemParameters.VirtualScreenTop,
             SystemParameters.VirtualScreenWidth,
@@ -56,19 +63,23 @@ public partial class MainWindow : Window
         Height = clamped.Height;
         _lastNormalBounds = new Rect(clamped.Left, clamped.Top, clamped.Width, clamped.Height);
 
-        Topmost = _viewModel.AlwaysOnTop;
-        _viewModel.UpdateViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
+        Topmost = _workspace.AlwaysOnTop;
+        _workspace.UpdateWindowViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
 
         LocationChanged += OnWindowBoundsChanged;
         SizeChanged += OnWindowSizeChanged;
         Closing += OnWindowClosing;
 
+        DeviceSelectorOverlay.ItemActivated += OnDeviceSelectorItemActivated;
+        DeviceSelectorOverlay.ConfirmPairingRequested += OnDeviceSelectorConfirmPairing;
+        DeviceSelectorOverlay.CloseRequested += OnModalCloseRequested;
         ProcessPickerOverlay.ProcessSelected += OnPickerProcessSelected;
         ProcessPickerOverlay.CloseRequested += OnModalCloseRequested;
         ProcessDetailOverlay.CloseRequested += OnModalCloseRequested;
     }
 
     public DashboardViewModel ViewModel => _viewModel;
+    public WorkspaceViewModel Workspace => _workspace;
 
     private void EnsureThemeLoaded()
     {
@@ -81,20 +92,44 @@ public partial class MainWindow : Window
         }
     }
 
-    private static DashboardViewModel CreateDefaultViewModel()
+    private static WorkspaceViewModel CreateDefaultWorkspace()
     {
-        return new DashboardViewModel(
-            new CompositeTelemetryProvider(),
-            new ProcessTelemetryProvider(),
-            new SettingsStore(),
-            autoStartPolling: true);
+        var telemetry = new CompositeTelemetryProvider();
+        var processes = new ProcessTelemetryProvider();
+        var settings = new SettingsStore();
+        var dashboard = new DashboardViewModel(telemetry, processes, settings, autoStartPolling: true);
+        return new WorkspaceViewModel(
+            dashboard,
+            processes,
+            settings,
+            new DpapiCredentialStore(),
+            new UdpMdnsDiscoveryService(),
+            new DefaultRemoteAgentClientFactory(),
+            ownsLocalDashboard: true,
+            startDiscovery: true,
+            restoreSavedLayout: true);
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private static WorkspaceViewModel CreateSingleDeviceWrapper(DashboardViewModel viewModel)
     {
-        if (e.PropertyName == nameof(DashboardViewModel.AlwaysOnTop))
+        ArgumentNullException.ThrowIfNull(viewModel);
+        return new WorkspaceViewModel(
+            viewModel,
+            viewModel.ProcessProvider,
+            new DelegateSettingsStore(viewModel.Settings),
+            new InMemoryCredentialStore(),
+            new NullDeviceDiscoveryService(),
+            new DefaultRemoteAgentClientFactory(),
+            ownsLocalDashboard: false,
+            startDiscovery: false,
+            restoreSavedLayout: false);
+    }
+
+    private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(WorkspaceViewModel.AlwaysOnTop))
         {
-            Topmost = _viewModel.AlwaysOnTop;
+            Topmost = _workspace.AlwaysOnTop;
         }
     }
 
@@ -106,7 +141,7 @@ public partial class MainWindow : Window
     private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
         CaptureNormalBounds();
-        _viewModel.UpdateViewportSize(e.NewSize.Width, Math.Max(1.0, e.NewSize.Height - 34.0));
+        _workspace.UpdateWindowViewportSize(e.NewSize.Width, Math.Max(1.0, e.NewSize.Height - 34.0));
     }
 
     private void CaptureNormalBounds()
@@ -139,12 +174,12 @@ public partial class MainWindow : Window
             boundsToSave = RestoreBounds;
         }
 
-        _viewModel.SaveWindowBounds(boundsToSave.Left, boundsToSave.Top, boundsToSave.Width, boundsToSave.Height);
-        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _workspace.SaveWindowBounds(boundsToSave.Left, boundsToSave.Top, boundsToSave.Width, boundsToSave.Height);
+        _workspace.PropertyChanged -= OnWorkspacePropertyChanged;
 
-        if (_ownsViewModel)
+        if (_ownsWorkspace)
         {
-            _viewModel.Dispose();
+            _workspace.Dispose();
         }
     }
 
@@ -153,39 +188,149 @@ public partial class MainWindow : Window
         Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys modifiers = Keyboard.Modifiers;
 
-        if (modifiers.HasFlag(ModifierKeys.Control) && actualKey == Key.P)
+        // Ctrl+T: Always-on-Top (preserved unchanged)
+        if (modifiers == ModifierKeys.Control && actualKey == Key.T)
         {
             e.Handled = true;
-            await _viewModel.OpenProcessPickerAsync();
+            _workspace.ToggleAlwaysOnTop();
+            return;
+        }
+
+        // Ctrl+N: Device Selector / launch new pane
+        if (modifiers == ModifierKeys.Control && actualKey == Key.N)
+        {
+            e.Handled = true;
+            _workspace.OpenDeviceSelector();
+            DeviceSelectorOverlay.FocusInput();
+            return;
+        }
+
+        // Ctrl+P: Process Picker scoped to currently focused pane
+        if (modifiers == ModifierKeys.Control && actualKey == Key.P)
+        {
+            e.Handled = true;
+            await _workspace.OpenProcessPickerAsync();
             ProcessPickerOverlay.FocusSearchInput();
             return;
         }
 
-        if (modifiers.HasFlag(ModifierKeys.Control) && actualKey == Key.T)
+        // Modal dismissal takes strict priority over pane close
+        if (_workspace.IsAnyModalOpen)
         {
-            e.Handled = true;
-            _viewModel.ToggleAlwaysOnTop();
+            if (actualKey == Key.Escape || (modifiers == ModifierKeys.Control && actualKey == Key.W))
+            {
+                e.Handled = true;
+                _workspace.CloseActiveModal();
+                if (!_workspace.IsAnyModalOpen) Focus();
+                else if (_workspace.IsDeviceSelectorOpen) DeviceSelectorOverlay.FocusInput();
+            }
             return;
         }
 
-        if (_viewModel.IsAnyModalOpen &&
-            (actualKey == Key.Escape || (modifiers.HasFlag(ModifierKeys.Control) && actualKey == Key.W)))
+        // Multi-pane shortcuts (only when no modal is open)
+        if (modifiers == ModifierKeys.Control && actualKey == Key.W)
         {
             e.Handled = true;
-            _viewModel.CloseActiveModal();
+            _workspace.CloseFocusedPane();
+            return;
+        }
+
+        if (modifiers == ModifierKeys.Control && actualKey == Key.E)
+        {
+            e.Handled = true;
+            _workspace.ToggleMaximizeFocusedPane();
+            return;
+        }
+
+        // Alt+Shift+Arrows (structural move) MUST be checked before Alt+Arrows (focus)
+        if (modifiers.HasFlag(ModifierKeys.Alt) && modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            PaneDirection? moveDir = MapArrowToDirection(actualKey);
+            if (moveDir is PaneDirection dir)
+            {
+                e.Handled = true;
+                _workspace.MoveFocusedPane(dir);
+                return;
+            }
+        }
+
+        if (modifiers == ModifierKeys.Alt)
+        {
+            PaneDirection? focusDir = MapArrowToDirection(actualKey);
+            if (focusDir is PaneDirection dir)
+            {
+                e.Handled = true;
+                _workspace.FocusDirection(dir);
+                return;
+            }
+
+            if (actualKey is Key.OemPlus or Key.Add)
+            {
+                e.Handled = true;
+                _workspace.ResizeFocusedPane(PaneWorkspaceEngine.DefaultResizeStep);
+                return;
+            }
+
+            if (actualKey is Key.OemMinus or Key.Subtract)
+            {
+                e.Handled = true;
+                _workspace.ResizeFocusedPane(-PaneWorkspaceEngine.DefaultResizeStep);
+                return;
+            }
+        }
+    }
+
+    private static PaneDirection? MapArrowToDirection(Key key) => key switch
+    {
+        Key.Left => PaneDirection.Left,
+        Key.Right => PaneDirection.Right,
+        Key.Up => PaneDirection.Up,
+        Key.Down => PaneDirection.Down,
+        _ => null
+    };
+
+    private async void OnDeviceSelectorItemActivated(object? sender, (DeviceSelectorItemViewModel Item, bool InvertAxis) args)
+    {
+        await _workspace.ActivateDeviceSelectorItemAsync(args.Item, args.InvertAxis);
+        if (_workspace.IsDeviceSelectorOpen)
+        {
+            DeviceSelectorOverlay.FocusInput();
+        }
+        else
+        {
             Focus();
+        }
+    }
+
+    private async void OnDeviceSelectorConfirmPairing(object? sender, EventArgs e)
+    {
+        bool ok = await _workspace.ConfirmInlinePairingAsync();
+        if (ok)
+        {
+            Focus();
+        }
+        else
+        {
+            DeviceSelectorOverlay.FocusInput();
         }
     }
 
     private async void OnPickerProcessSelected(object? sender, int pid)
     {
-        await _viewModel.OpenProcessDetailAsync(pid);
+        await _workspace.OpenProcessDetailAsync(pid);
     }
 
     private void OnModalCloseRequested(object? sender, EventArgs e)
     {
-        _viewModel.CloseActiveModal();
-        Focus();
+        _workspace.CloseActiveModal();
+        if (!_workspace.IsAnyModalOpen)
+        {
+            Focus();
+        }
+        else if (_workspace.IsDeviceSelectorOpen)
+        {
+            DeviceSelectorOverlay.FocusInput();
+        }
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e)
@@ -203,5 +348,11 @@ public partial class MainWindow : Window
     private void OnCloseClick(object sender, RoutedEventArgs e)
     {
         Close();
+    }
+
+    private sealed class DelegateSettingsStore(AppSettings settings) : ISettingsStore
+    {
+        public AppSettings Load() => settings;
+        public void Save(AppSettings _) { }
     }
 }

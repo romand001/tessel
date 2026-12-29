@@ -1,0 +1,927 @@
+{
+  "minSplitRatio": 0.15,
+  "maxSplitRatio": 0.85,
+  "splitterThickness": 4,
+  "paneHeaderHeight": 22,
+  "scenarios": [
+    {
+      "name": "three-pane-open-dedupe-resize-maximize-close",
+      "viewportWidth": 1200,
+      "viewportHeight": 800,
+      "steps": [
+        {
+          "op": "init",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": false,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "remote:nas",
+          "invertAxis": false,
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "local",
+          "invertAxis": false,
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "focusDir",
+          "direction": "Right",
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "remote:mac",
+          "invertAxis": false,
+          "expected": {
+            "focusedPaneId": "pane-3",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 398,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:mac",
+                "x": 602,
+                "y": 402,
+                "width": 598,
+                "height": 398,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              },
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 602,
+                "y": 398,
+                "width": 598,
+                "height": 4
+              }
+            ]
+          }
+        },
+        {
+          "op": "resizeFocused",
+          "delta": 0.05,
+          "expected": {
+            "focusedPaneId": "pane-3",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 358.2,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:mac",
+                "x": 602,
+                "y": 362.2,
+                "width": 598,
+                "height": 437.8,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              },
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 602,
+                "y": 358.2,
+                "width": 598,
+                "height": 4
+              }
+            ]
+          }
+        },
+        {
+          "op": "toggleMaximize",
+          "expected": {
+            "focusedPaneId": "pane-3",
+            "maximizedPaneId": "pane-3",
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:mac",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": true
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "focusDir",
+          "direction": "Left",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 358.2,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:mac",
+                "x": 602,
+                "y": 362.2,
+                "width": 598,
+                "height": 437.8,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              },
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 602,
+                "y": 358.2,
+                "width": 598,
+                "height": 4
+              }
+            ]
+          }
+        },
+        {
+          "op": "closeFocused",
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:nas",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 358.2,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:mac",
+                "x": 0,
+                "y": 362.2,
+                "width": 1200,
+                "height": 437.8,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 358.2,
+                "width": 1200,
+                "height": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "structural-move-swap-and-cross-axis",
+      "viewportWidth": 1200,
+      "viewportHeight": 800,
+      "steps": [
+        {
+          "op": "init",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": false,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "remote:srv",
+          "invertAxis": false,
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 602,
+                "y": 0,
+                "width": 598,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 598,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "resizeFocused",
+          "delta": 0.1,
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 478.4,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 482.4,
+                "y": 0,
+                "width": 717.6,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 478.4,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "moveStructural",
+          "direction": "Left",
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 0,
+                "y": 0,
+                "width": 717.6,
+                "height": 800,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 721.6,
+                "y": 0,
+                "width": 478.4,
+                "height": 800,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 717.6,
+                "y": 0,
+                "width": 4,
+                "height": 800
+              }
+            ]
+          }
+        },
+        {
+          "op": "moveStructural",
+          "direction": "Up",
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 398,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 402,
+                "width": 1200,
+                "height": 398,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 398,
+                "width": 1200,
+                "height": 4
+              }
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "remote:pi",
+          "invertAxis": true,
+          "expected": {
+            "focusedPaneId": "pane-3",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 197,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:pi",
+                "x": 0,
+                "y": 201,
+                "width": 1200,
+                "height": 197,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 402,
+                "width": 1200,
+                "height": 398,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 398,
+                "width": 1200,
+                "height": 4
+              },
+              {
+                "splitId": "split-3",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 197,
+                "width": 1200,
+                "height": 4
+              }
+            ]
+          }
+        },
+        {
+          "op": "moveStructural",
+          "direction": "Down",
+          "expected": {
+            "focusedPaneId": "pane-3",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:srv",
+                "x": 0,
+                "y": 0,
+                "width": 1200,
+                "height": 398,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 402,
+                "width": 1200,
+                "height": 197,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-3",
+                "deviceId": "remote:pi",
+                "x": 0,
+                "y": 603,
+                "width": 1200,
+                "height": 197,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-2",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 398,
+                "width": 1200,
+                "height": 4
+              },
+              {
+                "splitId": "split-4",
+                "axis": "Vertical",
+                "x": 0,
+                "y": 599,
+                "width": 1200,
+                "height": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "close-last-pane-fallback-and-clamping",
+      "viewportWidth": 1000,
+      "viewportHeight": 600,
+      "steps": [
+        {
+          "op": "init",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": false,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 1000,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "closeFocused",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": false,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 1000,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "open",
+          "deviceId": "remote:box",
+          "invertAxis": false,
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 498,
+                "height": 600,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:box",
+                "x": 502,
+                "y": 0,
+                "width": 498,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 498,
+                "y": 0,
+                "width": 4,
+                "height": 600
+              }
+            ]
+          }
+        },
+        {
+          "op": "resizeFocused",
+          "delta": 0.9,
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 149.4,
+                "height": 600,
+                "isFocused": false,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:box",
+                "x": 153.4,
+                "y": 0,
+                "width": 846.6,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 149.4,
+                "y": 0,
+                "width": 4,
+                "height": 600
+              }
+            ]
+          }
+        },
+        {
+          "op": "focusDir",
+          "direction": "Left",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 149.4,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              },
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:box",
+                "x": 153.4,
+                "y": 0,
+                "width": 846.6,
+                "height": 600,
+                "isFocused": false,
+                "isMaximized": false
+              }
+            ],
+            "splitters": [
+              {
+                "splitId": "split-1",
+                "axis": "Horizontal",
+                "x": 149.4,
+                "y": 0,
+                "width": 4,
+                "height": 600
+              }
+            ]
+          }
+        },
+        {
+          "op": "closeFocused",
+          "expected": {
+            "focusedPaneId": "pane-2",
+            "maximizedPaneId": null,
+            "showPaneHeaders": true,
+            "panes": [
+              {
+                "paneId": "pane-2",
+                "deviceId": "remote:box",
+                "x": 0,
+                "y": 0,
+                "width": 1000,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        },
+        {
+          "op": "closeFocused",
+          "expected": {
+            "focusedPaneId": "pane-1",
+            "maximizedPaneId": null,
+            "showPaneHeaders": false,
+            "panes": [
+              {
+                "paneId": "pane-1",
+                "deviceId": "local",
+                "x": 0,
+                "y": 0,
+                "width": 1000,
+                "height": 600,
+                "isFocused": true,
+                "isMaximized": false
+              }
+            ],
+            "splitters": []
+          }
+        }
+      ]
+    }
+  ]
+}

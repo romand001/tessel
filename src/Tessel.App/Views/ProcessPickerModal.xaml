@@ -59,6 +59,20 @@
                         </Grid>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <Border Background="#1838BDF8"
+                                    BorderBrush="{StaticResource SeverityNominalBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="6,1"
+                                    Margin="0,0,8,0"
+                                    Visibility="{Binding HasTargetDeviceLabel, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                                <TextBlock Text="{Binding TargetDeviceBadgeText}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource SeverityNominalBrush}"
+                                           VerticalAlignment="Center" />
+                            </Border>
                             <TextBlock Style="{StaticResource TabularMonoTextStyle}"
                                        FontSize="11"
                                        Foreground="{StaticResource MutedTextBrush}"

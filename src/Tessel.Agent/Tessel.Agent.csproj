@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tessel-agent</AssemblyName>
+    <RootNamespace>Tessel.Agent</RootNamespace>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Product>Tessel Agent</Product>
+    <Title>Tessel Headless Agent</Title>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Tessel.Core\Tessel.Core.csproj" />
+    <ProjectReference Include="..\Tessel.Windows.Telemetry\Tessel.Windows.Telemetry.csproj" />
+  </ItemGroup>
+
+</Project>

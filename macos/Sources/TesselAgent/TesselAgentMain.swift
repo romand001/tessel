@@ -1,0 +1,109 @@
+import Foundation
+import TesselCore
+import TesselMacTelemetry
+
+/// Dedicated lightweight macOS headless telemetry agent (`tessel-agent`) speaking `tessel-wire/1` over TLS 1.3
+/// using unprivileged `CTesselSensors` + Bonjour `_tessel._tcp` announcement.
+@main
+struct TesselAgentMain {
+    static func main() async {
+        var port: UInt16 = UInt16(TesselWireConstants.defaultPort)
+        if let envPort = ProcessInfo.processInfo.environment["TESSEL_AGENT_PORT"],
+           let parsed = UInt16(envPort), parsed > 0 {
+            port = parsed
+        }
+        var tokenOverride = ProcessInfo.processInfo.environment["TESSEL_AGENT_TOKEN"]
+        var configDir = ProcessInfo.processInfo.environment["TESSEL_AGENT_CONFIG_DIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? MacAgentIdentity.defaultConfigDirectory()
+        var noMdns = false
+        var statusOnly = false
+
+        let args = Array(CommandLine.arguments.dropFirst())
+        var idx = 0
+        while idx < args.count {
+            let arg = args[idx]
+            switch arg {
+            case "status":
+                statusOnly = true
+            case "--bind":
+                idx += 1 // NWListener binds all local interfaces cleanly
+            case "--port":
+                idx += 1
+                guard idx < args.count, let p = UInt16(args[idx]), p > 0 else {
+                    fputs("error: invalid --port value\n", stderr)
+                    exit(2)
+                }
+                port = p
+            case "--token":
+                idx += 1
+                guard idx < args.count else {
+                    fputs("error: missing --token value\n", stderr)
+                    exit(2)
+                }
+                tokenOverride = args[idx]
+            case "--config-dir":
+                idx += 1
+                guard idx < args.count else {
+                    fputs("error: missing --config-dir value\n", stderr)
+                    exit(2)
+                }
+                configDir = URL(fileURLWithPath: args[idx], isDirectory: true)
+            case "--no-mdns":
+                noMdns = true
+            case "-h", "--help":
+                print("tessel-agent 1.0.0 (tessel-wire/1)")
+                print("USAGE: tessel-agent [status] [--port 7483] [--token <token>] [--config-dir <path>] [--no-mdns]")
+                exit(0)
+            default:
+                fputs("error: unknown argument \(arg)\n", stderr)
+                exit(2)
+            }
+            idx += 1
+        }
+
+        do {
+            let identity = try MacAgentIdentity.loadOrCreate(configDir: configDir, tokenOverride: tokenOverride)
+            print("Tessel Agent 1.0.0 (tessel-wire/1)")
+            print("  Hostname:    \(identity.hostname)")
+            print("  Agent ID:    \(identity.agentId)")
+            print("  Listen:      0.0.0.0:\(port)")
+            print("  Fingerprint: \(identity.fingerprintSha256)")
+            print("  Token:       \(identity.token)")
+            fflush(stdout)
+
+            if statusOnly {
+                exit(0)
+            }
+
+            let telemetry = MacOsTelemetryProvider()
+            let processes = MacOsProcessTelemetryProvider()
+            let server = MacAgentServer(identity: identity, telemetryProvider: telemetry, processProvider: processes)
+            _ = try await server.start(port: port, advertiseBonjour: !noMdns)
+
+            // Wait until SIGINT / SIGTERM
+            await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                let sigInt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
+                let sigTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+                signal(SIGINT, SIG_IGN)
+                signal(SIGTERM, SIG_IGN)
+                var resumed = false
+                let stopHandler = {
+                    guard !resumed else { return }
+                    resumed = true
+                    server.stop()
+                    sigInt.cancel()
+                    sigTerm.cancel()
+                    cont.resume()
+                }
+                sigInt.setEventHandler(handler: stopHandler)
+                sigTerm.setEventHandler(handler: stopHandler)
+                sigInt.resume()
+                sigTerm.resume()
+            }
+        } catch {
+            fputs("error: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+}

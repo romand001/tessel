@@ -10,6 +10,30 @@ public enum CoreDisplayMode
 }
 
 /// <summary>
+/// Persisted metadata for a paired remote Tessel agent (authentication tokens are stored separately
+/// in the platform OS credential store, never in settings.json).
+/// </summary>
+public sealed class SavedRemoteDevice
+{
+    public string DeviceId { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string Host { get; set; } = string.Empty;
+    public int Port { get; set; } = TesselWireConstants.DefaultPort;
+    public string CertificateFingerprintSha256 { get; set; } = string.Empty;
+    public string? OsKind { get; set; }
+
+    public SavedRemoteDevice Clone() => new()
+    {
+        DeviceId = DeviceId,
+        DisplayName = DisplayName,
+        Host = Host,
+        Port = Port is >= 1 and <= 65535 ? Port : TesselWireConstants.DefaultPort,
+        CertificateFingerprintSha256 = RemoteEndpointHelpers.NormalizeFingerprint(CertificateFingerprintSha256),
+        OsKind = OsKind
+    };
+}
+
+/// <summary>
 /// User preferences persisted locally between launches.
 /// </summary>
 public sealed class AppSettings
@@ -25,6 +49,8 @@ public sealed class AppSettings
     public bool AlwaysOnTop { get; set; }
     public int SamplingIntervalMs { get; set; } = DefaultIntervalMs;
     public CoreDisplayMode CoreDisplayMode { get; set; } = CoreDisplayMode.Physical;
+    public List<SavedRemoteDevice> SavedRemoteDevices { get; set; } = new();
+    public WorkspaceState? WorkspaceLayout { get; set; }
 
     /// <summary>
     /// Normalizes a persisted or requested interval to one of the supported cadences (500, 1000, 2000 ms).
@@ -35,6 +61,41 @@ public sealed class AppSettings
         >= 1500 => SlowIntervalMs,
         _ => DefaultIntervalMs
     };
+
+    /// <summary>
+    /// Sanitizes saved remote device entries (deduplicating by DeviceId and validating port/fingerprint).
+    /// </summary>
+    public static List<SavedRemoteDevice> NormalizeSavedRemoteDevices(IEnumerable<SavedRemoteDevice>? devices)
+    {
+        var result = new List<SavedRemoteDevice>();
+        if (devices is null)
+        {
+            return result;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SavedRemoteDevice d in devices)
+        {
+            if (d is null || string.IsNullOrWhiteSpace(d.DeviceId) || string.IsNullOrWhiteSpace(d.Host))
+            {
+                continue;
+            }
+
+            string id = d.DeviceId.Trim();
+            if (string.Equals(id, PaneWorkspaceEngine.LocalDeviceId, StringComparison.Ordinal) || !seen.Add(id))
+            {
+                continue;
+            }
+
+            SavedRemoteDevice clone = d.Clone();
+            clone.DeviceId = id;
+            clone.Host = d.Host.Trim();
+            clone.DisplayName = string.IsNullOrWhiteSpace(d.DisplayName) ? clone.Host : d.DisplayName.Trim();
+            result.Add(clone);
+        }
+
+        return result;
+    }
 }
 
 /// <summary>

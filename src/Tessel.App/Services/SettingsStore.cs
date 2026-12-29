@@ -208,7 +208,11 @@ public sealed class SettingsStore : ISettingsStore
             WindowHeight = clamped.Height,
             AlwaysOnTop = loaded.AlwaysOnTop,
             SamplingIntervalMs = AppSettings.NormalizeSamplingIntervalMs(loaded.SamplingIntervalMs),
-            CoreDisplayMode = mode
+            CoreDisplayMode = mode,
+            SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(loaded.SavedRemoteDevices),
+            WorkspaceLayout = loaded.WorkspaceLayout is not null
+                ? PaneWorkspaceEngine.Normalize(loaded.WorkspaceLayout)
+                : null
         };
     }
 
@@ -237,7 +241,11 @@ public sealed class SettingsStore : ISettingsStore
             WindowHeight = safeHeight,
             AlwaysOnTop = source.AlwaysOnTop,
             SamplingIntervalMs = AppSettings.NormalizeSamplingIntervalMs(source.SamplingIntervalMs),
-            CoreDisplayMode = mode
+            CoreDisplayMode = mode,
+            SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(source.SavedRemoteDevices),
+            WorkspaceLayout = source.WorkspaceLayout is not null
+                ? PaneWorkspaceEngine.Normalize(source.WorkspaceLayout)
+                : null
         };
     }
 

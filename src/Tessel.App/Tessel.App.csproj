@@ -23,12 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tessel.Core\Tessel.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
-    <PackageReference Include="System.Management" Version="11.0.1" />
-    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.1" />
+    <ProjectReference Include="..\Tessel.Windows.Telemetry\Tessel.Windows.Telemetry.csproj" />
   </ItemGroup>
 
   <ItemGroup>

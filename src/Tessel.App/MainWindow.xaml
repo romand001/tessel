@@ -53,7 +53,7 @@
                         <StackPanel Orientation="Horizontal"
                                     VerticalAlignment="Center"
                                     Margin="0,0,10,0"
-                                    Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
+                                    Visibility="{Binding IsWindowMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
                             <controls:TesselLogoMark Width="16" Height="16" Margin="0,0,7,0" VerticalAlignment="Center" />
                             <TextBlock Text="TESSEL"
                                        FontFamily="{StaticResource MonoFontFamily}"
@@ -132,11 +132,31 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Right: Ctrl+P Badge (collapsed < 380px), Ctrl+T Pin, Min/Max/Close -->
+                    <!-- Right: Ctrl+N Devices, Ctrl+P Processes (collapsed < 380px), Ctrl+T Pin, Min/Max/Close -->
                     <StackPanel DockPanel.Dock="Right"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Stretch"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
+
+                        <!-- Ctrl+N Device Selector Badge -->
+                        <Button Command="{Binding OpenDeviceSelectorCommand}"
+                                VerticalAlignment="Center"
+                                Margin="0,0,4,0"
+                                Padding="6,2"
+                                ToolTip="Open Device Selector (Ctrl+N)"
+                                Visibility="{Binding IsWindowMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                    <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
+                                    <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+                                    <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Devices" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                <TextBlock Text="Ctrl+N" FontSize="10" Foreground="{StaticResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
                         <!-- Ctrl+P Shortcut Badge -->
                         <Button Command="{Binding OpenProcessPickerCommand}"
@@ -144,7 +164,7 @@
                                 Margin="0,0,4,0"
                                 Padding="6,2"
                                 ToolTip="Open Process Picker (Ctrl+P)"
-                                Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
+                                Visibility="{Binding IsWindowMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}">
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
                                     <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
@@ -202,11 +222,22 @@
                 </DockPanel>
             </Border>
 
-            <!-- Main Telemetry Surface + Modal Overlays -->
+            <!-- Main Telemetry Surface (Single Local Pane Invariant OR Multi-Pane Split Tree) + Modal Overlays -->
             <Grid Grid.Row="1">
-                <views:BentoGridView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}" />
+                <!-- Single Local Pane Surface (zero pane header chrome, preserves 100% single-device layout) -->
+                <Grid DataContext="{Binding LocalDashboard}"
+                      Visibility="{Binding DataContext.IsSingleLocalPane, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                    <views:BentoGridView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}" />
+                    <views:MiniStripView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                </Grid>
 
-                <views:MiniStripView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                <!-- Multi-Pane / Remote Split-Tree Workspace Surface -->
+                <views:WorkspacePaneHost x:Name="WorkspaceHost"
+                                         Visibility="{Binding ShowPaneHeaders, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
+                <views:DeviceSelectorModal x:Name="DeviceSelectorOverlay"
+                                           DataContext="{Binding DeviceSelector}"
+                                           Visibility="{Binding DataContext.IsDeviceSelectorOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
 
                 <views:ProcessPickerModal x:Name="ProcessPickerOverlay"
                                           DataContext="{Binding ProcessPicker}"

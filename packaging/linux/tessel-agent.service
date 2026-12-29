@@ -1,0 +1,21 @@
+[Unit]
+Description=Tessel Headless Telemetry Agent (tessel-wire/1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/tessel-agent --bind 0.0.0.0 --port 7483 --config-dir /var/lib/tessel-agent
+Restart=on-failure
+RestartSec=3
+User=tessel-agent
+Group=tessel-agent
+StateDirectory=tessel-agent
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

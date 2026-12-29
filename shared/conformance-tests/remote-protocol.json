@@ -1,0 +1,270 @@
+{
+  "protocolVersion": 1,
+  "defaultPort": 7483,
+  "maxFramePayloadBytes": 4194304,
+  "cborPrimitives": [
+    {
+      "name": "null",
+      "kind": "null",
+      "expectedHex": "f6"
+    },
+    {
+      "name": "bool-false",
+      "kind": "bool",
+      "value": false,
+      "expectedHex": "f4"
+    },
+    {
+      "name": "bool-true",
+      "kind": "bool",
+      "value": true,
+      "expectedHex": "f5"
+    },
+    {
+      "name": "uint-0",
+      "kind": "uint",
+      "value": 0,
+      "expectedHex": "00"
+    },
+    {
+      "name": "uint-23",
+      "kind": "uint",
+      "value": 23,
+      "expectedHex": "17"
+    },
+    {
+      "name": "uint-24",
+      "kind": "uint",
+      "value": 24,
+      "expectedHex": "1818"
+    },
+    {
+      "name": "uint-1000",
+      "kind": "uint",
+      "value": 1000,
+      "expectedHex": "1903e8"
+    },
+    {
+      "name": "uint-1000000",
+      "kind": "uint",
+      "value": 1000000,
+      "expectedHex": "1a000f4240"
+    },
+    {
+      "name": "int-neg-1",
+      "kind": "int",
+      "value": -1,
+      "expectedHex": "20"
+    },
+    {
+      "name": "int-neg-1000",
+      "kind": "int",
+      "value": -1000,
+      "expectedHex": "3903e7"
+    },
+    {
+      "name": "int-min-i64",
+      "kind": "int",
+      "value": -9223372036854775808,
+      "expectedHex": "3b7fffffffffffffff"
+    },
+    {
+      "name": "float-neg-zero-normalizes-pos-zero",
+      "kind": "float64",
+      "value": -0,
+      "expectedHex": "fb0000000000000000"
+    },
+    {
+      "name": "float-61.25",
+      "kind": "float64",
+      "value": 61.25,
+      "expectedHex": "fb404ea00000000000"
+    },
+    {
+      "name": "text-utf8",
+      "kind": "text",
+      "value": "Tessel\u2022\u00B0C",
+      "expectedHex": "6c54657373656ce280a2c2b043"
+    },
+    {
+      "name": "canonical-sorted-intmap",
+      "kind": "intmap-sorted",
+      "expectedHex": "a300f502070a6162"
+    }
+  ],
+  "wireFrames": [
+    {
+      "name": "client-hello",
+      "msgType": 1,
+      "frameHex": "0000002801a40001016e5445534c2d414243442d31323334026f776f726b73746174696f6e2d77696e031903e8"
+    },
+    {
+      "name": "server-manifest",
+      "msgType": 2,
+      "frameHex": "000000ba02b50001016e6167656e742d6c696e75782d3031026b686f6d656c61622d6e617303656c696e7578046c5562756e74752032342e303405667838365f36340665312e302e300771414d442052797a656e2039203739353058080209040a826243306243310b846254306254316254326254330c774e5649444941204765466f7263652052545820343039300dfb40d80000000000000efb40500000000000000f81676e766d65306e311081674350552046616e11f612f413f414f5"
+    },
+    {
+      "name": "set-cadence-fast",
+      "msgType": 3,
+      "frameHex": "0000000503a1001901f4"
+    },
+    {
+      "name": "telemetry-tick",
+      "msgType": 4,
+      "frameHex": "0000022904b1001b0000019b6968460001fb40f518c8000000000218b60319058c04fb404140000000000005fb40b2f2000000000006fb404ea0000000000007fb4053a00000000000088284fb4045000000000000fb40b3ec0000000000fb404e400000000000fb403240000000000084fb403b000000000000fb40b1f80000000000f6fb4029000000000000098484fb4046800000000000fb40b3ec0000000000fb404e400000000000f684fb4043800000000000fb40b3ec0000000000fb404e400000000000f684fb403c000000000000fb40b1f80000000000f6f684fb403a000000000000fb40b1f80000000000f6f60a88fb4051000000000000fb40a3b00000000000fb4050000000000000fb4052a00000000000fb406a400000000000fb40c0000000000000fb4080000000000000f40b86fb403c800000000000fb4041c00000000000fb4040000000000000fb4052000000000000fb4022800000000000fb40464400000000000c828363435055645463746cfb404ea00000000000836347505564436f7265fb40500000000000000d85fb4053a00000000000fb406a400000000000fb407450000000000081fb4096a8000000000085f4f6f6f6f60e84fb419dcd6500000000fb418443fd00000000fb40328000000000008184fb4044800000000000fb419dcd6500000000fb418443fd00000000fb40328000000000000f8566656e70357330fb4167d78400000000fb4148cba80000000068322e352047627073f51082f4f6"
+    },
+    {
+      "name": "process-subscribe-all",
+      "msgType": 5,
+      "frameHex": "0000000305a10001"
+    },
+    {
+      "name": "process-subscribe-single",
+      "msgType": 5,
+      "frameHex": "0000000705a2000201191092"
+    },
+    {
+      "name": "process-unsubscribe",
+      "msgType": 6,
+      "frameHex": "0000000106a0"
+    },
+    {
+      "name": "process-list-tick",
+      "msgType": 7,
+      "frameHex": "0000004e07a2001b0000019b696847f401818d1910920168706f737467726573fb40290000000000001a200000001a10000000fb4130000000000000f6101880fb40ac210000000000f41b0000019b6931558c"
+    },
+    {
+      "name": "single-process-tick",
+      "msgType": 8,
+      "frameHex": "0000004d08a2001b0000019b696847f4018d1910920168706f737467726573fb40290000000000001a200000001a10000000fb4130000000000000f6101880fb40ac210000000000f41b0000019b6931558c"
+    },
+    {
+      "name": "single-process-tick-null",
+      "msgType": 8,
+      "frameHex": "0000000d08a2001b0000019b696849e801f6"
+    },
+    {
+      "name": "ping",
+      "msgType": 9,
+      "frameHex": "0000000e09a200182a011b0000019b69684dd0"
+    },
+    {
+      "name": "pong",
+      "msgType": 10,
+      "frameHex": "0000000e0aa200182a011b0000019b69684dd0"
+    },
+    {
+      "name": "error-auth-failed",
+      "msgType": 127,
+      "frameHex": "0000001a7fa200010175496e76616c69642070616972696e6720746f6b656e"
+    }
+  ],
+  "unknownKeyForwardCompat": {
+    "msgType": 10,
+    "payloadHex": "a3001863011b0000019b696851b818636c6675747572652d6669656c64",
+    "expectedSeq": 99,
+    "expectedSentUnixMs": 1767000003000
+  },
+  "invalidInputs": [
+    {
+      "name": "empty-cbor",
+      "kind": "cbor",
+      "hex": ""
+    },
+    {
+      "name": "trailing-byte",
+      "kind": "cbor",
+      "hex": "0102"
+    },
+    {
+      "name": "indefinite-array",
+      "kind": "cbor",
+      "hex": "9fff"
+    },
+    {
+      "name": "invalid-utf8",
+      "kind": "cbor",
+      "hex": "62c328"
+    },
+    {
+      "name": "depth-exceeded",
+      "kind": "cbor",
+      "hex": "818181818181818181818181818181818100"
+    },
+    {
+      "name": "oversized-frame-header",
+      "kind": "frame",
+      "hex": "0040000101"
+    },
+    {
+      "name": "truncated-frame",
+      "kind": "frame",
+      "hex": "0000000401a0"
+    }
+  ],
+  "endpointCases": [
+    {
+      "input": "100.64.1.12",
+      "valid": true,
+      "host": "100.64.1.12",
+      "port": 7483
+    },
+    {
+      "input": "nas.local:9000",
+      "valid": true,
+      "host": "nas.local",
+      "port": 9000
+    },
+    {
+      "input": "localhost",
+      "valid": true,
+      "host": "localhost",
+      "port": 7483
+    },
+    {
+      "input": "[::1]:7483",
+      "valid": true,
+      "host": "::1",
+      "port": 7483
+    },
+    {
+      "input": "[fe80::1]",
+      "valid": true,
+      "host": "fe80::1",
+      "port": 7483
+    },
+    {
+      "input": "homelab",
+      "valid": false,
+      "host": "",
+      "port": 7483
+    },
+    {
+      "input": "bad host:7483",
+      "valid": false,
+      "host": "",
+      "port": 7483
+    },
+    {
+      "input": "nas.local:99999",
+      "valid": false,
+      "host": "",
+      "port": 7483
+    }
+  ],
+  "reconnectBackoffMs": [
+    1000,
+    2000,
+    4000,
+    8000,
+    15000,
+    30000,
+    30000,
+    30000
+  ],
+  "fingerprintNormalize": {
+    "input": "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+    "compactInput": "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
+    "expected": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+  }
+}

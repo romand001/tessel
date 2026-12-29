@@ -54,6 +54,20 @@ public struct ProcessPickerModal: View {
                             .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
                     )
 
+                    if viewModel.hasTargetDeviceLabel {
+                        Text(viewModel.targetDeviceBadgeText)
+                            .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
+                            .foregroundColor(ObsidianTheme.severityNominal)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(ObsidianTheme.severityNominal.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .stroke(ObsidianTheme.severityNominal, lineWidth: 1)
+                            )
+                    }
+
                     Text("\(viewModel.filteredCount)/\(viewModel.totalProcessCount)")
                         .font(ObsidianTheme.monoFont(size: 11))
                         .foregroundColor(ObsidianTheme.mutedText)
