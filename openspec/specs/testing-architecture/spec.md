@@ -40,10 +40,10 @@ Dashboard, workspace, remote networking, customization, notification, startup, t
 - **THEN** tests verify thermal/disconnect/update notification dispatch & cooldown, Launch-on-Startup registration calls, Close-to-Tray vs explicit Quit behavior, SHA-256 checksum match/mismatch rejection, and Restart Tessel invocation deterministically without touching live OS APIs or external network hosts
 
 ### Requirement: Defensive Non-Elevated Telemetry Provider Smoke Verification
-Windows and macOS hardware and process telemetry providers MUST support defensive unprivileged smoke execution inside `tests/Tessel.App.Tests` and `macos/Tests/TesselAppTests`, degrading restricted or missing sensors to `null`/`nil` without throwing unhandled exceptions.
+Windows, macOS, and Linux hardware and process telemetry providers MUST support defensive unprivileged smoke execution inside `tests/Tessel.App.Tests`, `macos/Tests/TesselAppTests`, and `tests/Tessel.Linux.Tests`, degrading restricted or missing sensors to `null`/`nil` without throwing unhandled exceptions.
 
 #### Scenario: Providers are sampled under a non-elevated session
-- **WHEN** `tests/Tessel.App.Tests` invokes Windows providers under `Elevated=False` or `macos/Tests/TesselAppTests` invokes macOS providers unprivileged (including on virtualized Apple Silicon CI runners)
+- **WHEN** `tests/Tessel.App.Tests` invokes Windows providers under `Elevated=False`, `macos/Tests/TesselAppTests` invokes macOS providers unprivileged, or `tests/Tessel.Linux.Tests` invokes `LinuxTelemetryProvider` and `LinuxProcessTelemetryProvider` unprivileged (both against synthetic `/proc`/`/sys` fixtures and live host `/proc` on Linux)
 - **THEN** each provider completes and returns `null`/`nil` or partial metrics cleanly without crashing the test host
 
 ### Requirement: Documented Test Decisions and Live Verification Rubric
@@ -59,3 +59,10 @@ The repository MUST provide automated TLS 1.3 loopback tests verifying `tessel-w
 #### Scenario: Linux agent verification script runs on Ubuntu CI without root
 - **WHEN** `bash scripts/verify-linux-agent.sh` executes on a standard non-root Linux host or `ubuntu-latest` CI runner
 - **THEN** `cargo test` validates 100% of `shared/conformance-tests/remote-protocol.json`, passes async TLS 1.3 loopback authentication/streaming/error tests, completes live `/proc` telemetry and process smoke checks with safe `None` degradation for absent sensors, and builds the Linux `tessel-agent` binary with zero warnings
+
+### Requirement: Headless Linux Avalonia UI, Telemetry, and Verification Suite (`tests/Tessel.Linux.Tests`)
+The solution MUST include an automated Linux test suite (`tests/Tessel.Linux.Tests`) powered by `Avalonia.Headless.XUnit` running without root privileges or a display server to verify Linux Avalonia UI layout, themes, modals, multi-pane workspace workflows, branding, synthetic and live `/proc`/`/sys` telemetry, and Linux XDG/credential/updater platform services, executed deterministically by `scripts/verify-linux.sh`.
+
+#### Scenario: Linux desktop UI, telemetry, and service tests run headlessly in CI
+- **WHEN** `bash scripts/verify-linux.sh` runs on Ubuntu/Linux (or `dotnet test tests/Tessel.Linux.Tests` runs on Windows/Linux) without an active X11/Wayland compositor
+- **THEN** `Avalonia.Headless.XUnit` verifies zero-scroll `BentoPackingPanel` and `MainWindow` across `LeftAnchored`, `TopAnchored`, `HorizontalRibbon`, and `MiniStrip` (`240×320`) with `6`/`7`-tile and custom tile subsets, custom Skia controls, pressable `TESSEL` titlebar menu, live 4-theme / 5-accent switching, `Ctrl+Shift+P` Command Palette, 6-tab `SettingsModal`, `Ctrl+N` Device Selector, `Ctrl+P` Process Picker/Detail, synthetic & live Linux `/proc`/`/sys` telemetry, and Linux platform services with zero errors and zero warnings

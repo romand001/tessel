@@ -11,7 +11,7 @@ namespace Tessel.App.Services;
 /// <c>%LocalAppData%\Tessel\settings.json</c>, with a one-time non-destructive fallback read from
 /// <c>%LocalAppData%\TaskMan\settings.json</c> (or custom paths for deterministic testing).
 /// </summary>
-public sealed class SettingsStore : ISettingsStore
+public sealed class SettingsStore : IFileBackedSettingsStore
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {

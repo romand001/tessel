@@ -58,11 +58,11 @@ Connected Tessel hosts MUST send periodic `Ping` (`0x09`) probes every `5s` to c
 - **THEN** `Ping`/`Pong` updates the pane latency readout every `5s` while connected, and upon disconnect the client retries with bounded exponential backoff until reconnected (without retrying `AuthFailed` or `CertificateMismatch` errors)
 
 ### Requirement: OS-Backed Credential Storage Without Plaintext Secrets
-Tessel hosts MUST store remote agent pairing tokens exclusively in OS-protected credential storage (`CryptProtectData` DPAPI `CurrentUser` blobs in `%LocalAppData%\Tessel\credentials.bin.json` on Windows; Keychain `kSecClassGenericPassword` under service `com.tessel.remote-agent.tokens` on macOS) and MUST NEVER write plaintext tokens to `settings.json`.
+Tessel hosts MUST store remote agent pairing tokens exclusively in OS-protected or encrypted credential storage (Windows DPAPI, macOS Keychain, or Linux FreeDesktop Secret Service with `0600` AES-256-GCM XDG fallback) and MUST NEVER write plaintext tokens to `settings.json`.
 
 #### Scenario: Paired remote device persists token securely outside settings.json
-- **WHEN** a user completes inline TOFU pairing on Windows or macOS
-- **THEN** `settings.json` stores only non-secret device metadata (`DeviceId`, `DisplayName`, `Host`, `Port`, `CertificateFingerprintSha256`, `OsKind`) while the pairing token is encrypted in DPAPI or macOS Keychain
+- **WHEN** a user completes inline TOFU pairing on Windows, macOS, or Linux
+- **THEN** `settings.json` stores only non-secret device metadata (`DeviceId`, `DisplayName`, `Host`, `Port`, `CertificateFingerprintSha256`, `OsKind`) while the pairing token is stored in Windows DPAPI (`%LocalAppData%\Tessel\credentials.bin.json`), macOS Keychain (`com.tessel.remote-agent.tokens`), or Linux FreeDesktop Secret Service (`secret-tool`) with `0600` AES-256-GCM `$XDG_DATA_HOME/tessel/credentials.enc` fallback
 
 ### Requirement: LAN Auto-Discovery (`_tessel._tcp` and `_ssh._tcp`) with Manual Endpoint Fallback
 The protocol MUST define zero-secret `_tessel._tcp.local.` mDNS metadata and SRV resolution across active LAN interfaces, SHOULD discover bare SSH-capable hosts via layered `~/.ssh/config` parsing, broadened mDNS (`_ssh._tcp`, `_sftp-ssh._tcp`, `_workstation._tcp`), and on-demand TCP `22`/`7483` probing with read-only 1-line SSH banner OS classification, and MUST support manual `host[:port]` fallback.

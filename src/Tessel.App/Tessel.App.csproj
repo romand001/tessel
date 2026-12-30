@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Tessel.Core\Tessel.Core.csproj" />
+    <ProjectReference Include="..\Tessel.App.Shared\Tessel.App.Shared.csproj" />
     <ProjectReference Include="..\Tessel.Windows.Telemetry\Tessel.Windows.Telemetry.csproj" />
   </ItemGroup>
 

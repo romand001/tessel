@@ -2,7 +2,8 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:Tessel.App.Controls"
-             xmlns:vm="clr-namespace:Tessel.App.ViewModels">
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels"
+             xmlns:svm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared">
 
     <Grid Margin="2" ClipToBounds="True">
         <controls:BentoPackingPanel x:Name="PackingPanel"
@@ -408,7 +409,7 @@
                             <ItemsControl ItemsSource="{Binding Temperatures}"
                                           Visibility="{Binding HasTemperatures, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:TemperatureItemViewModel}">
+                                    <DataTemplate DataType="{x:Type svm:TemperatureItemViewModel}">
                                         <Grid Margin="0,0,0,4">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
@@ -496,7 +497,7 @@
                         <ItemsControl ItemsSource="{Binding Fans}"
                                       Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}">
                             <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type vm:FanItemViewModel}">
+                                <DataTemplate DataType="{x:Type svm:FanItemViewModel}">
                                     <DockPanel Margin="0,0,0,1">
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding RpmText}" Style="{StaticResource SubMetricValueStyle}" FontSize="11" />
                                         <TextBlock Text="{Binding Name}" Style="{StaticResource BaseTextStyle}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
@@ -606,7 +607,7 @@
                                   ClipToBounds="True"
                                   Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}">
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:StorageDriveItemViewModel}">
+                            <DataTemplate DataType="{x:Type svm:StorageDriveItemViewModel}">
                                 <DockPanel Margin="0,0,0,3">
                                     <TextBlock DockPanel.Dock="Right"
                                                Text="{Binding TempText}"

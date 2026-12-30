@@ -100,6 +100,8 @@
     "windowsMonoFont": "Cascadia Mono, Consolas, Courier New",
     "macosUiFont": "SF Pro Text",
     "macosMonoFont": "SF Mono",
+    "linuxUiFont": "Inter, Ubuntu, Cantarell, Noto Sans, DejaVu Sans, sans-serif",
+    "linuxMonoFont": "JetBrains Mono, Ubuntu Mono, DejaVu Sans Mono, monospace",
     "heroFontSize": 24.0,
     "cardTitleFontSize": 11.0,
     "subMetricFontSize": 12.0,

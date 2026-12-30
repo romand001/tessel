@@ -1,0 +1,150 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
+             x:Class="Tessel.Linux.App.Views.CommandPaletteModal">
+
+    <Grid Background="{DynamicResource ModalScrimBrush}"
+          PointerPressed="OnBackdropPointerPressed">
+        <Border MaxWidth="580"
+                MaxHeight="440"
+                Margin="16,42,16,24"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Stretch"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                PointerPressed="OnDialogPointerPressed">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- Search Input Bar -->
+                <Border Grid.Row="0"
+                        Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        CornerRadius="8,8,0,0"
+                        Padding="12,8">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="&gt;"
+                                   Classes="mono"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   Margin="0,0,8,0"
+                                   VerticalAlignment="Center" />
+
+                        <TextBox x:Name="SearchInput"
+                                 Grid.Column="1"
+                                 Text="{Binding SearchText, Mode=TwoWay}"
+                                 Watermark="Type a command or search settings…"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{DynamicResource PrimaryTextBrush}"
+                                 CaretBrush="{DynamicResource SeverityNominalBrush}"
+                                 FontFamily="{StaticResource UiFontFamily}"
+                                 FontSize="13"
+                                 VerticalContentAlignment="Center" />
+
+                        <TextBlock Grid.Column="2"
+                                   Text="ESC"
+                                   Classes="mono"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="8,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <!-- Matching Commands List -->
+                <ListBox x:Name="CommandsList"
+                         Grid.Row="1"
+                         ItemsSource="{Binding FilteredCommands}"
+                         SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="6"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         DoubleTapped="OnCommandDoubleTapped">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CommandPaletteItemViewModel">
+                            <Grid ColumnDefinitions="*,Auto,Auto" Margin="2,2">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}"
+                                               Classes="base"
+                                               FontSize="12.5"
+                                               FontWeight="Medium"
+                                               VerticalAlignment="Center" />
+                                    <Border Margin="8,0,0,0"
+                                            Padding="5,1"
+                                            CornerRadius="3"
+                                            Background="{DynamicResource NominalFillBrush}"
+                                            IsVisible="{Binding IsRecent}">
+                                        <TextBlock Text="RECENT"
+                                                   Classes="mono"
+                                                   FontSize="9"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource SeverityNominalBrush}" />
+                                    </Border>
+                                </StackPanel>
+
+                                <Border Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Padding="6,2"
+                                        CornerRadius="3"
+                                        Background="{DynamicResource SecondarySurfaceBrush}"
+                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Category}"
+                                               Classes="base"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource MutedTextBrush}" />
+                                </Border>
+
+                                <Border Grid.Column="2"
+                                        Margin="6,0,0,0"
+                                        Padding="6,2"
+                                        CornerRadius="3"
+                                        Background="{DynamicResource CanvasBrush}"
+                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding HasShortcut}">
+                                    <TextBlock Text="{Binding ShortcutDisplay}"
+                                               Classes="mono"
+                                               FontSize="10"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource SeverityNominalBrush}" />
+                                </Border>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Empty State -->
+                <TextBlock Grid.Row="1"
+                           Text="No matching commands"
+                           Classes="base"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           FontSize="12.5"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="0,24"
+                           IsVisible="{Binding IsEmpty}" />
+
+                <!-- Footer Hint -->
+                <Border Grid.Row="2"
+                        Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,8,8"
+                        Padding="12,6">
+                    <TextBlock Text="↑↓ Navigate  •  Enter Execute  •  Esc Close"
+                               Classes="mono"
+                               FontSize="10"
+                               Foreground="{DynamicResource MutedTextBrush}" />
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

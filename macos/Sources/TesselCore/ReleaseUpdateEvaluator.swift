@@ -10,6 +10,8 @@ public enum ReleaseUpdateEvaluator {
         switch platformKey.lowercased() {
         case "windows-x64": return "Tessel-v\(cleanVer)-Windows-x64-Setup.exe"
         case "macos-arm64": return "Tessel-v\(cleanVer)-macOS-arm64.dmg"
+        case "linux-x64": return "Tessel-v\(cleanVer)-Linux-x86_64.AppImage"
+        case "linux-arm64": return "Tessel-v\(cleanVer)-Linux-aarch64.AppImage"
         default: return "Tessel-v\(cleanVer)-macOS-arm64.dmg"
         }
     }

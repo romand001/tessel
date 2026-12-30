@@ -1,0 +1,649 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Tessel.Linux.App.Controls"
+             xmlns:conv="clr-namespace:Tessel.Linux.App.Converters"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
+             x:Class="Tessel.Linux.App.Views.BentoGridView">
+
+    <Grid Margin="2" ClipToBounds="True">
+        <controls:BentoPackingPanel x:Name="PackingPanel"
+                                    IncludeNpu="{Binding HasNpu}"
+                                    VisibleTiles="{Binding VisibleTiles}"
+                                    AllowMiniStrip="False">
+
+            <!-- 1. CPU + Silicon Die Luminous Heatmap Card -->
+            <Border controls:BentoPackingPanel.TileId="Cpu"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding CpuTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*">
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,4">
+                        <TextBlock Grid.Column="0" Text="CPU" Classes="cardTitle" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding CpuName}"
+                                   Classes="base"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Margin="8,0"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding CoreCountSummary}"
+                                   Classes="mono"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,0,0,6">
+                        <StackPanel Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding CpuLoadText}"
+                                           Classes="hero"
+                                           Foreground="{Binding CpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                            </Viewbox>
+                            <WrapPanel Orientation="Horizontal"
+                                       Margin="0,2,0,0"
+                                       IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                                <TextBlock Text="{Binding CpuClockText}" Classes="subMetric" FontSize="11" Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding CpuTempText}"
+                                           Classes="subMetric"
+                                           FontSize="11"
+                                           Foreground="{Binding CpuTempSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                           Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding CpuPowerText}"
+                                           Classes="subMetric"
+                                           FontSize="11"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                            </WrapPanel>
+                        </StackPanel>
+
+                        <Border Grid.Column="1"
+                                Background="{DynamicResource CanvasBrush}"
+                                BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="4"
+                                Height="42"
+                                IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}">
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                       Values="{Binding CpuHistory}"
+                                                       StrokeBrush="{Binding CpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                                       FillBrush="{Binding CpuSeverity, Converter={x:Static conv:MetricSeverityToFillBrushConverter.Instance}}"
+                                                       StrokeThickness="1.5"
+                                                       Minimum="0"
+                                                       Maximum="100" />
+                        </Border>
+                    </Grid>
+
+                    <controls:CoreMatrixControl Grid.Row="2"
+                                                Cores="{Binding CoreTiles}"
+                                                Columns="{Binding CoreMatrixColumns}"
+                                                CoreDisplayMode="{Binding CoreDisplayMode}"
+                                                SetDisplayModeCommand="{Binding SetCoreDisplayModeCommand}"
+                                                SummaryText="SILICON DIE"
+                                                IsSpectrumMode="False" />
+                </Grid>
+            </Border>
+
+            <!-- 2. GPU Card -->
+            <Border controls:BentoPackingPanel.TileId="Gpu"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding GpuTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock Text="GPU" Classes="cardTitle" />
+                        </Viewbox>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding GpuName}"
+                                   Classes="base"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Right"
+                                   Margin="8,0,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding GpuUtilText}"
+                                       Classes="hero"
+                                       Foreground="{Binding GpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                        </Viewbox>
+                        <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="6,0,0,0">
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right">
+                                <TextBlock Text="{Binding GpuTempText}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Right"
+                                           Foreground="{Binding GpuTempSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                            </Viewbox>
+                            <TextBlock Text="{Binding GpuClockText}"
+                                       Classes="subMetric"
+                                       FontSize="10.5"
+                                       HorizontalAlignment="Right"
+                                       IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="3"
+                            MinHeight="16">
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                   Values="{Binding GpuHistory}"
+                                                   StrokeBrush="{Binding GpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                                   FillBrush="{Binding GpuSeverity, Converter={x:Static conv:MetricSeverityToFillBrushConverter.Instance}}"
+                                                   StrokeThickness="1.5"
+                                                   Minimum="0"
+                                                   Maximum="100" />
+                    </Border>
+
+                    <Grid Grid.Row="3"
+                          ColumnDefinitions="*,Auto"
+                          RowDefinitions="Auto,Auto,Auto,Auto"
+                          Margin="0,6,0,0"
+                          IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="VRAM" Classes="muted" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding GpuVramText}" Classes="subMetric" HorizontalAlignment="Right" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Shared" Classes="muted" Margin="0,2,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding GpuSharedMemText}" Classes="subMetric" HorizontalAlignment="Right" Margin="0,2,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Hotspot" Classes="muted" Margin="0,2,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding GpuHotspotTempText}" Classes="subMetric" HorizontalAlignment="Right" Margin="0,2,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Power" Classes="muted" Margin="0,2,0,0" />
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding GpuPowerText}" Classes="subMetric" HorizontalAlignment="Right" Margin="0,2,0,0" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 3. Memory Card -->
+            <Border controls:BentoPackingPanel.TileId="Memory"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding MemoryTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Grid>
+                                <TextBlock Text="MEMORY" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="MEM" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}" />
+                            </Grid>
+                        </Viewbox>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding MemoryUsedTotalText}"
+                                   Classes="mono"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Right"
+                                   Margin="6,0,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <StackPanel Grid.Column="0">
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding MemoryPercentText}"
+                                           Classes="hero"
+                                           Foreground="{Binding MemorySeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                            </Viewbox>
+                            <Viewbox StretchDirection="DownOnly"
+                                     HorizontalAlignment="Left"
+                                     IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}">
+                                <TextBlock Text="{Binding MemoryUsedTotalText}"
+                                           Classes="mono"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" />
+                            </Viewbox>
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Margin="6,0,0,0"
+                                    IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}">
+                            <TextBlock Text="Available" Classes="muted" FontSize="10" HorizontalAlignment="Right" />
+                            <TextBlock Text="{Binding MemoryAvailableText}" Classes="subMetric" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="3"
+                            MinHeight="16">
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                   Values="{Binding MemoryHistory}"
+                                                   StrokeBrush="{Binding MemorySeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                                   FillBrush="{Binding MemorySeverity, Converter={x:Static conv:MetricSeverityToFillBrushConverter.Instance}}"
+                                                   StrokeThickness="1.5"
+                                                   Minimum="0"
+                                                   Maximum="100" />
+                    </Border>
+
+                    <Grid Grid.Row="3"
+                          ColumnDefinitions="*,Auto"
+                          RowDefinitions="Auto,Auto"
+                          Margin="0,6,0,0"
+                          IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Committed" Classes="muted" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding MemoryCommittedText}" Classes="subMetric" HorizontalAlignment="Right" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Cached" Classes="muted" Margin="0,3,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding MemoryCachedText}" Classes="subMetric" HorizontalAlignment="Right" Margin="0,3,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 4. Unified Thermals & Power Card -->
+            <Border controls:BentoPackingPanel.TileId="ThermalsPower"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding ThermalsPowerTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Grid>
+                                <TextBlock Text="THERMALS &amp; POWER" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="THERM/PWR" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}" />
+                            </Grid>
+                        </Viewbox>
+
+                        <Viewbox Grid.Column="1" StretchDirection="DownOnly" HorizontalAlignment="Right" Margin="6,0,0,0">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <TextBlock Text="Peak " Classes="muted" VerticalAlignment="Center"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="{Binding PeakTempText}"
+                                           Classes="mono"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{Binding PeakTempSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                            </StackPanel>
+                        </Viewbox>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,0,0,5">
+                        <Grid ColumnDefinitions="*,*,*"
+                              IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="CPU" Classes="muted" FontSize="9.5" />
+                                <TextBlock Text="{Binding PowerCpuText}" Classes="mono" FontSize="12" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="GPU" Classes="muted" FontSize="9.5" />
+                                <TextBlock Text="{Binding PowerGpuText}" Classes="mono" FontSize="12" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="SYS" Classes="muted" FontSize="9.5" />
+                                <TextBlock Text="{Binding PowerTotalText}" Classes="mono" FontSize="12" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Viewbox StretchDirection="DownOnly"
+                                 HorizontalAlignment="Left"
+                                 IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}">
+                            <TextBlock Text="{Binding ThermalsPowerMicroWattText}"
+                                       Classes="mono"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" />
+                        </Viewbox>
+                    </Grid>
+
+                    <Grid Grid.Row="2" ClipToBounds="True">
+                        <Grid IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                            <ItemsControl ItemsSource="{Binding Temperatures}"
+                                          IsVisible="{Binding HasTemperatures}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:TemperatureItemViewModel">
+                                        <Grid RowDefinitions="Auto,Auto" Margin="0,0,0,4">
+                                            <DockPanel Grid.Row="0" Margin="0,0,0,2">
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding TempText}"
+                                                           Classes="mono"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{Binding Severity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                                           Margin="6,0,0,0" />
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Source}" Classes="base" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                                    <TextBlock Text=" • " Classes="base" FontSize="10.5" Foreground="{DynamicResource HairlineBorderBrush}" />
+                                                    <TextBlock Text="{Binding Label}" Classes="base" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                                </StackPanel>
+                                            </DockPanel>
+
+                                            <Grid Grid.Row="1" x:Name="ThermalTrack" Height="4" ClipToBounds="True">
+                                                <Border Background="{DynamicResource CanvasBrush}"
+                                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                                        BorderThickness="0.5"
+                                                        CornerRadius="2" />
+                                                <Border HorizontalAlignment="Left"
+                                                        CornerRadius="2"
+                                                        Background="{Binding Severity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}">
+                                                    <Border.Width>
+                                                        <MultiBinding Converter="{x:Static conv:ThermalBarWidthConverter.Instance}">
+                                                            <Binding Path="ThermalBarRatio" />
+                                                            <Binding ElementName="ThermalTrack" Path="Bounds.Width" />
+                                                        </MultiBinding>
+                                                    </Border.Width>
+                                                </Border>
+                                            </Grid>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="No thermal sensors exposed (—)"
+                                       Classes="muted"
+                                       FontSize="10.5"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding !HasTemperatures}" />
+                        </Grid>
+
+                        <Grid VerticalAlignment="Center"
+                              IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}">
+                            <Grid x:Name="ThermalMicroTrack" Height="7" ClipToBounds="True">
+                                <Border Background="{DynamicResource CanvasBrush}"
+                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="3.5" />
+                                <Border HorizontalAlignment="Left"
+                                        CornerRadius="3.5"
+                                        Background="{Binding PeakTempSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}">
+                                    <Border.Width>
+                                        <MultiBinding Converter="{x:Static conv:ThermalBarWidthConverter.Instance}">
+                                            <Binding Path="PeakTempBarRatio" />
+                                            <Binding ElementName="ThermalMicroTrack" Path="Bounds.Width" />
+                                        </MultiBinding>
+                                    </Border.Width>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+
+                    <StackPanel Grid.Row="3"
+                                Margin="0,5,0,0"
+                                IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock DockPanel.Dock="Left" Text="Fans" Classes="muted" FontSize="10.5" />
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding FansSummaryText}"
+                                       Classes="subMetric"
+                                       FontSize="11"
+                                       HorizontalAlignment="Right"
+                                       IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=CompactOrMicro}" />
+                        </DockPanel>
+
+                        <ItemsControl ItemsSource="{Binding Fans}"
+                                      IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FanItemViewModel">
+                                    <DockPanel Margin="0,0,0,1">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RpmText}" Classes="subMetric" FontSize="11" />
+                                        <TextBlock Text="{Binding Name}" Classes="base" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <DockPanel Margin="0,2,0,0">
+                            <TextBlock DockPanel.Dock="Left" Text="Battery" Classes="muted" FontSize="10.5" />
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding BatterySummaryText}"
+                                       Classes="subMetric"
+                                       FontSize="11"
+                                       HorizontalAlignment="Right" />
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 5. Storage Card -->
+            <Border controls:BentoPackingPanel.TileId="Storage"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding StorageTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Grid>
+                                <TextBlock Text="STORAGE" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="DSK" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}" />
+                            </Grid>
+                        </Viewbox>
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Right"
+                                    IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                            <TextBlock Text="Active " Classes="muted" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding StorageActiveText}"
+                                       Classes="mono"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{Binding StorageSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*" Margin="0,0,0,4">
+                        <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                            <TextBlock Text="READ" Classes="muted" FontSize="9.5" Foreground="{DynamicResource SeverityNominalBrush}" />
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding StorageReadText}" Classes="mono" FontSize="12.5" FontWeight="SemiBold" />
+                            </Viewbox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="WRITE" Classes="muted" FontSize="9.5" Foreground="{DynamicResource SecondaryAccentBrush}" />
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding StorageWriteText}" Classes="mono" FontSize="12.5" FontWeight="SemiBold" />
+                            </Viewbox>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="3"
+                            MinHeight="16">
+                        <Grid>
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                       Values="{Binding StorageReadHistory}"
+                                                       StrokeBrush="{DynamicResource SeverityNominalBrush}"
+                                                       FillBrush="{DynamicResource NominalFillBrush}"
+                                                       AutoScale="True"
+                                                       AutoScaleFloor="1048576"
+                                                       StrokeThickness="1.4" />
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                       Values="{Binding StorageWriteHistory}"
+                                                       StrokeBrush="{DynamicResource SecondaryAccentBrush}"
+                                                       FillBrush="{DynamicResource SecondaryAccentFillBrush}"
+                                                       AutoScale="True"
+                                                       AutoScaleFloor="1048576"
+                                                       StrokeThickness="1.3" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl Grid.Row="3"
+                                  Margin="0,6,0,0"
+                                  ItemsSource="{Binding StorageDrives}"
+                                  ClipToBounds="True"
+                                  IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:StorageDriveItemViewModel">
+                                <DockPanel Margin="0,0,0,3">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding TempText}"
+                                               Classes="mono"
+                                               FontSize="10.5"
+                                               Foreground="{Binding TempSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                               Margin="6,0,0,0" />
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding ActiveText}"
+                                               Classes="mono"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               Margin="6,0,0,0" />
+                                    <TextBlock Text="{Binding Name}" Classes="base" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </Border>
+
+            <!-- 6. Network Card -->
+            <Border controls:BentoPackingPanel.TileId="Network"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding NetworkTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Grid>
+                                <TextBlock Text="NETWORK" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="NET" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}" />
+                            </Grid>
+                        </Viewbox>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding NetworkStatusText}"
+                                   Classes="mono"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*" Margin="0,0,0,4">
+                        <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                            <TextBlock Text="DOWN" Classes="muted" FontSize="9.5" Foreground="{DynamicResource SeverityNominalBrush}" />
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding NetworkDownloadText}" Classes="mono" FontSize="12.5" FontWeight="SemiBold" />
+                            </Viewbox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="UP" Classes="muted" FontSize="9.5" Foreground="{DynamicResource EmeraldAccentBrush}" />
+                            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                <TextBlock Text="{Binding NetworkUploadText}" Classes="mono" FontSize="12.5" FontWeight="SemiBold" />
+                            </Viewbox>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="3"
+                            MinHeight="16">
+                        <Grid>
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                       Values="{Binding NetworkDownloadHistory}"
+                                                       StrokeBrush="{DynamicResource SeverityNominalBrush}"
+                                                       FillBrush="{DynamicResource NominalFillBrush}"
+                                                       AutoScale="True"
+                                                       AutoScaleFloor="131072"
+                                                       StrokeThickness="1.4" />
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                       Values="{Binding NetworkUploadHistory}"
+                                                       StrokeBrush="{DynamicResource EmeraldAccentBrush}"
+                                                       FillBrush="{DynamicResource EmeraldFillBrush}"
+                                                       AutoScale="True"
+                                                       AutoScaleFloor="131072"
+                                                       StrokeThickness="1.3" />
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="3"
+                          ColumnDefinitions="*,Auto"
+                          RowDefinitions="Auto,Auto"
+                          Margin="0,6,0,0"
+                          IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Adapter" Classes="muted" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding NetworkAdapterName}" Classes="base" FontSize="11" MaxWidth="160" HorizontalAlignment="Right" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Link" Classes="muted" Margin="0,3,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding NetworkLinkSpeedText}" Classes="subMetric" Margin="0,3,0,0" HorizontalAlignment="Right"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- 7. Dynamic NPU / AI Card -->
+            <Border x:Name="NpuCard"
+                    controls:BentoPackingPanel.TileId="Npu"
+                    Classes="bentoCard"
+                    ToolTip.Tip="{Binding NpuTileTooltip}">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="0,0,0,4">
+                        <Viewbox Grid.Column="0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <Grid>
+                                <TextBlock Text="NPU / AI" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+                                <TextBlock Text="NPU" Classes="cardTitle"
+                                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=MicroOnly}" />
+                            </Grid>
+                        </Viewbox>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding NpuName}"
+                                   Classes="base"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Right"
+                                   Margin="6,0,0,0"
+                                   IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                    </Grid>
+
+                    <Viewbox Grid.Row="1" StretchDirection="DownOnly" HorizontalAlignment="Left" Margin="0,0,0,4">
+                        <TextBlock Text="{Binding NpuUtilText}"
+                                   Classes="hero"
+                                   Foreground="{Binding NpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" />
+                    </Viewbox>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="3"
+                            MinHeight="16">
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}"
+                                                   Values="{Binding NpuHistory}"
+                                                   StrokeBrush="{Binding NpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                                   FillBrush="{Binding NpuSeverity, Converter={x:Static conv:MetricSeverityToFillBrushConverter.Instance}}"
+                                                   StrokeThickness="1.5"
+                                                   Minimum="0"
+                                                   Maximum="100" />
+                    </Border>
+
+                    <TextBlock Grid.Row="3"
+                               Margin="0,5,0,0"
+                               Text="Neural Compute Engine"
+                               Classes="muted"
+                               FontSize="10.5"
+                               IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=FullOnly}" />
+                </Grid>
+            </Border>
+
+        </controls:BentoPackingPanel>
+    </Grid>
+</UserControl>
