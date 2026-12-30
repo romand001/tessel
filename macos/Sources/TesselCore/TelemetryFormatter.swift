@@ -13,9 +13,14 @@ public enum TelemetryFormatter {
         return "\(formatFixedToEven(clamped, decimals: decimals))%"
     }
 
-    /// Formats a temperature reading in Celsius (matching .NET Math.Round banker's rounding).
-    public static func temperature(_ tempC: Double?) -> String {
+    /// Formats a temperature reading in Celsius or Fahrenheit (matching .NET Math.Round banker's rounding).
+    public static func temperature(_ tempC: Double?, unit: TemperatureUnit = .celsius) -> String {
         guard let v = tempC, v.isFinite else { return unavailable }
+        if unit == .fahrenheit {
+            let tempF = (v * 9.0 / 5.0) + 32.0
+            let rounded = normalizeZero(tempF.rounded(.toNearestOrEven))
+            return "\(Int64(rounded))°F"
+        }
         let rounded = normalizeZero(v.rounded(.toNearestOrEven))
         return "\(Int64(rounded))°C"
     }
@@ -95,9 +100,12 @@ public enum TelemetryFormatter {
         return "\(formatFixedAwayFromZero(value, decimals: 0)) B/s"
     }
 
-    /// Formats network throughput from bytes/sec into bps / Kbps / Mbps / Gbps.
-    public static func networkRate(_ bytesPerSec: Double?) -> String {
+    /// Formats network throughput in decimal bits/sec or binary bytes/sec.
+    public static func networkRate(_ bytesPerSec: Double?, unit: NetworkUnit = .bitsPerSecond) -> String {
         guard let value = bytesPerSec, value.isFinite, value >= 0 else { return unavailable }
+        if unit == .bytesPerSecond {
+            return self.bytesPerSec(value)
+        }
         let bitsPerSec = value * 8.0
 
         if bitsPerSec >= 1_000_000_000.0 {

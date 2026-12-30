@@ -14,6 +14,7 @@
     <Color x:Key="SecondaryTextColor">#C2C9D6</Color>
     <Color x:Key="MutedTextColor">#8B93A4</Color>
     <Color x:Key="ModalScrimColor">#B807090C</Color>
+    <Color x:Key="LogoInnerAccentColor">#1E3A4C</Color>
 
     <!-- Functional Severity Colors (ThermalThresholdClassifier) -->
     <Color x:Key="SeverityUnknownColor">#8B93A4</Color>
@@ -34,6 +35,7 @@
     <SolidColorBrush x:Key="SecondaryTextBrush" Color="{StaticResource SecondaryTextColor}" />
     <SolidColorBrush x:Key="MutedTextBrush" Color="{StaticResource MutedTextColor}" />
     <SolidColorBrush x:Key="ModalScrimBrush" Color="{StaticResource ModalScrimColor}" />
+    <SolidColorBrush x:Key="LogoInnerAccentBrush" Color="{StaticResource LogoInnerAccentColor}" />
 
     <SolidColorBrush x:Key="SeverityUnknownBrush" Color="{StaticResource SeverityUnknownColor}" />
     <SolidColorBrush x:Key="SeverityNominalBrush" Color="{StaticResource SeverityNominalColor}" />
@@ -54,25 +56,25 @@
 
     <Style x:Key="BaseTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
-        <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
     <Style x:Key="MutedLabelStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseTextStyle}">
-        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style x:Key="CardTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseTextStyle}">
-        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
     <Style x:Key="TabularMonoTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
-        <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
         <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
@@ -84,13 +86,13 @@
 
     <Style x:Key="SubMetricValueStyle" TargetType="TextBlock" BasedOn="{StaticResource TabularMonoTextStyle}">
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
     </Style>
 
     <!-- Bento Card Border (tier- and disposition-adaptive chrome) -->
     <Style x:Key="BentoCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CardSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="6" />
         <Setter Property="Padding">
@@ -113,8 +115,8 @@
 
     <!-- Mini Strip Row Border -->
     <Style x:Key="MiniStripRowStyle" TargetType="Border">
-        <Setter Property="Background" Value="{StaticResource CardSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CardSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Padding" Value="6,3" />
@@ -124,7 +126,7 @@
     <!-- Subtle Button / Pill Style -->
     <Style x:Key="ObsidianButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
@@ -145,11 +147,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource ElevatedSurfaceBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -200,11 +202,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource ElevatedSurfaceBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -214,11 +216,11 @@
 
     <!-- Search TextBox Style -->
     <Style x:Key="ObsidianTextBoxStyle" TargetType="TextBox">
-        <Setter Property="Background" Value="{StaticResource CanvasBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
-        <Setter Property="CaretBrush" Value="{StaticResource SeverityNominalBrush}" />
+        <Setter Property="Background" Value="{DynamicResource CanvasBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource SeverityNominalBrush}" />
         <Setter Property="SelectionBrush" Value="#4038BDF8" />
-        <Setter Property="BorderBrush" Value="{StaticResource HairlineBorderBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
         <Setter Property="FontSize" Value="13" />
@@ -237,7 +239,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource SeverityNominalBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -247,9 +249,9 @@
 
     <!-- Dark ToolTip Style -->
     <Style TargetType="ToolTip">
-        <Setter Property="Background" Value="{StaticResource ElevatedSurfaceBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource PrimaryTextBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource ActiveBorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ActiveBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}" />
         <Setter Property="FontSize" Value="11" />

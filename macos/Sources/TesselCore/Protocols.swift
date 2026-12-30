@@ -106,3 +106,136 @@ public protocol RemoteAgentClientProtocol: AnyObject {
 public protocol RemoteAgentClientFactory: AnyObject {
     func createClient() -> RemoteAgentClientProtocol
 }
+
+/// Category of an OS-native notification emitted by Tessel.
+public enum NotificationCategory: String, Equatable, Sendable {
+    case thermal = "Thermal"
+    case remoteDisconnect = "RemoteDisconnect"
+    case appUpdate = "AppUpdate"
+    case test = "Test"
+}
+
+/// Immutable payload for an OS-native notification.
+public struct AppNotification: Equatable, Sendable {
+    public let category: NotificationCategory
+    public let title: String
+    public let body: String
+    public let targetKey: String
+
+    public init(category: NotificationCategory, title: String, body: String, targetKey: String) {
+        self.category = category
+        self.title = title
+        self.body = body
+        self.targetKey = targetKey
+    }
+}
+
+/// Delivers OS-native notifications (macOS UNUserNotificationCenter or test double).
+public protocol NotificationProviding: AnyObject {
+    func send(_ notification: AppNotification)
+}
+
+/// Registers or removes Tessel from macOS login startup (`~/Library/LaunchAgents`).
+public protocol StartupRegistrationProviding: AnyObject {
+    var isSupported: Bool { get }
+    func isEnabled() -> Bool
+    func setEnabled(_ enabled: Bool) -> Result<Void, Error>
+}
+
+/// Manages the macOS Menu Bar status item (`NSStatusItem`) when Minimize-to-Tray is enabled.
+@MainActor
+public protocol TrayIconProviding: AnyObject {
+    var isVisible: Bool { get }
+    var onShowWindow: (() -> Void)? { get set }
+    var onCommandPalette: (() -> Void)? { get set }
+    var onSettings: (() -> Void)? { get set }
+    var onToggleAlwaysOnTop: (() -> Void)? { get set }
+    var onRestart: (() -> Void)? { get set }
+    var onQuit: (() -> Void)? { get set }
+    func setVisible(_ visible: Bool)
+    func updateAlwaysOnTopState(_ alwaysOnTop: Bool)
+}
+
+/// Metadata for a discovered GitHub Release update.
+public struct ReleaseUpdateInfo: Equatable, Sendable {
+    public let currentVersion: String
+    public let latestVersion: String
+    public let tagName: String
+    public let isUpdateAvailable: Bool
+    public let isPrerelease: Bool
+    public let releaseNotes: String
+    public let releasePageUrl: String
+    public let assetName: String?
+    public let assetDownloadUrl: String?
+    public let checksumsDownloadUrl: String?
+
+    public init(
+        currentVersion: String,
+        latestVersion: String,
+        tagName: String,
+        isUpdateAvailable: Bool,
+        isPrerelease: Bool,
+        releaseNotes: String,
+        releasePageUrl: String,
+        assetName: String?,
+        assetDownloadUrl: String?,
+        checksumsDownloadUrl: String?
+    ) {
+        self.currentVersion = currentVersion
+        self.latestVersion = latestVersion
+        self.tagName = tagName
+        self.isUpdateAvailable = isUpdateAvailable
+        self.isPrerelease = isPrerelease
+        self.releaseNotes = releaseNotes
+        self.releasePageUrl = releasePageUrl
+        self.assetName = assetName
+        self.assetDownloadUrl = assetDownloadUrl
+        self.checksumsDownloadUrl = checksumsDownloadUrl
+    }
+}
+
+/// Progress update while downloading and SHA-256 verifying a release DMG.
+public struct UpdateDownloadProgress: Equatable, Sendable {
+    public let stage: String
+    public let fraction: Double
+    public let bytesReceived: Int64
+    public let totalBytes: Int64?
+
+    public init(stage: String, fraction: Double, bytesReceived: Int64, totalBytes: Int64?) {
+        self.stage = stage
+        self.fraction = fraction
+        self.bytesReceived = bytesReceived
+        self.totalBytes = totalBytes
+    }
+}
+
+/// Outcome of downloading, SHA-256 verifying, and launching a GitHub Release DMG.
+public struct UpdateInstallResult: Equatable, Sendable {
+    public let succeeded: Bool
+    public let message: String
+    public let downloadedFilePath: String?
+
+    public init(succeeded: Bool, message: String, downloadedFilePath: String? = nil) {
+        self.succeeded = succeeded
+        self.message = message
+        self.downloadedFilePath = downloadedFilePath
+    }
+}
+
+/// Checks GitHub Releases for newer Tessel versions and downloads/verifies/launches the macOS DMG.
+public protocol AppUpdateProviding: AnyObject {
+    func checkForUpdates(currentVersion: String, includePrereleases: Bool) async throws -> ReleaseUpdateInfo
+    func downloadVerifyAndLaunch(
+        updateInfo: ReleaseUpdateInfo,
+        onProgress: @Sendable @escaping (UpdateDownloadProgress) -> Void
+    ) async -> UpdateInstallResult
+}
+
+/// Handles app restart, explicit quit, revealing Finder folders, opening URLs, and copying to pasteboard.
+public protocol AppLifecycleProviding: AnyObject {
+    func restartApplication()
+    func quitApplication()
+    func openFolderInFileManager(path: String)
+    func openUrlInBrowser(_ url: String)
+    func copyTextToClipboard(_ text: String)
+}

@@ -8,6 +8,7 @@ public sealed class TelemetryHistoryStore
 {
     private readonly object _sync = new();
     private int _samplingIntervalMs;
+    private int _historyWindowSeconds;
     private int _capacity;
 
     private readonly RingBuffer<double?> _cpuPercent;
@@ -22,10 +23,13 @@ public sealed class TelemetryHistoryStore
     private readonly Dictionary<int, RingBuffer<double?>> _logicalThreadSeries = new();
     private readonly Dictionary<int, RingBuffer<double?>> _physicalCoreSeries = new();
 
-    public TelemetryHistoryStore(int samplingIntervalMs = AppSettings.DefaultIntervalMs)
+    public TelemetryHistoryStore(
+        int samplingIntervalMs = AppSettings.DefaultIntervalMs,
+        int historyWindowSeconds = AppSettings.DefaultHistoryWindowSeconds)
     {
         _samplingIntervalMs = AppSettings.NormalizeSamplingIntervalMs(samplingIntervalMs);
-        _capacity = ComputeCapacity(_samplingIntervalMs);
+        _historyWindowSeconds = AppSettings.NormalizeHistoryWindowSeconds(historyWindowSeconds);
+        _capacity = ComputeCapacity(_historyWindowSeconds, _samplingIntervalMs);
 
         _cpuPercent = new RingBuffer<double?>(_capacity);
         _gpuPercent = new RingBuffer<double?>(_capacity);
@@ -38,7 +42,7 @@ public sealed class TelemetryHistoryStore
     }
 
     /// <summary>
-    /// Normalized sampling interval in milliseconds currently governing the 60-second window capacity.
+    /// Normalized sampling interval in milliseconds currently governing the rolling window capacity.
     /// </summary>
     public int SamplingIntervalMs
     {
@@ -47,6 +51,20 @@ public sealed class TelemetryHistoryStore
             lock (_sync)
             {
                 return _samplingIntervalMs;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Normalized wall-clock history window duration in seconds (30, 60, 120, or 300).
+    /// </summary>
+    public int HistoryWindowSeconds
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _historyWindowSeconds;
             }
         }
     }
@@ -96,42 +114,61 @@ public sealed class TelemetryHistoryStore
     }
 
     /// <summary>
-    /// Resizes all rolling buffers to maintain a 60-second wall-clock history at the specified cadence,
+    /// Resizes all rolling buffers to maintain the active wall-clock history window at the specified cadence,
     /// preserving the newest samples up to the new capacity.
     /// </summary>
     public void ResizeForInterval(int samplingIntervalMs)
     {
-        int normalized = AppSettings.NormalizeSamplingIntervalMs(samplingIntervalMs);
-        int newCapacity = ComputeCapacity(normalized);
-
         lock (_sync)
         {
-            _samplingIntervalMs = normalized;
-            if (newCapacity == _capacity)
-            {
-                return;
-            }
+            ResizeLocked(_historyWindowSeconds, samplingIntervalMs);
+        }
+    }
 
-            _capacity = newCapacity;
+    /// <summary>
+    /// Resizes all rolling buffers for a new wall-clock history window duration and sampling cadence,
+    /// preserving the newest samples up to the new capacity.
+    /// </summary>
+    public void ResizeForWindow(int historyWindowSeconds, int samplingIntervalMs)
+    {
+        lock (_sync)
+        {
+            ResizeLocked(historyWindowSeconds, samplingIntervalMs);
+        }
+    }
 
-            _cpuPercent.Resize(newCapacity);
-            _gpuPercent.Resize(newCapacity);
-            _memoryPercent.Resize(newCapacity);
-            _storageReadBytesPerSec.Resize(newCapacity);
-            _storageWriteBytesPerSec.Resize(newCapacity);
-            _networkDownloadBytesPerSec.Resize(newCapacity);
-            _networkUploadBytesPerSec.Resize(newCapacity);
-            _npuPercent.Resize(newCapacity);
+    private void ResizeLocked(int historyWindowSeconds, int samplingIntervalMs)
+    {
+        int normalizedWindow = AppSettings.NormalizeHistoryWindowSeconds(historyWindowSeconds);
+        int normalizedInterval = AppSettings.NormalizeSamplingIntervalMs(samplingIntervalMs);
+        int newCapacity = ComputeCapacity(normalizedWindow, normalizedInterval);
 
-            foreach (RingBuffer<double?> buffer in _logicalThreadSeries.Values)
-            {
-                buffer.Resize(newCapacity);
-            }
+        _historyWindowSeconds = normalizedWindow;
+        _samplingIntervalMs = normalizedInterval;
+        if (newCapacity == _capacity)
+        {
+            return;
+        }
 
-            foreach (RingBuffer<double?> buffer in _physicalCoreSeries.Values)
-            {
-                buffer.Resize(newCapacity);
-            }
+        _capacity = newCapacity;
+
+        _cpuPercent.Resize(newCapacity);
+        _gpuPercent.Resize(newCapacity);
+        _memoryPercent.Resize(newCapacity);
+        _storageReadBytesPerSec.Resize(newCapacity);
+        _storageWriteBytesPerSec.Resize(newCapacity);
+        _networkDownloadBytesPerSec.Resize(newCapacity);
+        _networkUploadBytesPerSec.Resize(newCapacity);
+        _npuPercent.Resize(newCapacity);
+
+        foreach (RingBuffer<double?> buffer in _logicalThreadSeries.Values)
+        {
+            buffer.Resize(newCapacity);
+        }
+
+        foreach (RingBuffer<double?> buffer in _physicalCoreSeries.Values)
+        {
+            buffer.Resize(newCapacity);
         }
     }
 
@@ -258,10 +295,10 @@ public sealed class TelemetryHistoryStore
         }
     }
 
-    private static int ComputeCapacity(int normalizedIntervalMs)
+    private static int ComputeCapacity(int normalizedWindowSeconds, int normalizedIntervalMs)
     {
         return HistoryWindowCalculator.SampleCountForWindow(
-            HistoryWindowCalculator.DefaultHistoryWindow,
+            TimeSpan.FromSeconds(normalizedWindowSeconds),
             TimeSpan.FromMilliseconds(normalizedIntervalMs));
     }
 

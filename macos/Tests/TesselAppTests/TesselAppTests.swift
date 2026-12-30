@@ -596,4 +596,198 @@ final class TesselAppTests: XCTestCase {
 
         workspace.stopAll()
     }
+
+    @MainActor
+    func testCommandPaletteSettingsThemesShortcutsNotificationsAndUpdater() async throws {
+        defer {
+            ThemeManager.shared.apply(themeId: .obsidianDark, accentId: .cyan, uiScale: .standard, showSparklineFill: true)
+        }
+
+        final class RecordingNotifications: NotificationProviding {
+            var sent: [AppNotification] = []
+            func send(_ notification: AppNotification) { sent.append(notification) }
+        }
+        final class RecordingStartup: StartupRegistrationProviding {
+            var isSupported: Bool { true }
+            var enabled = false
+            func isEnabled() -> Bool { enabled }
+            func setEnabled(_ enabled: Bool) -> Result<Void, Error> { self.enabled = enabled; return .success(()) }
+        }
+        @MainActor
+        final class RecordingTray: TrayIconProviding {
+            var isVisible = false
+            var onShowWindow: (() -> Void)?
+            var onCommandPalette: (() -> Void)?
+            var onSettings: (() -> Void)?
+            var onToggleAlwaysOnTop: (() -> Void)?
+            var onRestart: (() -> Void)?
+            var onQuit: (() -> Void)?
+            func setVisible(_ visible: Bool) { isVisible = visible }
+            func updateAlwaysOnTopState(_ alwaysOnTop: Bool) {}
+        }
+        final class RecordingLifecycle: AppLifecycleProviding {
+            var restartCount = 0
+            var lastClipboard = ""
+            func restartApplication() { restartCount += 1 }
+            func quitApplication() {}
+            func openFolderInFileManager(path: String) {}
+            func openUrlInBrowser(_ url: String) {}
+            func copyTextToClipboard(_ text: String) { lastClipboard = text }
+        }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("tessel-mac-settings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // 1. Legacy minimal settings.json loads cleanly with new defaults
+        let legacyURL = tempDir.appendingPathComponent("settings.json")
+        let legacyJSON = """
+        { "windowWidth": 1100, "windowHeight": 700, "alwaysOnTop": true, "samplingIntervalMs": 500, "coreDisplayMode": "Logical" }
+        """
+        try legacyJSON.data(using: .utf8)!.write(to: legacyURL)
+        let store = SettingsStore(fileURL: legacyURL)
+        let loaded = store.load()
+        XCTAssertTrue(loaded.alwaysOnTop)
+        XCTAssertEqual(loaded.samplingIntervalMs, 500)
+        XCTAssertEqual(loaded.coreDisplayMode, .logical)
+        XCTAssertEqual(loaded.themeId, .obsidianDark)
+        XCTAssertEqual(loaded.historyWindowSeconds, 60)
+
+        // 2. Command Palette + 6-tab Settings live-apply
+        let hotFixtureURL = try XCTUnwrap(MockSnapshotLoader.resolveFixtureURL(nameOrPath: "peak-npu-load"))
+        let hotFixture = try MockSnapshotLoader.load(from: hotFixtureURL)
+        let notifications = RecordingNotifications()
+        let startup = RecordingStartup()
+        let tray = RecordingTray()
+        let lifecycle = RecordingLifecycle()
+
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: hotFixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: hotFixture.processes),
+            settingsStore: store,
+            autoStartPolling: false
+        )
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: store,
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: NullDeviceDiscoveryService(),
+            clientFactory: DefaultMacRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            notificationService: notifications,
+            startupService: startup,
+            trayIconService: tray,
+            lifecycleService: lifecycle,
+            settingsFilePath: legacyURL.path
+        )
+
+        workspace.openCommandPalette()
+        XCTAssertTrue(workspace.isCommandPaletteOpen)
+        workspace.commandPalette.searchText = "noti"
+        XCTAssertEqual(workspace.commandPalette.selectedItem?.id, CommandIds.settingsNotifications)
+        await workspace.executeCommand(CommandIds.settingsNotifications, recordMru: true)
+        XCTAssertTrue(workspace.isSettingsOpen)
+        XCTAssertEqual(workspace.settingsModal.activeTab, .notifications)
+        XCTAssertEqual(workspace.localDashboard.settings.recentCommandIds.first, CommandIds.settingsNotifications)
+
+        // Appearance live switch
+        workspace.settingsModal.setTheme(.daylightLight)
+        workspace.settingsModal.setAccent(.emerald)
+        workspace.settingsModal.setShowSparklineFill(false)
+        XCTAssertEqual(ThemeManager.shared.palette.themeId, .daylightLight)
+        XCTAssertEqual(ThemeManager.shared.palette.accentId, .emerald)
+        XCTAssertFalse(ObsidianTheme.showSparklineFill)
+
+        // General startup + tray
+        workspace.settingsModal.setLaunchOnStartup(true)
+        workspace.settingsModal.setMinimizeToTray(true)
+        XCTAssertTrue(startup.enabled)
+        XCTAssertTrue(tray.isVisible)
+
+        // Telemetry units, history window, and >=1 core tile visibility guard
+        workspace.settingsModal.setTemperatureUnit(.fahrenheit)
+        workspace.settingsModal.setNetworkUnit(.bytesPerSecond)
+        workspace.settingsModal.setHistoryWindow(120)
+        XCTAssertEqual(localDash.historyStore.historyWindowSeconds, 120)
+        workspace.settingsModal.setTileVisible(.storage, visible: false)
+        XCTAssertFalse(localDash.visibleTiles.contains(.storage))
+        for t in [DashboardTileId.gpu, .memory, .thermalsPower, .network, .cpu] {
+            workspace.settingsModal.setTileVisible(t, visible: false)
+        }
+        XCTAssertFalse(workspace.settingsModal.tileGuardMessage.isEmpty)
+        XCTAssertGreaterThanOrEqual(localDash.visibleTiles.count, 1)
+
+        // Notifications thermal trigger + cooldown
+        workspace.settingsModal.setNotificationsEnabled(true)
+        workspace.settingsModal.setNotifyOnThermalAlert(true)
+        workspace.settingsModal.setThermalAlertTempC(60.0)
+        await localDash.sampleOnce()
+        await localDash.sampleOnce()
+        XCTAssertEqual(notifications.sent.count, 1)
+        XCTAssertEqual(notifications.sent[0].category, .thermal)
+
+        // Shortcuts conflict rejection + valid remap + reset
+        workspace.settingsModal.beginRecording(CommandIds.openSettings)
+        XCTAssertFalse(workspace.settingsModal.tryApplyRecordedChord(ShortcutChord.parse("Primary+P")!))
+        XCTAssertFalse(workspace.settingsModal.shortcutConflictWarning.isEmpty)
+        XCTAssertTrue(workspace.settingsModal.tryApplyRecordedChord(ShortcutChord.parse("Primary+Shift+K")!))
+        XCTAssertEqual(workspace.settingsShortcutText, "⌘⇧K")
+        workspace.settingsModal.resetAllShortcuts()
+        XCTAssertEqual(workspace.settingsShortcutText, "⌘,")
+
+        await workspace.executeCommand(CommandIds.copySnapshot)
+        XCTAssertTrue(lifecycle.lastClipboard.contains("CPU:"))
+        await workspace.executeCommand(CommandIds.restartApp)
+        XCTAssertEqual(lifecycle.restartCount, 1)
+
+        // 3. GitHub Release updater SHA-256 strict verification (positive match + mismatch rejection)
+        let payload = Data("mock-tessel-dmg-bytes".utf8)
+        let goodSha = "5661cf99b83b00804dfc99c931c67838ebcf3f9b2524e05239599814fd494160"
+        let assetName = "Tessel-v0.9.0-macOS-arm64.dmg"
+        let assetUrl = "https://github.com/romand001/tessel/releases/download/v0.9.0/\(assetName)"
+        let sumsUrl = "https://github.com/romand001/tessel/releases/download/v0.9.0/SHA256SUMS.txt"
+        let updateInfo = ReleaseUpdateInfo(
+            currentVersion: "0.2.0", latestVersion: "0.9.0", tagName: "v0.9.0",
+            isUpdateAvailable: true, isPrerelease: false, releaseNotes: "Notes",
+            releasePageUrl: "https://github.com/romand001/tessel/releases/tag/v0.9.0",
+            assetName: assetName, assetDownloadUrl: assetUrl, checksumsDownloadUrl: sumsUrl
+        )
+
+        var goodLaunchedURL: URL?
+        let goodUpdater = MacGitHubReleaseUpdateService(
+            dataLoader: { req in
+                let url = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url == sumsUrl {
+                    return (Data("\(goodSha)  \(assetName)\n".utf8), resp)
+                }
+                return (payload, resp)
+            },
+            launchFile: { url in goodLaunchedURL = url; return true }
+        )
+        let okResult = await goodUpdater.downloadVerifyAndLaunch(updateInfo: updateInfo) { _ in }
+        XCTAssertTrue(okResult.succeeded)
+        XCTAssertNotNil(goodLaunchedURL)
+        if let path = goodLaunchedURL { try? FileManager.default.removeItem(at: path) }
+
+        var badLaunched = false
+        let badUpdater = MacGitHubReleaseUpdateService(
+            dataLoader: { req in
+                let url = req.url?.absoluteString ?? ""
+                let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url == sumsUrl {
+                    return (Data("\(String(repeating: "0", count: 64))  \(assetName)\n".utf8), resp)
+                }
+                return (payload, resp)
+            },
+            launchFile: { _ in badLaunched = true; return true }
+        )
+        let failResult = await badUpdater.downloadVerifyAndLaunch(updateInfo: updateInfo) { _ in }
+        XCTAssertFalse(failResult.succeeded)
+        XCTAssertFalse(badLaunched)
+        XCTAssertTrue(failResult.message.contains("SHA-256"))
+
+        workspace.stopAll()
+    }
 }

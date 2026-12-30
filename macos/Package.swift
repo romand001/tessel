@@ -37,7 +37,8 @@ let package = Package(
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("Foundation"),
                 .linkedFramework("Network"),
-                .linkedFramework("Security")
+                .linkedFramework("Security"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .target(
@@ -50,7 +51,8 @@ let package = Package(
                 .linkedFramework("IOKit"),
                 .linkedFramework("CoreFoundation"),
                 .linkedFramework("Network"),
-                .linkedFramework("Security")
+                .linkedFramework("Security"),
+                .linkedFramework("UserNotifications")
             ]
         ),
         .executableTarget(

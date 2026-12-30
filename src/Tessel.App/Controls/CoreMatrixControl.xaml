@@ -32,8 +32,8 @@
                          StretchDirection="DownOnly"
                          HorizontalAlignment="Right"
                          VerticalAlignment="Center">
-                    <Border Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                    <Border Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="2">
@@ -48,11 +48,11 @@
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
                                         <Setter Property="Background" Value="Transparent" />
-                                        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding CoreDisplayMode, ElementName=Root}" Value="{x:Static core:CoreDisplayMode.Physical}">
-                                                <Setter Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
-                                                <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -68,11 +68,11 @@
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
                                         <Setter Property="Background" Value="Transparent" />
-                                        <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding CoreDisplayMode, ElementName=Root}" Value="{x:Static core:CoreDisplayMode.Logical}">
-                                                <Setter Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
-                                                <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>

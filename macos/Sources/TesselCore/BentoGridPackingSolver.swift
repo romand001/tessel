@@ -94,6 +94,131 @@ public enum BentoGridPackingSolver {
         )
     }
 
+    /// Computes an exact non-overlapping, gap-free tile partition for an arbitrary non-empty subset of visible tiles.
+    public static func solveVisible(
+        viewportWidth: Double,
+        viewportHeight: Double,
+        visibleTiles: [DashboardTileId],
+        allowMiniStrip: Bool = true
+    ) -> BentoPackingPlan {
+        var visibleSet = Set(visibleTiles)
+        if visibleSet.isEmpty {
+            visibleSet.insert(.cpu)
+        }
+
+        let allCorePresent =
+            visibleSet.contains(.cpu) &&
+            visibleSet.contains(.gpu) &&
+            visibleSet.contains(.memory) &&
+            visibleSet.contains(.thermalsPower) &&
+            visibleSet.contains(.storage) &&
+            visibleSet.contains(.network)
+
+        if allCorePresent {
+            return solve(
+                viewportWidth: viewportWidth,
+                viewportHeight: viewportHeight,
+                includeNpu: visibleSet.contains(.npu),
+                allowMiniStrip: allowMiniStrip
+            )
+        }
+
+        let w = viewportWidth.isFinite ? max(1.0, viewportWidth) : 1.0
+        let h = viewportHeight.isFinite ? max(1.0, viewportHeight) : 1.0
+        let canonicalOrder: [DashboardTileId] = [.cpu, .gpu, .memory, .thermalsPower, .storage, .network, .npu]
+        let ordered = canonicalOrder.filter { visibleSet.contains($0) }
+
+        let disposition: PackingDisposition
+        if allowMiniStrip && w < LayoutModeResolver.miniStripMaxWidth {
+            disposition = .miniStrip
+        } else if h < 340.0 {
+            disposition = .horizontalRibbon
+        } else if (w >= 1080.0 && (w / h) >= 1.25) || (w >= 760.0 && (w / h) >= 1.45) {
+            disposition = .leftAnchored
+        } else {
+            disposition = .topAnchored
+        }
+
+        var placements: [TilePlacement] = []
+        placements.reserveCapacity(ordered.count)
+
+        if ordered.count == 1 {
+            placements.append(createPlacement(ordered[0], x: 0.0, y: 0.0, width: w, height: h))
+            return BentoPackingPlan(disposition: disposition, viewportWidth: w, viewportHeight: h, placements: placements)
+        }
+
+        if disposition == .miniStrip {
+            let items = ordered.map { t in (t, t == .cpu ? 1.45 : (t == .npu ? 0.95 : 1.0)) }
+            partitionColumn(&placements, x: 0.0, startY: 0.0, width: w, totalHeight: h, items: items)
+            return BentoPackingPlan(disposition: disposition, viewportWidth: w, viewportHeight: h, placements: placements)
+        }
+
+        if disposition == .horizontalRibbon {
+            let items = ordered.map { t in (t, t == .cpu ? 1.9 : (t == .thermalsPower ? 1.15 : 1.0)) }
+            partitionRow(&placements, startX: 0.0, y: 0.0, totalWidth: w, height: h, items: items)
+            return BentoPackingPlan(disposition: disposition, viewportWidth: w, viewportHeight: h, placements: placements)
+        }
+
+        let hasCpu = ordered[0] == .cpu
+        if disposition == .leftAnchored {
+            if hasCpu {
+                let rest = Array(ordered.dropFirst())
+                let cpuWidth = w * (rest.count <= 2 ? 0.50 : 0.41)
+                placements.append(createPlacement(.cpu, x: 0.0, y: 0.0, width: cpuWidth, height: h))
+                packBalancedGrid(&placements, x: cpuWidth, y: 0.0, width: w - cpuWidth, height: h, tiles: rest, preferVerticalForTwo: true)
+            } else {
+                packBalancedGrid(&placements, x: 0.0, y: 0.0, width: w, height: h, tiles: ordered, preferVerticalForTwo: false)
+            }
+            return BentoPackingPlan(disposition: disposition, viewportWidth: w, viewportHeight: h, placements: placements)
+        }
+
+        // TopAnchored
+        if hasCpu {
+            let rest = Array(ordered.dropFirst())
+            let cpuHeight = h * (w < 600.0 ? 0.36 : 0.42)
+            placements.append(createPlacement(.cpu, x: 0.0, y: 0.0, width: w, height: cpuHeight))
+            packBalancedGrid(&placements, x: 0.0, y: cpuHeight, width: w, height: h - cpuHeight, tiles: rest, preferVerticalForTwo: w < 520.0)
+        } else {
+            packBalancedGrid(&placements, x: 0.0, y: 0.0, width: w, height: h, tiles: ordered, preferVerticalForTwo: w < 520.0)
+        }
+        return BentoPackingPlan(disposition: disposition, viewportWidth: w, viewportHeight: h, placements: placements)
+    }
+
+    private static func packBalancedGrid(
+        _ placements: inout [TilePlacement],
+        x: Double,
+        y: Double,
+        width: Double,
+        height: Double,
+        tiles: [DashboardTileId],
+        preferVerticalForTwo: Bool
+    ) {
+        if tiles.isEmpty { return }
+        if tiles.count == 1 {
+            placements.append(createPlacement(tiles[0], x: x, y: y, width: width, height: height))
+            return
+        }
+        if tiles.count == 2 {
+            let items: [(DashboardTileId, Double)] = [(tiles[0], 1.0), (tiles[1], 1.0)]
+            if preferVerticalForTwo {
+                partitionColumn(&placements, x: x, startY: y, width: width, totalHeight: height, items: items)
+            } else {
+                partitionRow(&placements, startX: x, y: y, totalWidth: width, height: height, items: items)
+            }
+            return
+        }
+        if tiles.count == 3 && width >= 600.0 {
+            partitionRow(&placements, startX: x, y: y, totalWidth: width, height: height, items: tiles.map { ($0, 1.0) })
+            return
+        }
+
+        let row1Count = (tiles.count + 1) / 2
+        let row1Height = height * 0.50
+        let row2Height = height - row1Height
+        partitionRow(&placements, startX: x, y: y, totalWidth: width, height: row1Height, items: tiles.prefix(row1Count).map { ($0, 1.0) })
+        partitionRow(&placements, startX: x, y: y + row1Height, totalWidth: width, height: row2Height, items: tiles.dropFirst(row1Count).map { ($0, 1.0) })
+    }
+
     private static func packMiniStrip(_ placements: inout [TilePlacement], w: Double, h: Double, includeNpu: Bool) {
         if includeNpu {
             partitionColumn(&placements, x: 0.0, startY: 0.0, width: w, totalHeight: h, items: [

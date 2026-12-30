@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 1,
+  "semverCompareCases": [
+    { "left": "0.2.0", "right": "0.2.0", "expectedSign": 0 },
+    { "left": "v0.2.0", "right": "0.2.1", "expectedSign": -1 },
+    { "left": "0.3.0", "right": "0.2.9", "expectedSign": 1 },
+    { "left": "0.3.0-rc.1", "right": "0.3.0", "expectedSign": -1 },
+    { "left": "0.3.0-beta.1", "right": "0.3.0-alpha.2", "expectedSign": 1 },
+    { "left": "1.0.0", "right": "0.99.99", "expectedSign": 1 }
+  ],
+  "checksumCases": [
+    {
+      "manifest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  Tessel-v0.3.0-Windows-x64-Setup.exe\n1111111111111111111111111111111111111111111111111111111111111111  Tessel-v0.3.0-macOS-arm64.dmg\n",
+      "fileName": "Tessel-v0.3.0-Windows-x64-Setup.exe",
+      "actualSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "expectedMatch": true
+    },
+    {
+      "manifest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  Tessel-v0.3.0-Windows-x64-Setup.exe\n",
+      "fileName": "Tessel-v0.3.0-Windows-x64-Setup.exe",
+      "actualSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expectedMatch": false
+    },
+    {
+      "manifest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  Tessel-v0.3.0-Windows-x64-Setup.exe\n",
+      "fileName": "Tessel-v0.3.0-macOS-arm64.dmg",
+      "actualSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "expectedMatch": false
+    }
+  ],
+  "assetNameCases": [
+    { "version": "0.3.0", "platform": "windows-x64", "expected": "Tessel-v0.3.0-Windows-x64-Setup.exe" },
+    { "version": "v0.3.0-rc.1", "platform": "macos-arm64", "expected": "Tessel-v0.3.0-rc.1-macOS-arm64.dmg" }
+  ],
+  "notificationCooldownCases": [
+    {
+      "name": "disabledSuppressesThermal",
+      "enabled": false,
+      "ruleEnabled": true,
+      "cooldownSeconds": 60,
+      "events": [
+        { "kind": "thermal", "targetId": "local", "tempC": 92.0, "thresholdC": 85.0, "elapsedSeconds": 0, "expectFire": false }
+      ]
+    },
+    {
+      "name": "thermalFiresOnceThenRespectsCooldown",
+      "enabled": true,
+      "ruleEnabled": true,
+      "cooldownSeconds": 60,
+      "events": [
+        { "kind": "thermal", "targetId": "local", "tempC": 82.0, "thresholdC": 85.0, "elapsedSeconds": 0, "expectFire": false },
+        { "kind": "thermal", "targetId": "local", "tempC": 88.0, "thresholdC": 85.0, "elapsedSeconds": 5, "expectFire": true },
+        { "kind": "thermal", "targetId": "local", "tempC": 91.0, "thresholdC": 85.0, "elapsedSeconds": 30, "expectFire": false },
+        { "kind": "thermal", "targetId": "local", "tempC": 89.0, "thresholdC": 85.0, "elapsedSeconds": 66, "expectFire": true }
+      ]
+    },
+    {
+      "name": "remoteDisconnectFiresOnlyFromConnected",
+      "enabled": true,
+      "ruleEnabled": true,
+      "cooldownSeconds": 60,
+      "events": [
+        { "kind": "disconnect", "targetId": "srv-1", "previousState": "Connecting", "newState": "Reconnecting", "elapsedSeconds": 0, "expectFire": false },
+        { "kind": "disconnect", "targetId": "srv-1", "previousState": "Connected", "newState": "Reconnecting", "elapsedSeconds": 10, "expectFire": true },
+        { "kind": "disconnect", "targetId": "srv-1", "previousState": "Connected", "newState": "Reconnecting", "elapsedSeconds": 25, "expectFire": false },
+        { "kind": "disconnect", "targetId": "srv-1", "previousState": "Connected", "newState": "Disconnected", "elapsedSeconds": 75, "expectFire": true }
+      ]
+    }
+  ]
+}

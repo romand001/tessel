@@ -94,6 +94,23 @@ public final class SettingsStore: SettingsStoring {
             virtualHeight: v.height
         )
 
+        let tempPair = AppSettings.normalizeThresholdPair(
+            warm: loaded.warmTempC,
+            hot: loaded.hotTempC,
+            minVal: 30.0,
+            maxVal: 115.0,
+            defaultWarm: ThermalThresholdClassifier.warmTempC,
+            defaultHot: ThermalThresholdClassifier.hotTempC
+        )
+        let loadPair = AppSettings.normalizeThresholdPair(
+            warm: loaded.warmLoadPercent,
+            hot: loaded.hotLoadPercent,
+            minVal: 10.0,
+            maxVal: 100.0,
+            defaultWarm: ThermalThresholdClassifier.warmLoadPercent,
+            defaultHot: ThermalThresholdClassifier.hotLoadPercent
+        )
+
         return AppSettings(
             windowLeft: hasSavedPosition ? clamped.left : nil,
             windowTop: hasSavedPosition ? clamped.top : nil,
@@ -103,7 +120,33 @@ public final class SettingsStore: SettingsStoring {
             samplingIntervalMs: AppSettings.normalizeSamplingIntervalMs(loaded.samplingIntervalMs),
             coreDisplayMode: loaded.coreDisplayMode,
             savedRemoteDevices: AppSettings.normalizeSavedRemoteDevices(loaded.savedRemoteDevices),
-            workspaceLayout: loaded.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) }
+            workspaceLayout: loaded.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) },
+            restoreWorkspaceLayout: loaded.restoreWorkspaceLayout,
+            launchOnStartup: loaded.launchOnStartup,
+            minimizeToTray: loaded.minimizeToTray,
+            themeId: loaded.themeId,
+            accentId: loaded.accentId,
+            uiScale: loaded.uiScale,
+            showSparklineFill: loaded.showSparklineFill,
+            showHeatmapGlow: loaded.showHeatmapGlow,
+            temperatureUnit: loaded.temperatureUnit,
+            networkUnit: loaded.networkUnit,
+            historyWindowSeconds: AppSettings.normalizeHistoryWindowSeconds(loaded.historyWindowSeconds),
+            warmTempC: tempPair.warm,
+            hotTempC: tempPair.hot,
+            warmLoadPercent: loadPair.warm,
+            hotLoadPercent: loadPair.hot,
+            hiddenTiles: AppSettings.normalizeHiddenTiles(loaded.hiddenTiles),
+            notificationsEnabled: loaded.notificationsEnabled,
+            notificationCooldownSeconds: AppSettings.normalizeNotificationCooldownSeconds(loaded.notificationCooldownSeconds),
+            notifyOnThermalAlert: loaded.notifyOnThermalAlert,
+            thermalAlertTempC: AppSettings.normalizeThermalAlertTempC(loaded.thermalAlertTempC),
+            notifyOnRemoteDisconnect: loaded.notifyOnRemoteDisconnect,
+            notifyOnAppUpdate: loaded.notifyOnAppUpdate,
+            customShortcuts: AppSettings.normalizeCustomShortcuts(loaded.customShortcuts),
+            autoCheckUpdates: loaded.autoCheckUpdates,
+            includePrereleases: loaded.includePrereleases,
+            recentCommandIds: AppSettings.normalizeRecentCommandIds(loaded.recentCommandIds)
         )
     }
 
@@ -112,6 +155,23 @@ public final class SettingsStore: SettingsStoring {
         let safeHeight = source.windowHeight.isFinite ? max(WindowBoundsClamper.minHeight, source.windowHeight) : 780.0
         let safeLeft = source.windowLeft.flatMap { $0.isFinite ? $0 : nil }
         let safeTop = source.windowTop.flatMap { $0.isFinite ? $0 : nil }
+
+        let tempPair = AppSettings.normalizeThresholdPair(
+            warm: source.warmTempC,
+            hot: source.hotTempC,
+            minVal: 30.0,
+            maxVal: 115.0,
+            defaultWarm: ThermalThresholdClassifier.warmTempC,
+            defaultHot: ThermalThresholdClassifier.hotTempC
+        )
+        let loadPair = AppSettings.normalizeThresholdPair(
+            warm: source.warmLoadPercent,
+            hot: source.hotLoadPercent,
+            minVal: 10.0,
+            maxVal: 100.0,
+            defaultWarm: ThermalThresholdClassifier.warmLoadPercent,
+            defaultHot: ThermalThresholdClassifier.hotLoadPercent
+        )
 
         return AppSettings(
             windowLeft: safeLeft,
@@ -122,7 +182,33 @@ public final class SettingsStore: SettingsStoring {
             samplingIntervalMs: AppSettings.normalizeSamplingIntervalMs(source.samplingIntervalMs),
             coreDisplayMode: source.coreDisplayMode,
             savedRemoteDevices: AppSettings.normalizeSavedRemoteDevices(source.savedRemoteDevices),
-            workspaceLayout: source.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) }
+            workspaceLayout: source.workspaceLayout.map { PaneWorkspaceEngine.normalize($0) },
+            restoreWorkspaceLayout: source.restoreWorkspaceLayout,
+            launchOnStartup: source.launchOnStartup,
+            minimizeToTray: source.minimizeToTray,
+            themeId: source.themeId,
+            accentId: source.accentId,
+            uiScale: source.uiScale,
+            showSparklineFill: source.showSparklineFill,
+            showHeatmapGlow: source.showHeatmapGlow,
+            temperatureUnit: source.temperatureUnit,
+            networkUnit: source.networkUnit,
+            historyWindowSeconds: AppSettings.normalizeHistoryWindowSeconds(source.historyWindowSeconds),
+            warmTempC: tempPair.warm,
+            hotTempC: tempPair.hot,
+            warmLoadPercent: loadPair.warm,
+            hotLoadPercent: loadPair.hot,
+            hiddenTiles: AppSettings.normalizeHiddenTiles(source.hiddenTiles),
+            notificationsEnabled: source.notificationsEnabled,
+            notificationCooldownSeconds: AppSettings.normalizeNotificationCooldownSeconds(source.notificationCooldownSeconds),
+            notifyOnThermalAlert: source.notifyOnThermalAlert,
+            thermalAlertTempC: AppSettings.normalizeThermalAlertTempC(source.thermalAlertTempC),
+            notifyOnRemoteDisconnect: source.notifyOnRemoteDisconnect,
+            notifyOnAppUpdate: source.notifyOnAppUpdate,
+            customShortcuts: AppSettings.normalizeCustomShortcuts(source.customShortcuts),
+            autoCheckUpdates: source.autoCheckUpdates,
+            includePrereleases: source.includePrereleases,
+            recentCommandIds: AppSettings.normalizeRecentCommandIds(source.recentCommandIds)
         )
     }
 

@@ -15,18 +15,43 @@ public static class ObsidianBrushes
     private static readonly object RgbCacheLock = new();
     private static readonly Dictionary<uint, SolidColorBrush> RgbBrushCache = new();
 
-    public static readonly SolidColorBrush Unknown = CreateFrozen(Color.FromRgb(0x8B, 0x93, 0xA4));
-    public static readonly SolidColorBrush Nominal = CreateFrozen(Color.FromRgb(0x38, 0xBD, 0xF8));
-    public static readonly SolidColorBrush Warm = CreateFrozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
-    public static readonly SolidColorBrush Hot = CreateFrozen(Color.FromRgb(0xF4, 0x3F, 0x5E));
+    public static SolidColorBrush Unknown { get; private set; } = CreateFrozen(Color.FromRgb(0x8B, 0x93, 0xA4));
+    public static SolidColorBrush Nominal { get; private set; } = CreateFrozen(Color.FromRgb(0x38, 0xBD, 0xF8));
+    public static SolidColorBrush Warm { get; private set; } = CreateFrozen(Color.FromRgb(0xF5, 0x9E, 0x0B));
+    public static SolidColorBrush Hot { get; private set; } = CreateFrozen(Color.FromRgb(0xF4, 0x3F, 0x5E));
 
-    public static readonly SolidColorBrush UnknownFill = CreateFrozen(Color.FromArgb(0x20, 0x8B, 0x93, 0xA4));
-    public static readonly SolidColorBrush NominalFill = CreateFrozen(Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
-    public static readonly SolidColorBrush WarmFill = CreateFrozen(Color.FromArgb(0x28, 0xF5, 0x9E, 0x0B));
-    public static readonly SolidColorBrush HotFill = CreateFrozen(Color.FromArgb(0x28, 0xF4, 0x3F, 0x5E));
+    public static SolidColorBrush UnknownFill { get; private set; } = CreateFrozen(Color.FromArgb(0x20, 0x8B, 0x93, 0xA4));
+    public static SolidColorBrush NominalFill { get; private set; } = CreateFrozen(Color.FromArgb(0x28, 0x38, 0xBD, 0xF8));
+    public static SolidColorBrush WarmFill { get; private set; } = CreateFrozen(Color.FromArgb(0x28, 0xF5, 0x9E, 0x0B));
+    public static SolidColorBrush HotFill { get; private set; } = CreateFrozen(Color.FromArgb(0x28, 0xF4, 0x3F, 0x5E));
 
-    public static readonly SolidColorBrush ActiveSurface = CreateFrozen(Color.FromRgb(0x1C, 0x20, 0x29));
+    public static SolidColorBrush ActiveSurface { get; private set; } = CreateFrozen(Color.FromRgb(0x1C, 0x20, 0x29));
     public static readonly SolidColorBrush Transparent = Brushes.Transparent;
+
+    /// <summary>
+    /// Updates shared severity brushes whenever the active theme or accent preset changes.
+    /// </summary>
+    public static void ApplyPalette(ResolvedThemePalette palette)
+    {
+        Color muted = ParseColor(palette.MutedTextHex);
+        Color nominal = ParseColor(palette.AccentHex);
+        Color warm = ParseColor(palette.SeverityWarmHex);
+        Color hot = ParseColor(palette.SeverityHotHex);
+        Color secondary = ParseColor(palette.SecondarySurfaceHex);
+
+        Unknown = CreateFrozen(muted);
+        Nominal = CreateFrozen(nominal);
+        Warm = CreateFrozen(warm);
+        Hot = CreateFrozen(hot);
+
+        UnknownFill = CreateFrozen(Color.FromArgb(0x20, muted.R, muted.G, muted.B));
+        NominalFill = CreateFrozen(Color.FromArgb(0x28, nominal.R, nominal.G, nominal.B));
+        WarmFill = CreateFrozen(Color.FromArgb(0x28, warm.R, warm.G, warm.B));
+        HotFill = CreateFrozen(Color.FromArgb(0x28, hot.R, hot.G, hot.B));
+        ActiveSurface = CreateFrozen(secondary);
+    }
+
+    public static Color ParseColor(string hex) => (Color)ColorConverter.ConvertFromString(hex);
 
     public static SolidColorBrush ForSeverity(MetricSeverity severity) => severity switch
     {

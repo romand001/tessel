@@ -17,10 +17,12 @@ public extension View {
 public struct BentoPackingLayout: Layout {
     public let includeNpu: Bool
     public let allowMiniStrip: Bool
+    public let visibleTiles: [DashboardTileId]?
 
-    public init(includeNpu: Bool, allowMiniStrip: Bool) {
+    public init(includeNpu: Bool, allowMiniStrip: Bool, visibleTiles: [DashboardTileId]? = nil) {
         self.includeNpu = includeNpu
         self.allowMiniStrip = allowMiniStrip
+        self.visibleTiles = visibleTiles
     }
 
     public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -32,12 +34,22 @@ public struct BentoPackingLayout: Layout {
     public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let width = max(1.0, Double(bounds.width))
         let height = max(1.0, Double(bounds.height))
-        let plan = BentoGridPackingSolver.solve(
-            viewportWidth: width,
-            viewportHeight: height,
-            includeNpu: includeNpu,
-            allowMiniStrip: allowMiniStrip
-        )
+        let plan: BentoPackingPlan
+        if let tiles = visibleTiles, !tiles.isEmpty {
+            plan = BentoGridPackingSolver.solveVisible(
+                viewportWidth: width,
+                viewportHeight: height,
+                visibleTiles: tiles,
+                allowMiniStrip: allowMiniStrip
+            )
+        } else {
+            plan = BentoGridPackingSolver.solve(
+                viewportWidth: width,
+                viewportHeight: height,
+                includeNpu: includeNpu,
+                allowMiniStrip: allowMiniStrip
+            )
+        }
 
         var placementMap: [DashboardTileId: TilePlacement] = [:]
         for p in plan.placements {

@@ -50,6 +50,7 @@ public struct SparklineView: View {
     public let maximum: Double
     public let autoScale: Bool
     public let autoScaleFloor: Double
+    public let showAreaFill: Bool
 
     public init(
         values: [Double?],
@@ -59,7 +60,8 @@ public struct SparklineView: View {
         minimum: Double = 0.0,
         maximum: Double = 100.0,
         autoScale: Bool = false,
-        autoScaleFloor: Double = 1.0
+        autoScaleFloor: Double = 1.0,
+        showAreaFill: Bool = ObsidianTheme.showSparklineFill
     ) {
         self.values = values
         self.strokeColor = strokeColor
@@ -69,6 +71,7 @@ public struct SparklineView: View {
         self.maximum = maximum
         self.autoScale = autoScale
         self.autoScaleFloor = autoScaleFloor
+        self.showAreaFill = showAreaFill
     }
 
     public var body: some View {
@@ -128,7 +131,9 @@ public struct SparklineView: View {
                 areaPath.addLine(to: CGPoint(x: segment.first!.x, y: bottomY))
                 areaPath.closeSubpath()
 
-                ctx.fill(areaPath, with: .color(fillColor))
+                if showAreaFill {
+                    ctx.fill(areaPath, with: .color(fillColor))
+                }
                 ctx.stroke(
                     strokePath,
                     with: .color(strokeColor),

@@ -7,6 +7,7 @@
     <Grid Margin="2" ClipToBounds="True">
         <controls:BentoPackingPanel x:Name="PackingPanel"
                                     IncludeNpu="{Binding HasNpu}"
+                                    VisibleTiles="{Binding VisibleTiles}"
                                     AllowMiniStrip="True"
                                     SizeChanged="OnPackingPanelSizeChanged">
 
@@ -157,7 +158,7 @@
                                VerticalAlignment="Center" />
                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBlock TextAlignment="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubMetricValueStyle}" FontSize="10">
-                            <Run Text="R " Foreground="{StaticResource SeverityNominalBrush}" /><Run Text="{Binding StorageReadText, Mode=OneWay}" /><Run Text=" · W " Foreground="{StaticResource SecondaryAccentBrush}" /><Run Text="{Binding StorageWriteText, Mode=OneWay}" />
+                            <Run Text="R " Foreground="{DynamicResource SeverityNominalBrush}" /><Run Text="{Binding StorageReadText, Mode=OneWay}" /><Run Text=" · W " Foreground="{DynamicResource SecondaryAccentBrush}" /><Run Text="{Binding StorageWriteText, Mode=OneWay}" />
                         </TextBlock>
                     </Viewbox>
                 </DockPanel>
@@ -172,7 +173,7 @@
                     <TextBlock DockPanel.Dock="Left" Text="NET" Style="{StaticResource MutedLabelStyle}" FontSize="10" Width="28" VerticalAlignment="Center" />
                     <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <TextBlock TextAlignment="Right" HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource SubMetricValueStyle}" FontSize="10">
-                            <Run Text="↓ " Foreground="{StaticResource SeverityNominalBrush}" /><Run Text="{Binding NetworkDownloadText, Mode=OneWay}" /><Run Text=" · ↑ " Foreground="{StaticResource EmeraldAccentBrush}" /><Run Text="{Binding NetworkUploadText, Mode=OneWay}" />
+                            <Run Text="↓ " Foreground="{DynamicResource SeverityNominalBrush}" /><Run Text="{Binding NetworkDownloadText, Mode=OneWay}" /><Run Text=" · ↑ " Foreground="{DynamicResource EmeraldAccentBrush}" /><Run Text="{Binding NetworkUploadText, Mode=OneWay}" />
                         </TextBlock>
                     </Viewbox>
                 </DockPanel>

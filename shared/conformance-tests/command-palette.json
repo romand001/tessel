@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "searchCases": [
+    {
+      "name": "emptyQueryRanksMruFirst",
+      "query": "",
+      "recentIds": ["app.restart", "settings.tab-notifications", "unknown.cmd", "app.restart"],
+      "expectedTopIds": ["app.restart", "settings.tab-notifications", "app.open-settings"]
+    },
+    {
+      "name": "exactPrefixOpenSettings",
+      "query": "Open Settings",
+      "recentIds": [],
+      "expectedTopIds": ["app.open-settings"]
+    },
+    {
+      "name": "notificationsKeywordRanksSettingsNotificationsFirst",
+      "query": "noti",
+      "recentIds": [],
+      "expectedTopIds": ["settings.tab-notifications"]
+    },
+    {
+      "name": "restartQueryMatchesRestartTessel",
+      "query": "restart",
+      "recentIds": [],
+      "expectedTopIds": ["app.restart"]
+    },
+    {
+      "name": "updatesQueryMatchesCheckForUpdates",
+      "query": "check for updates",
+      "recentIds": [],
+      "expectedTopIds": ["app.check-updates"]
+    },
+    {
+      "name": "fahrenheitKeywordMatchesToggleTempUnit",
+      "query": "fahrenheit",
+      "recentIds": [],
+      "expectedTopIds": ["telemetry.toggle-temp-unit"]
+    },
+    {
+      "name": "themeDaylightMatchesDaylightLight",
+      "query": "daylight",
+      "recentIds": [],
+      "expectedTopIds": ["theme.daylight-light"]
+    },
+    {
+      "name": "nonMatchingQueryReturnsEmpty",
+      "query": "zzzzunlikelycommand",
+      "recentIds": ["app.open-settings"],
+      "expectedTopIds": [],
+      "expectEmpty": true
+    }
+  ]
+}

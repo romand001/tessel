@@ -81,22 +81,30 @@ public enum ThermalThresholdClassifier {
     public static let hotLoadPercent: Double = 90.0
 
     /// Classifies a hardware temperature in Celsius into a visual severity level.
-    public static func classifyTemperature(_ tempC: Double?) -> MetricSeverity {
+    public static func classifyTemperature(
+        _ tempC: Double?,
+        warmThreshold: Double = warmTempC,
+        hotThreshold: Double = hotTempC
+    ) -> MetricSeverity {
         guard let value = tempC, value.isFinite else {
             return .unknown
         }
-        if value >= hotTempC { return .hot }
-        if value >= warmTempC { return .warm }
+        if value >= hotThreshold { return .hot }
+        if value >= warmThreshold { return .warm }
         return .nominal
     }
 
     /// Classifies a 0..100 utilization percentage into a visual severity level.
-    public static func classifyLoad(_ percent: Double?) -> MetricSeverity {
+    public static func classifyLoad(
+        _ percent: Double?,
+        warmThreshold: Double = warmLoadPercent,
+        hotThreshold: Double = hotLoadPercent
+    ) -> MetricSeverity {
         guard let value = percent, value.isFinite else {
             return .unknown
         }
-        if value >= hotLoadPercent { return .hot }
-        if value >= warmLoadPercent { return .warm }
+        if value >= hotThreshold { return .hot }
+        if value >= warmThreshold { return .warm }
         return .nominal
     }
 

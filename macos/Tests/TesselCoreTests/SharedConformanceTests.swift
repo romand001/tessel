@@ -704,6 +704,211 @@ final class SharedConformanceTests: XCTestCase {
         }
     }
 
+    func testDesignTokensThemesAndAccentsMatchThemeCatalog() throws {
+        let root = try Self.loadJSON("design-tokens.json")
+        let themes = root["themes"] as! [String: [String: Any]]
+        let accents = root["accents"] as! [String: [String: Any]]
+
+        for theme in ThemeCatalog.themes {
+            let token = themes[theme.tokenKey]!
+            XCTAssertEqual(token["displayName"] as! String, theme.displayName)
+            XCTAssertEqual(token["isLight"] as! Bool, theme.isLight)
+            XCTAssertEqual(token["canvas"] as! String, theme.canvasHex)
+            XCTAssertEqual(token["cardSurface"] as! String, theme.cardSurfaceHex)
+            XCTAssertEqual(token["secondarySurface"] as! String, theme.secondarySurfaceHex)
+            XCTAssertEqual(token["elevatedSurface"] as! String, theme.elevatedSurfaceHex)
+            XCTAssertEqual(token["hairlineBorder"] as! String, theme.hairlineBorderHex)
+            XCTAssertEqual(token["activeBorder"] as! String, theme.activeBorderHex)
+            XCTAssertEqual(token["primaryText"] as! String, theme.primaryTextHex)
+            XCTAssertEqual(token["secondaryText"] as! String, theme.secondaryTextHex)
+            XCTAssertEqual(token["mutedText"] as! String, theme.mutedTextHex)
+            XCTAssertEqual(token["modalScrim"] as! String, theme.modalScrimHex)
+            XCTAssertEqual(token["logoInnerAccent"] as! String, theme.logoInnerAccentHex)
+        }
+
+        for accent in ThemeCatalog.accents {
+            let token = accents[accent.tokenKey]!
+            XCTAssertEqual(token["displayName"] as! String, accent.displayName)
+            XCTAssertEqual(token["darkHex"] as! String, accent.darkHex)
+            XCTAssertEqual(token["darkFillHex"] as! String, accent.darkFillHex)
+            XCTAssertEqual(token["lightHex"] as! String, accent.lightHex)
+            XCTAssertEqual(token["lightFillHex"] as! String, accent.lightFillHex)
+        }
+    }
+
+    func testConformanceCommandPalette() throws {
+        let root = try Self.loadJSON("conformance-tests", "command-palette.json")
+        for tc in root["searchCases"] as! [[String: Any]] {
+            let query = tc["query"] as! String
+            let recent = tc["recentIds"] as! [String]
+            let results = CommandPaletteEngine.search(query: query, recentCommandIds: recent)
+
+            if (tc["expectEmpty"] as? Bool) == true {
+                XCTAssertTrue(results.isEmpty)
+                continue
+            }
+
+            let expectedTop = tc["expectedTopIds"] as! [String]
+            XCTAssertGreaterThanOrEqual(results.count, expectedTop.count)
+            for (idx, expId) in expectedTop.enumerated() {
+                XCTAssertEqual(results[idx].id, expId)
+            }
+        }
+    }
+
+    func testConformanceShortcutsAndSettings() throws {
+        let root = try Self.loadJSON("conformance-tests", "shortcuts-and-settings.json")
+
+        for tc in root["shortcutParseCases"] as! [[String: Any]] {
+            let input = tc["input"] as! String
+            let expectedValid = tc["valid"] as! Bool
+            let parsed = ShortcutChord.parse(input)
+            XCTAssertEqual(parsed != nil, expectedValid)
+            if let chord = parsed {
+                XCTAssertEqual(chord.toCanonicalString(), tc["canonical"] as! String)
+                XCTAssertEqual(chord.formatForWindows(), tc["windowsDisplay"] as! String)
+                XCTAssertEqual(chord.formatForMacOS(), tc["macosDisplay"] as! String)
+            }
+        }
+
+        let defaults = ShortcutMap.createDefaults()
+        for tc in root["shortcutConflictCases"] as! [[String: Any]] {
+            let cmdId = tc["commandId"] as! String
+            let chord = ShortcutChord.parse(tc["chord"] as! String)!
+            let expected = tc["expectedConflictId"] as? String
+            XCTAssertEqual(defaults.findConflict(for: cmdId, chord: chord), expected)
+        }
+
+        for tc in root["temperatureUnitCases"] as! [[String: Any]] {
+            let tempC = tc["tempC"] as? Double
+            let unit = TemperatureUnit(rawValue: tc["unit"] as! String)!
+            XCTAssertEqual(TelemetryFormatter.temperature(tempC, unit: unit), tc["expected"] as! String)
+        }
+
+        for tc in root["networkUnitCases"] as! [[String: Any]] {
+            let bps = tc["bytesPerSec"] as? Double
+            let unit = NetworkUnit(rawValue: tc["unit"] as! String)!
+            XCTAssertEqual(TelemetryFormatter.networkRate(bps, unit: unit), tc["expected"] as! String)
+        }
+
+        for tc in root["customThresholdCases"] as! [[String: Any]] {
+            let kind = tc["kind"] as! String
+            let val = tc["value"] as! Double
+            let warm = tc["warm"] as! Double
+            let hot = tc["hot"] as! Double
+            let expected = MetricSeverity(rawValue: tc["expected"] as! String)!
+            let actual = kind == "temp"
+                ? ThermalThresholdClassifier.classifyTemperature(val, warmThreshold: warm, hotThreshold: hot)
+                : ThermalThresholdClassifier.classifyLoad(val, warmThreshold: warm, hotThreshold: hot)
+            XCTAssertEqual(actual, expected)
+        }
+
+        for tc in root["visibleTilePackingCases"] as! [[String: Any]] {
+            let w = tc["width"] as! Double
+            let h = tc["height"] as! Double
+            let tiles = (tc["visibleTiles"] as! [String]).map { DashboardTileId(rawValue: $0)! }
+            let expectedDisp = PackingDisposition(rawValue: tc["expectedDisposition"] as! String)!
+            let plan = BentoGridPackingSolver.solveVisible(viewportWidth: w, viewportHeight: h, visibleTiles: tiles)
+            XCTAssertEqual(plan.disposition, expectedDisp)
+            XCTAssertEqual(plan.placements.count, tiles.count)
+
+            var totalArea = 0.0
+            for i in 0..<plan.placements.count {
+                let a = plan.placements[i]
+                XCTAssertGreaterThan(a.width, 0)
+                XCTAssertGreaterThan(a.height, 0)
+                totalArea += a.width * a.height
+                for j in (i + 1)..<plan.placements.count {
+                    let b = plan.placements[j]
+                    let overlaps = a.x < b.x + b.width - 0.001 &&
+                                   a.x + a.width > b.x + 0.001 &&
+                                   a.y < b.y + b.height - 0.001 &&
+                                   a.y + a.height > b.y + 0.001
+                    XCTAssertFalse(overlaps)
+                }
+            }
+            XCTAssertEqual(totalArea, w * h, accuracy: 0.5)
+        }
+    }
+
+    func testConformanceNotificationsAndUpdates() throws {
+        let root = try Self.loadJSON("conformance-tests", "notifications-and-updates.json")
+
+        for tc in root["semverCompareCases"] as! [[String: Any]] {
+            let actual = ReleaseUpdateEvaluator.compareSemVer(tc["left"] as? String, tc["right"] as? String)
+            XCTAssertEqual(actual, tc["expectedSign"] as! Int)
+        }
+
+        for tc in root["checksumCases"] as! [[String: Any]] {
+            let actual = ReleaseUpdateEvaluator.verifySha256Match(
+                manifestText: tc["manifest"] as? String,
+                fileName: tc["fileName"] as? String,
+                actualSha256Hex: tc["actualSha256"] as? String
+            )
+            XCTAssertEqual(actual, tc["expectedMatch"] as! Bool)
+        }
+
+        for tc in root["assetNameCases"] as! [[String: Any]] {
+            let actual = ReleaseUpdateEvaluator.expectedAssetName(
+                version: tc["version"] as! String,
+                platformKey: tc["platform"] as! String
+            )
+            XCTAssertEqual(actual, tc["expected"] as! String)
+        }
+
+        let baseTime = Date(timeIntervalSince1970: 1_798_545_600)
+        for tc in root["notificationCooldownCases"] as! [[String: Any]] {
+            let evaluator = NotificationEvaluator()
+            var settings = AppSettings()
+            settings.notificationsEnabled = tc["enabled"] as! Bool
+            settings.notifyOnThermalAlert = tc["ruleEnabled"] as! Bool
+            settings.notifyOnRemoteDisconnect = tc["ruleEnabled"] as! Bool
+            settings.notificationCooldownSeconds = tc["cooldownSeconds"] as! Int
+
+            for ev in tc["events"] as! [[String: Any]] {
+                let kind = ev["kind"] as! String
+                let targetId = ev["targetId"] as! String
+                let now = baseTime.addingTimeInterval(ev["elapsedSeconds"] as! Double)
+                let expectFire = ev["expectFire"] as! Bool
+
+                let emitted: AppNotification?
+                if kind == "thermal" {
+                    settings.thermalAlertTempC = ev["thresholdC"] as! Double
+                    emitted = evaluator.evaluateThermal(
+                        settings: settings,
+                        deviceId: targetId,
+                        deviceDisplayName: "Local",
+                        peakTempC: ev["tempC"] as? Double,
+                        now: now
+                    )
+                } else {
+                    let prev = parseRemoteState(ev["previousState"] as! String)
+                    let next = parseRemoteState(ev["newState"] as! String)
+                    emitted = evaluator.evaluateRemoteDisconnect(
+                        settings: settings,
+                        deviceId: targetId,
+                        deviceDisplayName: "Server",
+                        previousState: prev,
+                        newState: next,
+                        now: now
+                    )
+                }
+                XCTAssertEqual(emitted != nil, expectFire)
+            }
+        }
+    }
+
+    private func parseRemoteState(_ raw: String) -> RemoteConnectionState {
+        switch raw {
+        case "Connected": return .connected
+        case "Connecting": return .connecting
+        case "Reconnecting": return .reconnecting
+        case "AuthFailed": return .authFailed
+        case "CertificateMismatch": return .certificateMismatch
+        default: return .disconnected
+        }
+    }
+
     private static func dataFromHex(_ hex: String) -> Data {
         var bytes: [UInt8] = []
         bytes.reserveCapacity(hex.count / 2)

@@ -5,14 +5,14 @@
              xmlns:vm="clr-namespace:Tessel.App.ViewModels"
              PreviewKeyDown="OnModalPreviewKeyDown">
 
-    <Grid Background="{StaticResource ModalScrimBrush}"
+    <Grid Background="{DynamicResource ModalScrimBrush}"
           MouseLeftButtonDown="OnBackdropMouseDown">
         <Border MaxWidth="760"
                 MaxHeight="580"
                 Margin="16,38,16,16"
                 VerticalAlignment="Top"
-                Background="{StaticResource CardSurfaceBrush}"
-                BorderBrush="{StaticResource ActiveBorderBrush}"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="8"
                 MouseLeftButtonDown="OnCardMouseDown">
@@ -27,7 +27,7 @@
                 <!-- Search Input Bar -->
                 <Border Grid.Row="0"
                         Padding="12,10"
-                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,0,0,1">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -60,7 +60,7 @@
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
                             <Border Background="#1838BDF8"
-                                    BorderBrush="{StaticResource SeverityNominalBrush}"
+                                    BorderBrush="{DynamicResource SeverityNominalBrush}"
                                     BorderThickness="1"
                                     CornerRadius="3"
                                     Padding="6,1"
@@ -70,14 +70,14 @@
                                            FontFamily="{StaticResource MonoFontFamily}"
                                            FontSize="10"
                                            FontWeight="SemiBold"
-                                           Foreground="{StaticResource SeverityNominalBrush}"
+                                           Foreground="{DynamicResource SeverityNominalBrush}"
                                            VerticalAlignment="Center" />
                             </Border>
                             <TextBlock Style="{StaticResource TabularMonoTextStyle}"
                                        FontSize="11"
-                                       Foreground="{StaticResource MutedTextBrush}"
+                                       Foreground="{DynamicResource MutedTextBrush}"
                                        VerticalAlignment="Center">
-                                <Run Text="{Binding FilteredCount, Mode=OneWay}" Foreground="{StaticResource PrimaryTextBrush}" />
+                                <Run Text="{Binding FilteredCount, Mode=OneWay}" Foreground="{DynamicResource PrimaryTextBrush}" />
                                 <Run Text="/" />
                                 <Run Text="{Binding TotalProcessCount, Mode=OneWay}" />
                             </TextBlock>
@@ -87,8 +87,8 @@
 
                 <!-- Sortable Column Header Bar -->
                 <Border Grid.Row="1"
-                        Background="{StaticResource SecondarySurfaceBrush}"
-                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,0,0,1"
                         Padding="12,5">
                     <Grid>
@@ -111,7 +111,7 @@
                                     <Setter Property="Content" Value="NAME" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsNameSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="NAME ▲" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -128,7 +128,7 @@
                                     <Setter Property="Content" Value="CPU" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsCpuSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="CPU ▼" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -145,7 +145,7 @@
                                     <Setter Property="Content" Value="MEM" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsMemorySort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="MEM ▼" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -162,7 +162,7 @@
                                     <Setter Property="Content" Value="GPU" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsGpuSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="GPU ▼" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -179,7 +179,7 @@
                                     <Setter Property="Content" Value="DISK" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsDiskSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="DISK ▼" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -196,7 +196,7 @@
                                     <Setter Property="Content" Value="PID" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsPidSort}" Value="True">
-                                            <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                             <Setter Property="Content" Value="PID ▲" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -241,11 +241,11 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="RowBd" Property="Background" Value="{StaticResource SecondarySurfaceBrush}" />
+                                                <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="RowBd" Property="Background" Value="{StaticResource ElevatedSurfaceBrush}" />
-                                                <Setter TargetName="RowBd" Property="BorderBrush" Value="{StaticResource SeverityNominalBrush}" />
+                                                <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+                                                <Setter TargetName="RowBd" Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
                                                 <Setter TargetName="RowBd" Property="BorderThickness" Value="1,0,0,0" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
@@ -285,7 +285,7 @@
                                            Text="{Binding MemoryText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
 
@@ -293,7 +293,7 @@
                                            Text="{Binding GpuText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
 
@@ -301,7 +301,7 @@
                                            Text="{Binding DiskText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
 
@@ -309,7 +309,7 @@
                                            Text="{Binding PidText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource MutedTextBrush}"
+                                           Foreground="{DynamicResource MutedTextBrush}"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center" />
                             </Grid>
@@ -319,8 +319,8 @@
 
                 <!-- Footer Shortcut Hints -->
                 <Border Grid.Row="3"
-                        Background="{StaticResource CanvasBrush}"
-                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,1,0,0"
                         CornerRadius="0,0,8,8"
                         Padding="12,6">

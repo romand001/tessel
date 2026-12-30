@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "shortcutParseCases": [
+    {
+      "input": "Primary+Shift+P",
+      "valid": true,
+      "canonical": "Primary+Shift+P",
+      "windowsDisplay": "Ctrl+Shift+P",
+      "macosDisplay": "⌘⇧P"
+    },
+    {
+      "input": "ctrl+shift+p",
+      "valid": true,
+      "canonical": "Primary+Shift+P",
+      "windowsDisplay": "Ctrl+Shift+P",
+      "macosDisplay": "⌘⇧P"
+    },
+    {
+      "input": "cmd+comma",
+      "valid": true,
+      "canonical": "Primary+Comma",
+      "windowsDisplay": "Ctrl+,",
+      "macosDisplay": "⌘,"
+    },
+    {
+      "input": "Alt+Shift+Up",
+      "valid": true,
+      "canonical": "Alt+Shift+Up",
+      "windowsDisplay": "Alt+Shift+Up",
+      "macosDisplay": "⌥⇧↑"
+    },
+    {
+      "input": "Alt+Plus",
+      "valid": true,
+      "canonical": "Alt+Plus",
+      "windowsDisplay": "Alt++",
+      "macosDisplay": "⌥+"
+    },
+    {
+      "input": "Alt+Minus",
+      "valid": true,
+      "canonical": "Alt+Minus",
+      "windowsDisplay": "Alt+-",
+      "macosDisplay": "⌥-"
+    },
+    {
+      "input": "F5",
+      "valid": true,
+      "canonical": "F5",
+      "windowsDisplay": "F5",
+      "macosDisplay": "F5"
+    },
+    {
+      "input": "",
+      "valid": true,
+      "canonical": "",
+      "windowsDisplay": "",
+      "macosDisplay": ""
+    },
+    {
+      "input": "Primary+Shift",
+      "valid": false,
+      "canonical": "",
+      "windowsDisplay": "",
+      "macosDisplay": ""
+    },
+    {
+      "input": "UnknownMod+P",
+      "valid": false,
+      "canonical": "",
+      "windowsDisplay": "",
+      "macosDisplay": ""
+    }
+  ],
+  "shortcutConflictCases": [
+    {
+      "commandId": "app.open-settings",
+      "chord": "Primary+P",
+      "expectedConflictId": "nav.open-processes"
+    },
+    {
+      "commandId": "nav.open-processes",
+      "chord": "Primary+P",
+      "expectedConflictId": null
+    },
+    {
+      "commandId": "app.open-settings",
+      "chord": "Primary+Shift+S",
+      "expectedConflictId": null
+    },
+    {
+      "commandId": "app.open-settings",
+      "chord": "",
+      "expectedConflictId": null
+    }
+  ],
+  "temperatureUnitCases": [
+    { "tempC": null, "unit": "Celsius", "expected": "\u2014" },
+    { "tempC": null, "unit": "Fahrenheit", "expected": "\u2014" },
+    { "tempC": 0.0, "unit": "Fahrenheit", "expected": "32\u00B0F" },
+    { "tempC": 70.0, "unit": "Fahrenheit", "expected": "158\u00B0F" },
+    { "tempC": 85.0, "unit": "Fahrenheit", "expected": "185\u00B0F" },
+    { "tempC": 100.0, "unit": "Fahrenheit", "expected": "212\u00B0F" },
+    { "tempC": 70.0, "unit": "Celsius", "expected": "70\u00B0C" }
+  ],
+  "networkUnitCases": [
+    { "bytesPerSec": null, "unit": "BitsPerSecond", "expected": "\u2014" },
+    { "bytesPerSec": null, "unit": "BytesPerSecond", "expected": "\u2014" },
+    { "bytesPerSec": 1250000.0, "unit": "BitsPerSecond", "expected": "10.0 Mbps" },
+    { "bytesPerSec": 1048576.0, "unit": "BytesPerSecond", "expected": "1.0 MB/s" },
+    { "bytesPerSec": 1073741824.0, "unit": "BytesPerSecond", "expected": "1.00 GB/s" }
+  ],
+  "customThresholdCases": [
+    { "kind": "temp", "value": 64.0, "warm": 65.0, "hot": 80.0, "expected": "Nominal" },
+    { "kind": "temp", "value": 65.0, "warm": 65.0, "hot": 80.0, "expected": "Warm" },
+    { "kind": "temp", "value": 80.0, "warm": 65.0, "hot": 80.0, "expected": "Hot" },
+    { "kind": "load", "value": 59.0, "warm": 60.0, "hot": 85.0, "expected": "Nominal" },
+    { "kind": "load", "value": 60.0, "warm": 60.0, "hot": 85.0, "expected": "Warm" },
+    { "kind": "load", "value": 85.0, "warm": 60.0, "hot": 85.0, "expected": "Hot" }
+  ],
+  "visibleTilePackingCases": [
+    { "width": 1240, "height": 740, "visibleTiles": ["Cpu"], "expectedDisposition": "LeftAnchored" },
+    { "width": 1240, "height": 740, "visibleTiles": ["Cpu", "Gpu"], "expectedDisposition": "LeftAnchored" },
+    { "width": 1240, "height": 740, "visibleTiles": ["Cpu", "Gpu", "Memory", "ThermalsPower"], "expectedDisposition": "LeftAnchored" },
+    { "width": 600, "height": 800, "visibleTiles": ["Gpu", "Memory", "Network"], "expectedDisposition": "TopAnchored" },
+    { "width": 900, "height": 240, "visibleTiles": ["Cpu", "Memory", "Storage"], "expectedDisposition": "HorizontalRibbon" },
+    { "width": 300, "height": 600, "visibleTiles": ["Cpu", "ThermalsPower"], "expectedDisposition": "MiniStrip" }
+  ]
+}

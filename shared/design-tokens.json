@@ -104,5 +104,104 @@
     "cardTitleFontSize": 11.0,
     "subMetricFontSize": 12.0,
     "mutedLabelFontSize": 11.0
+  },
+  "themes": {
+    "obsidianDark": {
+      "displayName": "Obsidian Dark",
+      "isLight": false,
+      "canvas": "#0E1014",
+      "cardSurface": "#161920",
+      "secondarySurface": "#1C2029",
+      "elevatedSurface": "#212632",
+      "hairlineBorder": "#262B36",
+      "activeBorder": "#353D4D",
+      "primaryText": "#F0F3F8",
+      "secondaryText": "#C2C9D6",
+      "mutedText": "#8B93A4",
+      "modalScrim": "#B807090C",
+      "logoInnerAccent": "#1E3A4C"
+    },
+    "midnightSlate": {
+      "displayName": "Midnight Slate",
+      "isLight": false,
+      "canvas": "#0B1120",
+      "cardSurface": "#111827",
+      "secondarySurface": "#1E293B",
+      "elevatedSurface": "#273549",
+      "hairlineBorder": "#293548",
+      "activeBorder": "#3E4F6B",
+      "primaryText": "#F8FAFC",
+      "secondaryText": "#CBD5E1",
+      "mutedText": "#94A3B8",
+      "modalScrim": "#C0060A14",
+      "logoInnerAccent": "#1E3A5F"
+    },
+    "daylightLight": {
+      "displayName": "Daylight Light",
+      "isLight": true,
+      "canvas": "#F3F5F8",
+      "cardSurface": "#FFFFFF",
+      "secondarySurface": "#E9EEF5",
+      "elevatedSurface": "#DCE4F0",
+      "hairlineBorder": "#D0D7E2",
+      "activeBorder": "#94A3B8",
+      "primaryText": "#0F172A",
+      "secondaryText": "#334155",
+      "mutedText": "#64748B",
+      "modalScrim": "#880F172A",
+      "logoInnerAccent": "#CBD5E1"
+    },
+    "highContrast": {
+      "displayName": "High Contrast",
+      "isLight": false,
+      "canvas": "#000000",
+      "cardSurface": "#0A0A0A",
+      "secondarySurface": "#161616",
+      "elevatedSurface": "#222222",
+      "hairlineBorder": "#52525B",
+      "activeBorder": "#FAFAFA",
+      "primaryText": "#FFFFFF",
+      "secondaryText": "#E4E4E7",
+      "mutedText": "#A1A1AA",
+      "modalScrim": "#D8000000",
+      "logoInnerAccent": "#27272A"
+    }
+  },
+  "accents": {
+    "cyan": {
+      "displayName": "Cyan",
+      "darkHex": "#38BDF8",
+      "darkFillHex": "#2438BDF8",
+      "lightHex": "#0284C7",
+      "lightFillHex": "#240284C7"
+    },
+    "indigo": {
+      "displayName": "Indigo",
+      "darkHex": "#818CF8",
+      "darkFillHex": "#24818CF8",
+      "lightHex": "#4F46E5",
+      "lightFillHex": "#244F46E5"
+    },
+    "emerald": {
+      "displayName": "Emerald",
+      "darkHex": "#34D399",
+      "darkFillHex": "#2434D399",
+      "lightHex": "#059669",
+      "lightFillHex": "#24059669"
+    },
+    "amber": {
+      "displayName": "Amber",
+      "darkHex": "#F59E0B",
+      "darkFillHex": "#24F59E0B",
+      "lightHex": "#D97706",
+      "lightFillHex": "#24D97706"
+    },
+    "rose": {
+      "displayName": "Rose",
+      "darkHex": "#F43F5E",
+      "darkFillHex": "#24F43F5E",
+      "lightHex": "#E11D48",
+      "lightFillHex": "#24E11D48"
+    }
   }
 }

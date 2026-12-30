@@ -80,6 +80,197 @@ public static class BentoGridPackingSolver
         return new BentoPackingPlan(disposition, w, h, placements);
     }
 
+    /// <summary>
+    /// Computes an exact non-overlapping, gap-free tile partition for an arbitrary non-empty subset of visible tiles.
+    /// Delegates to <see cref="Solve(double, double, bool, bool)"/> whenever all 6 core tiles (or all 7 with NPU) are visible.
+    /// </summary>
+    public static BentoPackingPlan SolveVisible(
+        double viewportWidth,
+        double viewportHeight,
+        IReadOnlyCollection<DashboardTileId>? visibleTiles,
+        bool allowMiniStrip = true)
+    {
+        // Canonicalize visible tile list in standard order with CPU fallback if empty
+        var visibleSet = new HashSet<DashboardTileId>();
+        if (visibleTiles is not null)
+        {
+            foreach (DashboardTileId t in visibleTiles)
+            {
+                visibleSet.Add(t);
+            }
+        }
+
+        if (visibleSet.Count == 0)
+        {
+            visibleSet.Add(DashboardTileId.Cpu);
+        }
+
+        bool allCorePresent =
+            visibleSet.Contains(DashboardTileId.Cpu) &&
+            visibleSet.Contains(DashboardTileId.Gpu) &&
+            visibleSet.Contains(DashboardTileId.Memory) &&
+            visibleSet.Contains(DashboardTileId.ThermalsPower) &&
+            visibleSet.Contains(DashboardTileId.Storage) &&
+            visibleSet.Contains(DashboardTileId.Network);
+
+        if (allCorePresent)
+        {
+            return Solve(viewportWidth, viewportHeight, visibleSet.Contains(DashboardTileId.Npu), allowMiniStrip);
+        }
+
+        double w = double.IsFinite(viewportWidth) ? Math.Max(1.0, viewportWidth) : 1.0;
+        double h = double.IsFinite(viewportHeight) ? Math.Max(1.0, viewportHeight) : 1.0;
+
+        DashboardTileId[] canonicalOrder =
+        [
+            DashboardTileId.Cpu,
+            DashboardTileId.Gpu,
+            DashboardTileId.Memory,
+            DashboardTileId.ThermalsPower,
+            DashboardTileId.Storage,
+            DashboardTileId.Network,
+            DashboardTileId.Npu
+        ];
+
+        var ordered = new List<DashboardTileId>(visibleSet.Count);
+        foreach (DashboardTileId tile in canonicalOrder)
+        {
+            if (visibleSet.Contains(tile))
+            {
+                ordered.Add(tile);
+            }
+        }
+
+        PackingDisposition disposition;
+        if (allowMiniStrip && w < LayoutModeResolver.MiniStripMaxWidth)
+        {
+            disposition = PackingDisposition.MiniStrip;
+        }
+        else if (h < 340.0)
+        {
+            disposition = PackingDisposition.HorizontalRibbon;
+        }
+        else if ((w >= 1080.0 && (w / h) >= 1.25) || (w >= 760.0 && (w / h) >= 1.45))
+        {
+            disposition = PackingDisposition.LeftAnchored;
+        }
+        else
+        {
+            disposition = PackingDisposition.TopAnchored;
+        }
+
+        var placements = new List<TilePlacement>(ordered.Count);
+
+        if (ordered.Count == 1)
+        {
+            placements.Add(CreatePlacement(ordered[0], 0.0, 0.0, w, h));
+            return new BentoPackingPlan(disposition, w, h, placements);
+        }
+
+        if (disposition == PackingDisposition.MiniStrip)
+        {
+            var items = ordered.Select(t => (t, t == DashboardTileId.Cpu ? 1.45 : (t == DashboardTileId.Npu ? 0.95 : 1.0))).ToArray();
+            PartitionColumn(placements, 0.0, 0.0, w, h, items);
+            return new BentoPackingPlan(disposition, w, h, placements);
+        }
+
+        if (disposition == PackingDisposition.HorizontalRibbon)
+        {
+            var items = ordered.Select(t => (t, t == DashboardTileId.Cpu ? 1.9 : (t == DashboardTileId.ThermalsPower ? 1.15 : 1.0))).ToArray();
+            PartitionRow(placements, 0.0, 0.0, w, h, items);
+            return new BentoPackingPlan(disposition, w, h, placements);
+        }
+
+        bool hasCpu = ordered[0] == DashboardTileId.Cpu;
+        if (disposition == PackingDisposition.LeftAnchored)
+        {
+            if (hasCpu)
+            {
+                List<DashboardTileId> rest = ordered.GetRange(1, ordered.Count - 1);
+                double cpuWidth = w * (rest.Count <= 2 ? 0.50 : 0.41);
+                placements.Add(CreatePlacement(DashboardTileId.Cpu, 0.0, 0.0, cpuWidth, h));
+                PackBalancedGrid(placements, cpuWidth, 0.0, w - cpuWidth, h, rest, preferVerticalForTwo: true);
+            }
+            else
+            {
+                PackBalancedGrid(placements, 0.0, 0.0, w, h, ordered, preferVerticalForTwo: false);
+            }
+
+            return new BentoPackingPlan(disposition, w, h, placements);
+        }
+
+        // TopAnchored
+        if (hasCpu)
+        {
+            List<DashboardTileId> rest = ordered.GetRange(1, ordered.Count - 1);
+            double cpuHeight = h * (w < 600.0 ? 0.36 : 0.42);
+            placements.Add(CreatePlacement(DashboardTileId.Cpu, 0.0, 0.0, w, cpuHeight));
+            PackBalancedGrid(placements, 0.0, cpuHeight, w, h - cpuHeight, rest, preferVerticalForTwo: w < 520.0);
+        }
+        else
+        {
+            PackBalancedGrid(placements, 0.0, 0.0, w, h, ordered, preferVerticalForTwo: w < 520.0);
+        }
+
+        return new BentoPackingPlan(disposition, w, h, placements);
+    }
+
+    private static void PackBalancedGrid(
+        List<TilePlacement> placements,
+        double x,
+        double y,
+        double width,
+        double height,
+        List<DashboardTileId> tiles,
+        bool preferVerticalForTwo)
+    {
+        if (tiles.Count == 0)
+        {
+            return;
+        }
+
+        if (tiles.Count == 1)
+        {
+            placements.Add(CreatePlacement(tiles[0], x, y, width, height));
+            return;
+        }
+
+        if (tiles.Count == 2)
+        {
+            var items = new (DashboardTileId, double)[] { (tiles[0], 1.0), (tiles[1], 1.0) };
+            if (preferVerticalForTwo)
+            {
+                PartitionColumn(placements, x, y, width, height, items);
+            }
+            else
+            {
+                PartitionRow(placements, x, y, width, height, items);
+            }
+            return;
+        }
+
+        if (tiles.Count == 3 && width >= 600.0)
+        {
+            var items = new (DashboardTileId, double)[] { (tiles[0], 1.0), (tiles[1], 1.0), (tiles[2], 1.0) };
+            PartitionRow(placements, x, y, width, height, items);
+            return;
+        }
+
+        // Split into 2 balanced horizontal rows
+        int row1Count = (tiles.Count + 1) / 2;
+        double row1Height = height * 0.50;
+        double row2Height = height - row1Height;
+
+        var row1 = new (DashboardTileId, double)[row1Count];
+        for (int i = 0; i < row1Count; i++) row1[i] = (tiles[i], 1.0);
+        PartitionRow(placements, x, y, width, row1Height, row1);
+
+        int row2Count = tiles.Count - row1Count;
+        var row2 = new (DashboardTileId, double)[row2Count];
+        for (int i = 0; i < row2Count; i++) row2[i] = (tiles[row1Count + i], 1.0);
+        PartitionRow(placements, x, y + row1Height, width, row2Height, row2);
+    }
+
     private static void PackMiniStrip(List<TilePlacement> placements, double w, double h, bool includeNpu)
     {
         // Vertical single-column stack filling 100% of viewportHeight

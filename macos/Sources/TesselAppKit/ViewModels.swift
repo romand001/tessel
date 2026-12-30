@@ -20,18 +20,25 @@ public struct CoreTileItem: Identifiable, Equatable, Sendable {
     public let history: [Double?]
     public let heatmapVisual: HeatmapCellVisual
 
-    public init(sample: CoreSample, history: [Double?]) {
+    public init(
+        sample: CoreSample,
+        history: [Double?],
+        temperatureUnit: TemperatureUnit = .celsius,
+        warmLoadPercent: Double = ThermalThresholdClassifier.warmLoadPercent,
+        hotLoadPercent: Double = ThermalThresholdClassifier.hotLoadPercent,
+        showHeatmapGlow: Bool = true
+    ) {
         let safeLoad = sample.loadPercent.isFinite ? min(max(sample.loadPercent, 0.0), 100.0) : 0.0
         self.index = sample.index
         self.label = sample.label
         self.loadPercent = safeLoad
         self.loadText = TelemetryFormatter.percent(safeLoad)
-        self.severity = ThermalThresholdClassifier.classifyLoad(safeLoad)
+        self.severity = ThermalThresholdClassifier.classifyLoad(safeLoad, warmThreshold: warmLoadPercent, hotThreshold: hotLoadPercent)
         self.clockMHz = sample.clockMHz
         self.temperatureC = sample.temperatureC
         self.powerWatts = sample.powerWatts
         self.clockText = TelemetryFormatter.frequencyMHz(sample.clockMHz)
-        self.tempText = TelemetryFormatter.temperature(sample.temperatureC)
+        self.tempText = TelemetryFormatter.temperature(sample.temperatureC, unit: temperatureUnit)
         self.powerText = TelemetryFormatter.watts(sample.powerWatts)
         let sanitized = CoreSample(
             index: sample.index,
@@ -41,9 +48,19 @@ public struct CoreTileItem: Identifiable, Equatable, Sendable {
             temperatureC: sample.temperatureC,
             powerWatts: sample.powerWatts
         )
-        self.tooltipText = CoreTooltipFormatter.format(sanitized)
+        self.tooltipText = CoreTooltipFormatter.format(sanitized, temperatureUnit: temperatureUnit)
         self.history = history
-        self.heatmapVisual = SiliconDieHeatmapMapper.map(safeLoad)
+        let visual = SiliconDieHeatmapMapper.map(safeLoad)
+        self.heatmapVisual = showHeatmapGlow
+            ? visual
+            : HeatmapCellVisual(
+                normalizedLoad: visual.normalizedLoad,
+                relativeLuminance: visual.relativeLuminance,
+                fillColor: visual.fillColor,
+                borderColor: visual.borderColor,
+                textColor: visual.textColor,
+                glowOpacity: 0.0
+            )
     }
 }
 
@@ -57,13 +74,19 @@ public struct TemperatureDisplayItem: Identifiable, Equatable, Sendable {
     public let severity: MetricSeverity
     public let thermalBarRatio: Double
 
-    public init(index: Int, reading: TemperatureReading) {
+    public init(
+        index: Int,
+        reading: TemperatureReading,
+        temperatureUnit: TemperatureUnit = .celsius,
+        warmTempC: Double = ThermalThresholdClassifier.warmTempC,
+        hotTempC: Double = ThermalThresholdClassifier.hotTempC
+    ) {
         self.id = "\(index)-\(reading.source)-\(reading.label)"
         self.source = reading.source
         self.label = reading.label
         self.temperatureC = reading.temperatureC
-        self.tempText = TelemetryFormatter.temperature(reading.temperatureC)
-        self.severity = ThermalThresholdClassifier.classifyTemperature(reading.temperatureC)
+        self.tempText = TelemetryFormatter.temperature(reading.temperatureC, unit: temperatureUnit)
+        self.severity = ThermalThresholdClassifier.classifyTemperature(reading.temperatureC, warmThreshold: warmTempC, hotThreshold: hotTempC)
         self.thermalBarRatio = ThermalThresholdClassifier.computeThermalBarRatio(reading.temperatureC)
     }
 }
@@ -76,11 +99,17 @@ public struct StorageDriveDisplayItem: Identifiable, Equatable, Sendable {
     public let tempSeverity: MetricSeverity
     public let activeText: String
 
-    public init(index: Int, drive: StorageDriveTelemetry) {
+    public init(
+        index: Int,
+        drive: StorageDriveTelemetry,
+        temperatureUnit: TemperatureUnit = .celsius,
+        warmTempC: Double = ThermalThresholdClassifier.warmTempC,
+        hotTempC: Double = ThermalThresholdClassifier.hotTempC
+    ) {
         self.id = "\(index)-\(drive.name)"
         self.name = drive.name
-        self.tempText = TelemetryFormatter.temperature(drive.temperatureC)
-        self.tempSeverity = ThermalThresholdClassifier.classifyTemperature(drive.temperatureC)
+        self.tempText = TelemetryFormatter.temperature(drive.temperatureC, unit: temperatureUnit)
+        self.tempSeverity = ThermalThresholdClassifier.classifyTemperature(drive.temperatureC, warmThreshold: warmTempC, hotThreshold: hotTempC)
         self.activeText = TelemetryFormatter.percent(drive.activePercent)
     }
 }
@@ -420,6 +449,14 @@ public final class DashboardViewModel: ObservableObject {
     @Published public private(set) var networkTileTooltip: String = "Network"
     @Published public private(set) var npuTileTooltip: String = "NPU / AI"
 
+    // Customization & live controls
+    @Published public private(set) var showSparklineFill: Bool = true
+    @Published public private(set) var showHeatmapGlow: Bool = true
+    @Published public private(set) var isPollingPaused: Bool = false
+    @Published public private(set) var visibleTiles: [DashboardTileId] = AppSettings.coreNonNpuTiles
+    public private(set) var peakTemperatureC: Double?
+    public var onSnapshotApplied: ((SystemTelemetrySnapshot) -> Void)?
+
     public var isMiniStrip: Bool { layoutMode == .miniStrip }
     public var isAnyModalOpen: Bool { isPickerOpen || isDetailOpen }
     public var isFastCadence: Bool { samplingIntervalMs == AppSettings.fastIntervalMs }
@@ -442,8 +479,14 @@ public final class DashboardViewModel: ObservableObject {
         self.samplingIntervalMs = loaded.samplingIntervalMs
         self.alwaysOnTop = loaded.alwaysOnTop
         self.coreDisplayMode = loaded.coreDisplayMode
+        self.showSparklineFill = loaded.showSparklineFill
+        self.showHeatmapGlow = loaded.showHeatmapGlow
+        self.visibleTiles = loaded.resolveVisibleTiles(includeNpu: false)
 
-        self.historyStore = TelemetryHistoryStore(samplingIntervalMs: loaded.samplingIntervalMs)
+        self.historyStore = TelemetryHistoryStore(
+            samplingIntervalMs: loaded.samplingIntervalMs,
+            historyWindowSeconds: loaded.historyWindowSeconds
+        )
         self.processPicker = ProcessPickerViewModel(processProvider: processProvider)
         self.processDetail = ProcessDetailViewModel(processProvider: processProvider)
 
@@ -569,9 +612,62 @@ public final class DashboardViewModel: ObservableObject {
         settingsStore.save(settings)
     }
 
-    public func applyTelemetrySnapshot(_ snapshot: SystemTelemetrySnapshot) {
+    public func applyPreferences(_ source: AppSettings) {
+        settings.temperatureUnit = source.temperatureUnit
+        settings.networkUnit = source.networkUnit
+        settings.historyWindowSeconds = AppSettings.normalizeHistoryWindowSeconds(source.historyWindowSeconds)
+        settings.warmTempC = source.warmTempC
+        settings.hotTempC = source.hotTempC
+        settings.warmLoadPercent = source.warmLoadPercent
+        settings.hotLoadPercent = source.hotLoadPercent
+        settings.hiddenTiles = AppSettings.normalizeHiddenTiles(source.hiddenTiles)
+        settings.showSparklineFill = source.showSparklineFill
+        settings.showHeatmapGlow = source.showHeatmapGlow
+        settings.coreDisplayMode = source.coreDisplayMode
+
+        showSparklineFill = settings.showSparklineFill
+        showHeatmapGlow = settings.showHeatmapGlow
+        coreDisplayMode = settings.coreDisplayMode
+
+        historyStore.resizeForWindow(historyWindowSeconds: settings.historyWindowSeconds, samplingIntervalMs: samplingIntervalMs)
+        refreshHistoriesFromStore()
+        visibleTiles = settings.resolveVisibleTiles(includeNpu: hasNpu)
+
+        if let latest = latestSnapshot {
+            applyTelemetrySnapshot(latest, recordHistory: false)
+        } else {
+            updatePackingPlan()
+        }
+    }
+
+    public func clearHistory() {
+        historyStore.clear()
+        refreshHistoriesFromStore()
+    }
+
+    public func togglePausePolling() {
+        if isPollingPaused {
+            isPollingPaused = false
+            startPolling()
+        } else {
+            isPollingPaused = true
+            stopPolling()
+        }
+    }
+
+    public func applyTelemetrySnapshot(_ snapshot: SystemTelemetrySnapshot, recordHistory: Bool = true) {
+        if recordHistory && isPollingPaused { return }
         latestSnapshot = snapshot
-        historyStore.recordSnapshot(snapshot)
+        if recordHistory {
+            historyStore.recordSnapshot(snapshot)
+        }
+
+        let tempUnit = settings.temperatureUnit
+        let netUnit = settings.networkUnit
+        let warmTemp = settings.warmTempC
+        let hotTemp = settings.hotTempC
+        let warmLoad = settings.warmLoadPercent
+        let hotLoad = settings.hotLoadPercent
 
         // CPU
         let cpu = snapshot.cpu
@@ -581,10 +677,10 @@ public final class DashboardViewModel: ObservableObject {
             ? "\(cpu.physicalCoreCount)C"
             : "\(cpu.physicalCoreCount)C / \(cpu.logicalThreadCount)T"
         cpuLoadText = TelemetryFormatter.percent(cpu.totalLoadPercent)
-        cpuSeverity = ThermalThresholdClassifier.classifyLoad(cpu.totalLoadPercent)
+        cpuSeverity = ThermalThresholdClassifier.classifyLoad(cpu.totalLoadPercent, warmThreshold: warmLoad, hotThreshold: hotLoad)
         cpuClockText = TelemetryFormatter.frequencyMHz(cpu.clockMHz)
-        cpuTempText = TelemetryFormatter.temperature(cpu.packageTempC)
-        cpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(cpu.packageTempC)
+        cpuTempText = TelemetryFormatter.temperature(cpu.packageTempC, unit: tempUnit)
+        cpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(cpu.packageTempC, warmThreshold: warmTemp, hotThreshold: hotTemp)
         cpuPowerText = TelemetryFormatter.watts(cpu.powerWatts)
         refreshCoreTiles(snapshot)
 
@@ -592,11 +688,11 @@ public final class DashboardViewModel: ObservableObject {
         let gpu = snapshot.gpu
         gpuName = gpu.name
         gpuUtilText = TelemetryFormatter.percent(gpu.utilizationPercent)
-        gpuSeverity = ThermalThresholdClassifier.classifyLoad(gpu.utilizationPercent)
+        gpuSeverity = ThermalThresholdClassifier.classifyLoad(gpu.utilizationPercent, warmThreshold: warmLoad, hotThreshold: hotLoad)
         gpuClockText = TelemetryFormatter.frequencyMHz(gpu.coreClockMHz)
-        gpuTempText = TelemetryFormatter.temperature(gpu.temperatureC)
-        gpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(gpu.temperatureC)
-        gpuHotspotTempText = TelemetryFormatter.temperature(gpu.hotspotTempC)
+        gpuTempText = TelemetryFormatter.temperature(gpu.temperatureC, unit: tempUnit)
+        gpuTempSeverity = ThermalThresholdClassifier.classifyTemperature(gpu.temperatureC, warmThreshold: warmTemp, hotThreshold: hotTemp)
+        gpuHotspotTempText = TelemetryFormatter.temperature(gpu.hotspotTempC, unit: tempUnit)
         gpuPowerText = TelemetryFormatter.gpuPower(gpu.powerWatts, isSharedPackagePower: gpu.isSharedPackagePower, compact: false)
         gpuVramText = Self.formatVram(usedMb: gpu.vramUsedMB, totalMb: gpu.vramTotalMB)
         gpuSharedMemText = TelemetryFormatter.megabytes(gpu.sharedMemoryUsedMB)
@@ -604,17 +700,23 @@ public final class DashboardViewModel: ObservableObject {
         // Memory
         let mem = snapshot.memory
         memoryPercentText = TelemetryFormatter.percent(mem.usedPercent)
-        memorySeverity = ThermalThresholdClassifier.classifyLoad(mem.usedPercent)
+        memorySeverity = ThermalThresholdClassifier.classifyLoad(mem.usedPercent, warmThreshold: warmLoad, hotThreshold: hotLoad)
         memoryUsedTotalText = "\(TelemetryFormatter.formatFixedAwayFromZero(mem.usedGB, decimals: 1)) / \(TelemetryFormatter.formatFixedAwayFromZero(mem.totalGB, decimals: 1)) GB"
         memoryAvailableText = "\(TelemetryFormatter.formatFixedAwayFromZero(mem.availableGB, decimals: 1)) GB"
         memoryCommittedText = Self.formatCommitted(committedGb: mem.committedGB, limitGb: mem.commitLimitGB)
         memoryCachedText = mem.cachedGB.map { "\(TelemetryFormatter.formatFixedAwayFromZero($0, decimals: 1)) GB" } ?? TelemetryFormatter.unavailable
 
         // Thermals & Power
-        temperatures = snapshot.temperatures.enumerated().map { TemperatureDisplayItem(index: $0.offset, reading: $0.element) }
-        let peakTemp = snapshot.temperatures.map(\.temperatureC).max() ?? cpu.packageTempC ?? gpu.temperatureC
-        peakTempText = TelemetryFormatter.temperature(peakTemp)
-        peakTempSeverity = ThermalThresholdClassifier.classifyTemperature(peakTemp)
+        temperatures = snapshot.temperatures.enumerated().map {
+            TemperatureDisplayItem(index: $0.offset, reading: $0.element, temperatureUnit: tempUnit, warmTempC: warmTemp, hotTempC: hotTemp)
+        }
+        var peakCandidates: [Double] = snapshot.temperatures.map(\.temperatureC).filter(\.isFinite)
+        if let ct = cpu.packageTempC, ct.isFinite { peakCandidates.append(ct) }
+        if let gt = gpu.temperatureC, gt.isFinite { peakCandidates.append(gt) }
+        let peakTemp = peakCandidates.max()
+        peakTemperatureC = peakTemp
+        peakTempText = TelemetryFormatter.temperature(peakTemp, unit: tempUnit)
+        peakTempSeverity = ThermalThresholdClassifier.classifyTemperature(peakTemp, warmThreshold: warmTemp, hotThreshold: hotTemp)
         peakTempBarRatio = ThermalThresholdClassifier.computeThermalBarRatio(peakTemp)
 
         let power = snapshot.powerCooling
@@ -645,14 +747,16 @@ public final class DashboardViewModel: ObservableObject {
         storageReadText = TelemetryFormatter.bytesPerSec(sto.totalReadBytesPerSec)
         storageWriteText = TelemetryFormatter.bytesPerSec(sto.totalWriteBytesPerSec)
         storageActiveText = TelemetryFormatter.percent(sto.maxActivePercent)
-        storageSeverity = ThermalThresholdClassifier.classifyLoad(sto.maxActivePercent)
-        storageDrives = sto.drives.enumerated().map { StorageDriveDisplayItem(index: $0.offset, drive: $0.element) }
+        storageSeverity = ThermalThresholdClassifier.classifyLoad(sto.maxActivePercent, warmThreshold: warmLoad, hotThreshold: hotLoad)
+        storageDrives = sto.drives.enumerated().map {
+            StorageDriveDisplayItem(index: $0.offset, drive: $0.element, temperatureUnit: tempUnit, warmTempC: warmTemp, hotTempC: hotTemp)
+        }
 
         // Network
         let net = snapshot.network
         networkAdapterName = net.adapterName
-        networkDownloadText = TelemetryFormatter.networkRate(net.downloadBytesPerSec)
-        networkUploadText = TelemetryFormatter.networkRate(net.uploadBytesPerSec)
+        networkDownloadText = TelemetryFormatter.networkRate(net.downloadBytesPerSec, unit: netUnit)
+        networkUploadText = TelemetryFormatter.networkRate(net.uploadBytesPerSec, unit: netUnit)
         networkLinkSpeedText = net.linkSpeedText ?? TelemetryFormatter.unavailable
         networkStatusText = net.isConnected ? "Connected" : "Disconnected"
 
@@ -661,11 +765,16 @@ public final class DashboardViewModel: ObservableObject {
         hasNpu = npu.isAvailable
         npuName = (npu.isAvailable && !(npu.name ?? "").isEmpty) ? npu.name! : "NPU / AI Accelerator"
         npuUtilText = npu.isAvailable ? TelemetryFormatter.percent(npu.utilizationPercent) : TelemetryFormatter.unavailable
-        npuSeverity = npu.isAvailable ? ThermalThresholdClassifier.classifyLoad(npu.utilizationPercent) : .unknown
+        npuSeverity = npu.isAvailable ? ThermalThresholdClassifier.classifyLoad(npu.utilizationPercent, warmThreshold: warmLoad, hotThreshold: hotLoad) : .unknown
 
+        visibleTiles = settings.resolveVisibleTiles(includeNpu: hasNpu)
         refreshHistoriesFromStore()
         updatePackingPlan()
         updateTileTooltips()
+
+        if recordHistory {
+            onSnapshotApplied?(snapshot)
+        }
     }
 
     private func refreshCoreTiles(_ snapshot: SystemTelemetrySnapshot) {
@@ -679,7 +788,14 @@ public final class DashboardViewModel: ObservableObject {
         }
 
         coreTiles = sourceCores.map { sample in
-            CoreTileItem(sample: sample, history: historyStore.getCoreHistory(mode: coreDisplayMode, coreIndex: sample.index))
+            CoreTileItem(
+                sample: sample,
+                history: historyStore.getCoreHistory(mode: coreDisplayMode, coreIndex: sample.index),
+                temperatureUnit: settings.temperatureUnit,
+                warmLoadPercent: settings.warmLoadPercent,
+                hotLoadPercent: settings.hotLoadPercent,
+                showHeatmapGlow: settings.showHeatmapGlow
+            )
         }
     }
 
@@ -696,10 +812,12 @@ public final class DashboardViewModel: ObservableObject {
 
     private func updatePackingPlan() {
         let allowMini = layoutMode == .miniStrip
-        let plan = BentoGridPackingSolver.solve(
+        let tiles = settings.resolveVisibleTiles(includeNpu: hasNpu)
+        visibleTiles = tiles
+        let plan = BentoGridPackingSolver.solveVisible(
             viewportWidth: contentSurfaceWidth,
             viewportHeight: contentSurfaceHeight,
-            includeNpu: hasNpu,
+            visibleTiles: tiles,
             allowMiniStrip: allowMini
         )
         currentPackingPlan = plan

@@ -1,34 +1,108 @@
+import Combine
 import SwiftUI
 import TesselCore
 
-/// SwiftUI colors and typography for Tessel's Obsidian Telemetry visual system,
-/// sourced directly from `ObsidianDesignTokens` (`shared/design-tokens.json`).
+/// Observable theme manager coordinating live theme preset, accent color, UI scale,
+/// and visual effect updates across SwiftUI views without restarting.
+@MainActor
+public final class ThemeManager: ObservableObject {
+    public static let shared = ThemeManager()
+
+    @Published public private(set) var palette: ResolvedThemePalette = ThemeCatalog.resolve(themeId: .obsidianDark, accentId: .cyan)
+    @Published public private(set) var revision: Int = 0
+
+    public init() {}
+
+    @discardableResult
+    public func apply(
+        themeId: ThemePresetId,
+        accentId: AccentPresetId,
+        uiScale: UiScalePreset? = nil,
+        showSparklineFill: Bool? = nil
+    ) -> ResolvedThemePalette {
+        let resolved = ThemeCatalog.resolve(themeId: themeId, accentId: accentId)
+        ObsidianTheme.setActivePalette(resolved)
+        if let scale = uiScale {
+            ObsidianTheme.setUiScaleFactor(ThemeCatalog.scaleFactor(for: scale))
+        }
+        if let fill = showSparklineFill {
+            ObsidianTheme.setShowSparklineFill(fill)
+        }
+        self.palette = resolved
+        self.revision &+= 1
+        return resolved
+    }
+}
+
+/// SwiftUI colors and typography for Tessel's visual system,
+/// sourced dynamically from `ThemeCatalog` (`shared/design-tokens.json`).
 public enum ObsidianTheme {
-    public static let canvas = color(hex: ObsidianDesignTokens.canvasHex)
-    public static let cardSurface = color(hex: ObsidianDesignTokens.cardSurfaceHex)
-    public static let secondarySurface = color(hex: ObsidianDesignTokens.secondarySurfaceHex)
-    public static let elevatedSurface = color(hex: ObsidianDesignTokens.elevatedSurfaceHex)
-    public static let hairlineBorder = color(hex: ObsidianDesignTokens.hairlineBorderHex)
-    public static let activeBorder = color(hex: ObsidianDesignTokens.activeBorderHex)
-    public static let primaryText = color(hex: ObsidianDesignTokens.primaryTextHex)
-    public static let secondaryText = color(hex: ObsidianDesignTokens.secondaryTextHex)
-    public static let mutedText = color(hex: ObsidianDesignTokens.mutedTextHex)
-    public static let modalScrim = color(hex: ObsidianDesignTokens.modalScrimHex, alphaHex: ObsidianDesignTokens.modalScrimAlphaHex)
-    public static let logoInnerAccent = color(hex: ObsidianDesignTokens.logoInnerAccentHex)
+    private static let lock = NSLock()
+    private static var _activePalette: ResolvedThemePalette = ThemeCatalog.resolve(themeId: .obsidianDark, accentId: .cyan)
+    private static var _showSparklineFill: Bool = true
+    private static var _uiScaleFactor: Double = 1.0
 
-    public static let severityUnknown = color(hex: ObsidianDesignTokens.severityUnknownHex)
-    public static let severityNominal = color(hex: ObsidianDesignTokens.severityNominalHex)
-    public static let severityWarm = color(hex: ObsidianDesignTokens.severityWarmHex)
-    public static let severityHot = color(hex: ObsidianDesignTokens.severityHotHex)
-    public static let secondaryAccent = color(hex: ObsidianDesignTokens.secondaryAccentHex)
-    public static let emeraldAccent = color(hex: ObsidianDesignTokens.emeraldAccentHex)
+    public static var activePalette: ResolvedThemePalette {
+        lock.lock()
+        defer { lock.unlock() }
+        return _activePalette
+    }
 
-    public static let unknownFill = color(hex: ObsidianDesignTokens.severityUnknownHex, alphaHex: ObsidianDesignTokens.brushUnknownAlphaHex)
-    public static let nominalFill = color(hex: ObsidianDesignTokens.severityNominalHex, alphaHex: ObsidianDesignTokens.brushSeverityAlphaHex)
-    public static let warmFill = color(hex: ObsidianDesignTokens.severityWarmHex, alphaHex: ObsidianDesignTokens.brushSeverityAlphaHex)
-    public static let hotFill = color(hex: ObsidianDesignTokens.severityHotHex, alphaHex: ObsidianDesignTokens.brushSeverityAlphaHex)
-    public static let secondaryAccentFill = color(hex: ObsidianDesignTokens.secondaryAccentHex, alphaHex: ObsidianDesignTokens.themeFillAlphaHex)
-    public static let emeraldFill = color(hex: ObsidianDesignTokens.emeraldAccentHex, alphaHex: ObsidianDesignTokens.themeFillAlphaHex)
+    public static var showSparklineFill: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _showSparklineFill
+    }
+
+    public static var uiScaleFactor: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return _uiScaleFactor
+    }
+
+    public static func setActivePalette(_ palette: ResolvedThemePalette) {
+        lock.lock()
+        _activePalette = palette
+        lock.unlock()
+    }
+
+    public static func setShowSparklineFill(_ show: Bool) {
+        lock.lock()
+        _showSparklineFill = show
+        lock.unlock()
+    }
+
+    public static func setUiScaleFactor(_ scale: Double) {
+        lock.lock()
+        _uiScaleFactor = (scale.isFinite && scale > 0.5) ? scale : 1.0
+        lock.unlock()
+    }
+
+    public static var canvas: Color { color(hex: activePalette.canvasHex) }
+    public static var cardSurface: Color { color(hex: activePalette.cardSurfaceHex) }
+    public static var secondarySurface: Color { color(hex: activePalette.secondarySurfaceHex) }
+    public static var elevatedSurface: Color { color(hex: activePalette.elevatedSurfaceHex) }
+    public static var hairlineBorder: Color { color(hex: activePalette.hairlineBorderHex) }
+    public static var activeBorder: Color { color(hex: activePalette.activeBorderHex) }
+    public static var primaryText: Color { color(hex: activePalette.primaryTextHex) }
+    public static var secondaryText: Color { color(hex: activePalette.secondaryTextHex) }
+    public static var mutedText: Color { color(hex: activePalette.mutedTextHex) }
+    public static var modalScrim: Color { color(argbOrRgbHex: activePalette.modalScrimHex) }
+    public static var logoInnerAccent: Color { color(hex: activePalette.logoInnerAccentHex) }
+
+    public static var severityUnknown: Color { color(hex: activePalette.mutedTextHex) }
+    public static var severityNominal: Color { color(hex: activePalette.accentHex) }
+    public static var severityWarm: Color { color(hex: activePalette.severityWarmHex) }
+    public static var severityHot: Color { color(hex: activePalette.severityHotHex) }
+    public static var secondaryAccent: Color { color(hex: activePalette.secondaryAccentHex) }
+    public static var emeraldAccent: Color { color(hex: activePalette.emeraldAccentHex) }
+
+    public static var unknownFill: Color { color(hex: activePalette.mutedTextHex, alphaHex: ObsidianDesignTokens.brushUnknownAlphaHex) }
+    public static var nominalFill: Color { color(argbOrRgbHex: activePalette.accentFillHex) }
+    public static var warmFill: Color { color(argbOrRgbHex: activePalette.severityWarmFillHex) }
+    public static var hotFill: Color { color(argbOrRgbHex: activePalette.severityHotFillHex) }
+    public static var secondaryAccentFill: Color { color(argbOrRgbHex: activePalette.secondaryAccentFillHex) }
+    public static var emeraldFill: Color { color(argbOrRgbHex: activePalette.emeraldAccentFillHex) }
 
     public static func color(for severity: MetricSeverity) -> Color {
         switch severity {
@@ -53,11 +127,11 @@ public enum ObsidianTheme {
     }
 
     public static func uiFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .default)
+        .system(size: size * CGFloat(uiScaleFactor), weight: weight, design: .default)
     }
 
     public static func monoFont(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        .system(size: size * CGFloat(uiScaleFactor), weight: weight, design: .monospaced)
     }
 
     public static func cardPaddingInsets(tier: TileDensityTier, disposition: PackingDisposition) -> EdgeInsets {
@@ -68,6 +142,16 @@ public enum ObsidianTheme {
     public static func cardMarginInsets(tier: TileDensityTier, disposition: PackingDisposition) -> EdgeInsets {
         let (l, t, r, b) = ObsidianDesignTokens.cardMargin(tier: tier, disposition: disposition)
         return EdgeInsets(top: t, leading: l, bottom: b, trailing: r)
+    }
+
+    public static func color(argbOrRgbHex: String) -> Color {
+        let cleaned = argbOrRgbHex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        if cleaned.count == 8 {
+            let alpha = String(cleaned.prefix(2))
+            let rgb = String(cleaned.dropFirst(2))
+            return color(hex: rgb, alphaHex: alpha)
+        }
+        return color(hex: cleaned)
     }
 
     public static func color(hex: String, alphaHex: String = "FF") -> Color {
