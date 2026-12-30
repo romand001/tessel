@@ -199,7 +199,10 @@ public sealed class ProcessPickerViewModel : ObservableObject
         try
         {
             IReadOnlyList<ProcessMetricsSnapshot> sampled = await _processProvider.SampleProcessesAsync(ct);
-            _rawProcesses = sampled ?? Array.Empty<ProcessMetricsSnapshot>();
+            // Omit System Idle Process from both the visible list and total process count
+            _rawProcesses = sampled is null
+                ? Array.Empty<ProcessMetricsSnapshot>()
+                : sampled.Where(p => !ProcessQueryEngine.IsSystemIdleProcess(p)).ToArray();
             TotalProcessCount = _rawProcesses.Count;
             ApplyFilterAndSort();
         }

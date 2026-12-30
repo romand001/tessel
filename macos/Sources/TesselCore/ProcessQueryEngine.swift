@@ -52,6 +52,16 @@ public enum ProcessQueryEngine {
         }
     }
 
+    /// Returns true for non-inspectable kernel idle placeholder entries
+    /// (such as Windows PID 0 "System Idle Process") that should be omitted from the process list.
+    public static func isSystemIdleProcess(_ process: ProcessMetricsSnapshot) -> Bool {
+        if process.pid <= 0 {
+            return true
+        }
+        let trimmedName = process.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ordinalCaseInsensitiveCompare(trimmedName, "System Idle Process") == .orderedSame
+    }
+
     /// Filters processes by ordinal case-insensitive name substring or PID substring and sorts deterministically.
     public static func filterAndSort(
         processes: [ProcessMetricsSnapshot],
@@ -61,11 +71,14 @@ public enum ProcessQueryEngine {
         let trimmed = (query ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let upperQuery = trimmed.uppercased()
 
+        // Always omit non-inspectable System Idle Process entries
+        let visible = processes.filter { !isSystemIdleProcess($0) }
+
         let filtered: [ProcessMetricsSnapshot]
         if trimmed.isEmpty {
-            filtered = processes
+            filtered = visible
         } else {
-            filtered = processes.filter { proc in
+            filtered = visible.filter { proc in
                 proc.name.uppercased().contains(upperQuery) || String(proc.pid).contains(trimmed)
             }
         }

@@ -167,4 +167,38 @@ public sealed class ProcessQueryEngineTests
 
         Assert.Equal([50, 40, 30, 20, 10, 60], result.Select(p => p.Pid).ToArray());
     }
+
+    [Fact]
+    public void FilterAndSort_ExcludesSystemIdleProcessWhileKeepingSystemPid4AndNormalProcesses()
+    {
+        ProcessMetricsSnapshot[] processes =
+        [
+            Proc(0, "System Idle Process", cpu: 96.5, workingSet: 8192),
+            Proc(-1, "invalid-pid", cpu: 10.0),
+            Proc(999, "  system idle process ", cpu: 50.0),
+            Proc(4, "System", cpu: 1.2, workingSet: 256_000),
+            Proc(1, "systemd", cpu: 0.3, workingSet: 12_000_000),
+            Proc(1024, "chrome", cpu: 14.0, workingSet: 400_000_000)
+        ];
+
+        Assert.True(ProcessQueryEngine.IsSystemIdleProcess(processes[0]));
+        Assert.True(ProcessQueryEngine.IsSystemIdleProcess(processes[1]));
+        Assert.True(ProcessQueryEngine.IsSystemIdleProcess(processes[2]));
+        Assert.False(ProcessQueryEngine.IsSystemIdleProcess(processes[3]));
+        Assert.False(ProcessQueryEngine.IsSystemIdleProcess(processes[4]));
+        Assert.False(ProcessQueryEngine.IsSystemIdleProcess(processes[5]));
+
+        Assert.Equal(
+            [1024, 4, 1],
+            ProcessQueryEngine.FilterAndSort(processes, null, ProcessSortColumn.Cpu).Select(p => p.Pid).ToArray());
+
+        Assert.Equal(
+            [1, 4, 1024],
+            ProcessQueryEngine.FilterAndSort(processes, null, ProcessSortColumn.Pid).Select(p => p.Pid).ToArray());
+
+        Assert.Empty(ProcessQueryEngine.FilterAndSort(processes, "idle", ProcessSortColumn.Name));
+        Assert.Equal(
+            [1024],
+            ProcessQueryEngine.FilterAndSort(processes, "0", ProcessSortColumn.Pid).Select(p => p.Pid).ToArray());
+    }
 }

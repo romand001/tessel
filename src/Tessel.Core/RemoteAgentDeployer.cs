@@ -137,7 +137,7 @@ public interface IRemoteAgentDeployerService
 public static class RemoteAgentDeployer
 {
     public const string DefaultReleaseRepo = "romand001/tessel";
-    public const string DefaultAppVersion = "0.4.0";
+    public const string DefaultAppVersion = "0.4.1";
 
     /// <summary>
     /// Resolves the canonical GitHub Release filename for a standalone headless `tessel-agent` binary.

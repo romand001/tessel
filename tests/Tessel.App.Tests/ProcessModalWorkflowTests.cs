@@ -89,6 +89,33 @@ public sealed class ProcessModalWorkflowTests
     }
 
     [Fact]
+    public async Task PickerWorkflow_ExcludesSystemIdleProcessFromListAndTotalCount()
+    {
+        var processProvider = new FakeProcessTelemetryProvider
+        {
+            ProcessesFactory = () =>
+            [
+                new(0, null, "System Idle Process", 94.2, 8192, 0, 0, null, 16, 0, null),
+                new(4, 0, "System", 0.8, 128_000, 0, 0, null, 120, 4000, TimeSpan.FromHours(5)),
+                new(1024, 4, "chrome", 12.0, 400_000_000, 300_000_000, 10_000, 5.0, 24, 800, TimeSpan.FromMinutes(30))
+            ]
+        };
+
+        using var vm = new DashboardViewModel(
+            new FakeTelemetryProvider(),
+            processProvider,
+            new InMemorySettingsStore(),
+            autoStartPolling: false);
+
+        await vm.OpenProcessPickerAsync();
+
+        Assert.Equal(2, vm.ProcessPicker.TotalProcessCount);
+        Assert.Equal(2, vm.ProcessPicker.FilteredCount);
+        Assert.Equal([1024, 4], vm.ProcessPicker.FilteredProcesses.Select(p => p.Pid).ToArray());
+        Assert.DoesNotContain(vm.ProcessPicker.FilteredProcesses, p => p.Pid == 0);
+    }
+
+    [Fact]
     public async Task DetailModalWorkflow_OpensFreezesOnExitSwitchesBackToPickerAndClosesCleanly()
     {
         bool targetRunning = true;

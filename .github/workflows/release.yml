@@ -44,7 +44,7 @@ jobs:
               RAW_VERSION="${INPUT_VERSION#v}"
             else
               RAW_VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' src/Tessel.App/Tessel.App.csproj | head -n 1 | tr -d '[:space:]')"
-              RAW_VERSION="${RAW_VERSION:-0.4.0}"
+              RAW_VERSION="${RAW_VERSION:-0.4.1}"
             fi
             TAG="v${RAW_VERSION}"
           fi
