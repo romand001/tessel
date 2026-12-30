@@ -56,7 +56,12 @@ public static class CoreTooltipFormatter
     /// <summary>
     /// Formats a core/thread hover tooltip containing label, load, clock, and optional temperature/power.
     /// </summary>
-    public static string Format(CoreSample sample)
+    public static string Format(CoreSample sample) => Format(sample, TemperatureUnit.Celsius);
+
+    /// <summary>
+    /// Formats a core/thread hover tooltip using the specified <see cref="TemperatureUnit"/>.
+    /// </summary>
+    public static string Format(CoreSample sample, TemperatureUnit temperatureUnit)
     {
         ArgumentNullException.ThrowIfNull(sample);
 
@@ -69,7 +74,7 @@ public static class CoreTooltipFormatter
 
         if (sample.TemperatureC is double temp && double.IsFinite(temp))
         {
-            parts.Add($"Temp: {TelemetryFormatter.Temperature(temp)}");
+            parts.Add($"Temp: {TelemetryFormatter.Temperature(temp, temperatureUnit)}");
         }
 
         if (sample.PowerWatts is double power && double.IsFinite(power) && power > 0.0)

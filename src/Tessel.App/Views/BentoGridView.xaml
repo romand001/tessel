@@ -7,6 +7,7 @@
     <Grid Margin="2" ClipToBounds="True">
         <controls:BentoPackingPanel x:Name="PackingPanel"
                                     IncludeNpu="{Binding HasNpu}"
+                                    VisibleTiles="{Binding VisibleTiles}"
                                     AllowMiniStrip="False"
                                     SizeChanged="OnPackingPanelSizeChanged">
 
@@ -35,7 +36,7 @@
                                    Text="{Binding CpuName}"
                                    Style="{StaticResource BaseTextStyle}"
                                    FontSize="11.5"
-                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    Margin="8,0,8,0"
                                    VerticalAlignment="Center"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}" />
@@ -43,7 +44,7 @@
                                    Text="{Binding CoreCountSummary}"
                                    Style="{StaticResource TabularMonoTextStyle}"
                                    FontSize="10.5"
-                                   Foreground="{StaticResource MutedTextBrush}"
+                                   Foreground="{DynamicResource MutedTextBrush}"
                                    VerticalAlignment="Center"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=NotMicro}" />
                     </Grid>
@@ -81,14 +82,14 @@
                         </StackPanel>
 
                         <Border Grid.Column="1"
-                                Background="{StaticResource CanvasBrush}"
-                                BorderBrush="{StaticResource HairlineBorderBrush}"
+                                Background="{DynamicResource CanvasBrush}"
+                                BorderBrush="{DynamicResource HairlineBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="4"
                                 Padding="4,4"
                                 Height="42"
                                 Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}">
-                            <controls:SparklineControl Values="{Binding CpuHistory}"
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding CpuHistory}"
                                                        StrokeBrush="{Binding CpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
                                                        FillBrush="{Binding CpuSeverity, Converter={x:Static vm:MetricSeverityToFillBrushConverter.Instance}}"
                                                        StrokeThickness="1.5"
@@ -133,7 +134,7 @@
                                    Text="{Binding GpuName}"
                                    Style="{StaticResource BaseTextStyle}"
                                    FontSize="11"
-                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Right"
                                    Margin="8,0,0,0"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}" />
@@ -167,13 +168,13 @@
                     </Grid>
 
                     <Border Grid.Row="2"
-                            Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="3"
                             MinHeight="16">
-                        <controls:SparklineControl Values="{Binding GpuHistory}"
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding GpuHistory}"
                                                    StrokeBrush="{Binding GpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
                                                    FillBrush="{Binding GpuSeverity, Converter={x:Static vm:MetricSeverityToFillBrushConverter.Instance}}"
                                                    StrokeThickness="1.5"
@@ -246,7 +247,7 @@
                                    Text="{Binding MemoryUsedTotalText}"
                                    Style="{StaticResource TabularMonoTextStyle}"
                                    FontSize="10.5"
-                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Right"
                                    Margin="6,0,0,0"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=NotMicro}" />
@@ -269,7 +270,7 @@
                                 <TextBlock Text="{Binding MemoryUsedTotalText}"
                                            Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="10"
-                                           Foreground="{StaticResource SecondaryTextBrush}" />
+                                           Foreground="{DynamicResource SecondaryTextBrush}" />
                             </Viewbox>
                         </StackPanel>
 
@@ -284,13 +285,13 @@
                     </Grid>
 
                     <Border Grid.Row="2"
-                            Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="3"
                             MinHeight="16">
-                        <controls:SparklineControl Values="{Binding MemoryHistory}"
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding MemoryHistory}"
                                                    StrokeBrush="{Binding MemorySeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
                                                    FillBrush="{Binding MemorySeverity, Converter={x:Static vm:MetricSeverityToFillBrushConverter.Instance}}"
                                                    StrokeThickness="1.5"
@@ -397,7 +398,7 @@
                                        Style="{StaticResource TabularMonoTextStyle}"
                                        FontSize="11"
                                        FontWeight="SemiBold"
-                                       Foreground="{StaticResource SecondaryTextBrush}" />
+                                       Foreground="{DynamicResource SecondaryTextBrush}" />
                         </Viewbox>
                     </Grid>
 
@@ -422,16 +423,16 @@
                                                            FontWeight="SemiBold"
                                                            Foreground="{Binding Severity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
                                                            Margin="6,0,0,0" />
-                                                <TextBlock Style="{StaticResource BaseTextStyle}" FontSize="10.5" Foreground="{StaticResource SecondaryTextBrush}">
-                                                    <Run Text="{Binding Source, Mode=OneWay}" Foreground="{StaticResource MutedTextBrush}" />
-                                                    <Run Text=" • " Foreground="{StaticResource HairlineBorderBrush}" />
+                                                <TextBlock Style="{StaticResource BaseTextStyle}" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}">
+                                                    <Run Text="{Binding Source, Mode=OneWay}" Foreground="{DynamicResource MutedTextBrush}" />
+                                                    <Run Text=" • " Foreground="{DynamicResource HairlineBorderBrush}" />
                                                     <Run Text="{Binding Label, Mode=OneWay}" />
                                                 </TextBlock>
                                             </DockPanel>
 
                                             <Grid Grid.Row="1" x:Name="ThermalTrack" Height="4" ClipToBounds="True">
-                                                <Border Background="{StaticResource CanvasBrush}"
-                                                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                                                <Border Background="{DynamicResource CanvasBrush}"
+                                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                                                         BorderThickness="0.5"
                                                         CornerRadius="2" />
                                                 <Border HorizontalAlignment="Left"
@@ -460,8 +461,8 @@
                         <Grid VerticalAlignment="Center"
                               Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=MicroOnly}">
                             <Grid x:Name="ThermalMicroTrack" Height="7" ClipToBounds="True">
-                                <Border Background="{StaticResource CanvasBrush}"
-                                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                                <Border Background="{DynamicResource CanvasBrush}"
+                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="3.5" />
                                 <Border HorizontalAlignment="Left"
@@ -498,7 +499,7 @@
                                 <DataTemplate DataType="{x:Type vm:FanItemViewModel}">
                                     <DockPanel Margin="0,0,0,1">
                                         <TextBlock DockPanel.Dock="Right" Text="{Binding RpmText}" Style="{StaticResource SubMetricValueStyle}" FontSize="11" />
-                                        <TextBlock Text="{Binding Name}" Style="{StaticResource BaseTextStyle}" FontSize="11" Foreground="{StaticResource SecondaryTextBrush}" />
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource BaseTextStyle}" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" />
                                     </DockPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
@@ -563,13 +564,13 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,4,0">
-                            <TextBlock Text="READ" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{StaticResource SeverityNominalBrush}" />
+                            <TextBlock Text="READ" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{DynamicResource SeverityNominalBrush}" />
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <TextBlock Text="{Binding StorageReadText}" Style="{StaticResource TabularMonoTextStyle}" FontSize="12.5" FontWeight="SemiBold" />
                             </Viewbox>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="WRITE" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{StaticResource SecondaryAccentBrush}" />
+                            <TextBlock Text="WRITE" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{DynamicResource SecondaryAccentBrush}" />
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <TextBlock Text="{Binding StorageWriteText}" Style="{StaticResource TabularMonoTextStyle}" FontSize="12.5" FontWeight="SemiBold" />
                             </Viewbox>
@@ -577,22 +578,22 @@
                     </Grid>
 
                     <Border Grid.Row="2"
-                            Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="3"
                             MinHeight="16">
                         <Grid>
-                            <controls:SparklineControl Values="{Binding StorageReadHistory}"
-                                                       StrokeBrush="{StaticResource SeverityNominalBrush}"
-                                                       FillBrush="{StaticResource NominalFillBrush}"
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding StorageReadHistory}"
+                                                       StrokeBrush="{DynamicResource SeverityNominalBrush}"
+                                                       FillBrush="{DynamicResource NominalFillBrush}"
                                                        AutoScale="True"
                                                        AutoScaleFloor="1048576"
                                                        StrokeThickness="1.4" />
-                            <controls:SparklineControl Values="{Binding StorageWriteHistory}"
-                                                       StrokeBrush="{StaticResource SecondaryAccentBrush}"
-                                                       FillBrush="{StaticResource SecondaryAccentFillBrush}"
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding StorageWriteHistory}"
+                                                       StrokeBrush="{DynamicResource SecondaryAccentBrush}"
+                                                       FillBrush="{DynamicResource SecondaryAccentFillBrush}"
                                                        AutoScale="True"
                                                        AutoScaleFloor="1048576"
                                                        StrokeThickness="1.3" />
@@ -617,12 +618,12 @@
                                                Text="{Binding ActiveText}"
                                                Style="{StaticResource TabularMonoTextStyle}"
                                                FontSize="10.5"
-                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Foreground="{DynamicResource MutedTextBrush}"
                                                Margin="6,0,0,0" />
                                     <TextBlock Text="{Binding Name}"
                                                Style="{StaticResource BaseTextStyle}"
                                                FontSize="11"
-                                               Foreground="{StaticResource SecondaryTextBrush}" />
+                                               Foreground="{DynamicResource SecondaryTextBrush}" />
                                 </DockPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -662,7 +663,7 @@
                                    Text="{Binding NetworkStatusText}"
                                    Style="{StaticResource TabularMonoTextStyle}"
                                    FontSize="10.5"
-                                   Foreground="{StaticResource SeverityNominalBrush}"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=NotMicro}" />
                     </Grid>
 
@@ -672,13 +673,13 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Margin="0,0,4,0">
-                            <TextBlock Text="DOWN" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{StaticResource SeverityNominalBrush}" />
+                            <TextBlock Text="DOWN" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{DynamicResource SeverityNominalBrush}" />
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <TextBlock Text="{Binding NetworkDownloadText}" Style="{StaticResource TabularMonoTextStyle}" FontSize="12.5" FontWeight="SemiBold" />
                             </Viewbox>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="UP" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{StaticResource EmeraldAccentBrush}" />
+                            <TextBlock Text="UP" Style="{StaticResource MutedLabelStyle}" FontSize="9.5" Foreground="{DynamicResource EmeraldAccentBrush}" />
                             <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                 <TextBlock Text="{Binding NetworkUploadText}" Style="{StaticResource TabularMonoTextStyle}" FontSize="12.5" FontWeight="SemiBold" />
                             </Viewbox>
@@ -686,22 +687,22 @@
                     </Grid>
 
                     <Border Grid.Row="2"
-                            Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="3"
                             MinHeight="16">
                         <Grid>
-                            <controls:SparklineControl Values="{Binding NetworkDownloadHistory}"
-                                                       StrokeBrush="{StaticResource SeverityNominalBrush}"
-                                                       FillBrush="{StaticResource NominalFillBrush}"
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding NetworkDownloadHistory}"
+                                                       StrokeBrush="{DynamicResource SeverityNominalBrush}"
+                                                       FillBrush="{DynamicResource NominalFillBrush}"
                                                        AutoScale="True"
                                                        AutoScaleFloor="131072"
                                                        StrokeThickness="1.4" />
-                            <controls:SparklineControl Values="{Binding NetworkUploadHistory}"
-                                                       StrokeBrush="{StaticResource EmeraldAccentBrush}"
-                                                       FillBrush="{StaticResource EmeraldFillBrush}"
+                            <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding NetworkUploadHistory}"
+                                                       StrokeBrush="{DynamicResource EmeraldAccentBrush}"
+                                                       FillBrush="{DynamicResource EmeraldFillBrush}"
                                                        AutoScale="True"
                                                        AutoScaleFloor="131072"
                                                        StrokeThickness="1.3" />
@@ -764,7 +765,7 @@
                                    Text="{Binding NpuName}"
                                    Style="{StaticResource BaseTextStyle}"
                                    FontSize="11"
-                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                    HorizontalAlignment="Right"
                                    Margin="6,0,0,0"
                                    Visibility="{Binding Path=(controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource AncestorType=Border}, Converter={x:Static vm:TileDensityToVisibilityConverter.Instance}, ConverterParameter=FullOnly}" />
@@ -777,13 +778,13 @@
                     </Viewbox>
 
                     <Border Grid.Row="2"
-                            Background="{StaticResource CanvasBrush}"
-                            BorderBrush="{StaticResource HairlineBorderBrush}"
+                            Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="4"
                             Padding="3"
                             MinHeight="16">
-                        <controls:SparklineControl Values="{Binding NpuHistory}"
+                        <controls:SparklineControl ShowAreaFill="{Binding ShowSparklineFill}" Values="{Binding NpuHistory}"
                                                    StrokeBrush="{Binding NpuSeverity, Converter={x:Static vm:MetricSeverityToBrushConverter.Instance}}"
                                                    FillBrush="{Binding NpuSeverity, Converter={x:Static vm:MetricSeverityToFillBrushConverter.Instance}}"
                                                    StrokeThickness="1.5"

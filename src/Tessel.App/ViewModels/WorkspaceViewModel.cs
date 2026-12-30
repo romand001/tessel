@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
+using Tessel.App.Services;
 using Tessel.Core;
 
 namespace Tessel.App.ViewModels;
@@ -252,17 +253,21 @@ public sealed class DevicePaneViewModel : ObservableObject, IAsyncDisposable
         private set => SetProperty(ref _osTag, value);
     }
 
+    public event EventHandler<(RemoteConnectionState Previous, RemoteConnectionState Next)>? ConnectionStateTransitioned;
+
     public RemoteConnectionState ConnectionState
     {
         get => _connectionState;
         private set
         {
+            RemoteConnectionState prev = _connectionState;
             if (SetProperty(ref _connectionState, value))
             {
                 OnPropertyChanged(nameof(IsDimmed));
                 OnPropertyChanged(nameof(IsConnected));
                 OnPropertyChanged(nameof(NeedsRepair));
                 UpdateStatusBadgeText();
+                ConnectionStateTransitioned?.Invoke(this, (prev, value));
             }
         }
     }
@@ -531,12 +536,20 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly IDeviceDiscoveryService _discoveryService;
     private readonly IRemoteAgentClientFactory _clientFactory;
     private readonly IRemoteAgentDeployerService _deployerService;
+    private readonly INotificationService _notificationService;
+    private readonly IStartupRegistrationService _startupService;
+    private readonly ITrayIconService _trayIconService;
+    private readonly IAppUpdateService _updateService;
+    private readonly IAppLifecycleService _lifecycleService;
+    private readonly NotificationEvaluator _notificationEvaluator = new();
     private readonly string _appVersion;
+    private readonly string _settingsFilePath;
     private readonly bool _ownsLocalDashboard;
     private readonly Action<Action> _dispatchToUi;
     private readonly Dictionary<string, DevicePaneViewModel> _panesByDeviceId = new(StringComparer.Ordinal);
 
     private WorkspaceState _workspaceState;
+    private ShortcutMap _shortcutMap;
     private double _windowWidth = 1240.0;
     private double _workspaceSurfaceWidth = 1240.0;
     private double _workspaceSurfaceHeight = 720.0;
@@ -544,6 +557,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private bool _isDeviceSelectorOpen;
     private bool _isPickerOpen;
     private bool _isDetailOpen;
+    private bool _isCommandPaletteOpen;
+    private bool _isSettingsOpen;
+    private bool _isExplicitQuitRequested;
     private DevicePaneViewModel? _activeProcessPane;
     private bool _disposed;
 
@@ -559,7 +575,14 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         bool restoreSavedLayout = true,
         Action<Action>? dispatchToUi = null,
         IRemoteAgentDeployerService? deployerService = null,
-        string? appVersion = null)
+        string? appVersion = null,
+        INotificationService? notificationService = null,
+        IStartupRegistrationService? startupService = null,
+        ITrayIconService? trayIconService = null,
+        IAppUpdateService? updateService = null,
+        IAppLifecycleService? lifecycleService = null,
+        string? settingsFilePath = null,
+        bool checkUpdatesOnStart = false)
     {
         LocalDashboard = localDashboard ?? throw new ArgumentNullException(nameof(localDashboard));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
@@ -567,16 +590,47 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _discoveryService = discoveryService ?? throw new ArgumentNullException(nameof(discoveryService));
         _clientFactory = clientFactory ?? throw new ArgumentNullException(nameof(clientFactory));
         _deployerService = deployerService ?? new SshRemoteAgentDeployerService();
+        _notificationService = notificationService ?? new NullNotificationService();
+        _startupService = startupService ?? new NullStartupRegistrationService();
+        _trayIconService = trayIconService ?? new NullTrayIconService();
+        _updateService = updateService ?? new NullAppUpdateService();
+        _lifecycleService = lifecycleService ?? new NullAppLifecycleService();
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion.Trim();
+        _settingsFilePath = !string.IsNullOrWhiteSpace(settingsFilePath)
+            ? settingsFilePath
+            : (settingsStore as SettingsStore)?.FilePath ?? string.Empty;
         _ownsLocalDashboard = ownsLocalDashboard;
         _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
 
         Settings = localDashboard.Settings;
         Settings.SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(Settings.SavedRemoteDevices);
+        _shortcutMap = new ShortcutMap(Settings.CustomShortcuts);
 
         DeviceSelector = new DeviceSelectorViewModel();
         ProcessPicker = localDashboard.ProcessPicker;
         ProcessDetail = localDashboard.ProcessDetail;
+        CommandPalette = new CommandPaletteViewModel();
+        SettingsModal = new SettingsViewModel(
+            Settings,
+            _shortcutMap,
+            _appVersion,
+            _settingsFilePath,
+            _startupService,
+            _notificationService,
+            _updateService,
+            _lifecycleService,
+            BuildDiagnosticsSummary,
+            ApplyPreferencesAndSave,
+            SetSamplingInterval,
+            alwaysOnTop => { if (AlwaysOnTop != alwaysOnTop) ToggleAlwaysOnTop(); },
+            minimizeToTray => _trayIconService.SetVisible(minimizeToTray),
+            map =>
+            {
+                _shortcutMap = map;
+                CommandPalette.UpdateContext(_shortcutMap, Settings.RecentCommandIds);
+                RaiseShortcutLabelsChanged();
+            },
+            ResetAllSettingsToDefaults);
 
         var localPane = new DevicePaneViewModel(
             PaneWorkspaceEngine.LocalDeviceId,
@@ -588,7 +642,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             _dispatchToUi);
         _panesByDeviceId[PaneWorkspaceEngine.LocalDeviceId] = localPane;
 
-        _workspaceState = restoreSavedLayout && Settings.WorkspaceLayout is not null
+        _workspaceState = restoreSavedLayout && Settings.RestoreWorkspaceLayout && Settings.WorkspaceLayout is not null
             ? PaneWorkspaceEngine.Normalize(Settings.WorkspaceLayout)
             : WorkspaceState.CreateDefaultLocal();
 
@@ -596,25 +650,51 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         PruneUnknownSavedPanes();
 
         LocalDashboard.PropertyChanged += OnLocalDashboardPropertyChanged;
+        LocalDashboard.SnapshotApplied += OnLocalSnapshotApplied;
         _discoveryService.DiscoveredAgentsChanged += OnDiscoveredAgentsChanged;
+
+        _trayIconService.ShowWindowRequested += OnTrayShowWindowRequested;
+        _trayIconService.CommandPaletteRequested += OnTrayCommandPaletteRequested;
+        _trayIconService.SettingsRequested += OnTraySettingsRequested;
+        _trayIconService.ToggleAlwaysOnTopRequested += OnTrayToggleAlwaysOnTopRequested;
+        _trayIconService.RestartRequested += OnTrayRestartRequested;
+        _trayIconService.QuitRequested += OnTrayQuitRequested;
+        _trayIconService.SetVisible(Settings.MinimizeToTray);
+        _trayIconService.UpdateAlwaysOnTopState(Settings.AlwaysOnTop);
 
         SetSamplingIntervalCommand = new RelayCommand(param =>
         {
             if (param is int ms) SetSamplingInterval(ms);
             else if (param is string s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)) SetSamplingInterval(parsed);
         });
-        ToggleAlwaysOnTopCommand = new RelayCommand(() => LocalDashboard.ToggleAlwaysOnTop());
+        ToggleAlwaysOnTopCommand = new RelayCommand(ToggleAlwaysOnTop);
         OpenProcessPickerCommand = new AsyncRelayCommand(() => OpenProcessPickerAsync());
         OpenDeviceSelectorCommand = new RelayCommand(OpenDeviceSelector);
+        OpenCommandPaletteCommand = new RelayCommand(OpenCommandPalette);
+        OpenSettingsCommand = new RelayCommand(param =>
+        {
+            if (param is SettingsTabId tab) OpenSettings(tab);
+            else if (param is string s && Enum.TryParse(s, ignoreCase: true, out SettingsTabId parsed)) OpenSettings(parsed);
+            else OpenSettings(SettingsTabId.General);
+        });
+        CheckForUpdatesCommand = new AsyncRelayCommand(() => ExecuteCommandAsync(CommandIds.CheckForUpdates));
+        RestartAppCommand = new RelayCommand(() => _ = ExecuteCommandAsync(CommandIds.RestartApp));
+        QuitAppCommand = new RelayCommand(() => _ = ExecuteCommandAsync(CommandIds.QuitApp));
 
         EnsureRemotePanesMaterialized();
         SyncPaneFocusFlags();
+        ThemeManager.Apply(Settings.ThemeId, Settings.AccentId);
         UpdateWindowViewportSize(Settings.WindowWidth, Math.Max(1.0, Settings.WindowHeight - 34.0));
         RefreshDeviceSelectorInventory();
 
         if (startDiscovery)
         {
             _discoveryService.Start();
+        }
+
+        if (checkUpdatesOnStart && Settings.AutoCheckUpdates)
+        {
+            _ = CheckForUpdatesAndNotifyAsync();
         }
     }
 
@@ -623,13 +703,36 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     public DeviceSelectorViewModel DeviceSelector { get; }
     public ProcessPickerViewModel ProcessPicker { get; }
     public ProcessDetailViewModel ProcessDetail { get; }
+    public CommandPaletteViewModel CommandPalette { get; }
+    public SettingsViewModel SettingsModal { get; }
+    public ShortcutMap ShortcutMap => _shortcutMap;
 
     public ICommand SetSamplingIntervalCommand { get; }
     public ICommand ToggleAlwaysOnTopCommand { get; }
     public ICommand OpenProcessPickerCommand { get; }
     public ICommand OpenDeviceSelectorCommand { get; }
+    public ICommand OpenCommandPaletteCommand { get; }
+    public ICommand OpenSettingsCommand { get; }
+    public ICommand CheckForUpdatesCommand { get; }
+    public ICommand RestartAppCommand { get; }
+    public ICommand QuitAppCommand { get; }
 
     public event EventHandler? WorkspaceLayoutChanged;
+    public event EventHandler? ShowWindowRequested;
+    public event EventHandler? ResetWindowBoundsRequested;
+    public event EventHandler<ResolvedThemePalette>? ThemeApplied;
+
+    public double UiScaleFactor => ThemeCatalog.GetScaleFactor(Settings.UiScale);
+    public bool IsExplicitQuitRequested => _isExplicitQuitRequested;
+
+    // Live formatted shortcut badges for the TESSEL dropdown menu
+    public string CommandPaletteShortcutText => _shortcutMap.GetChord(CommandIds.OpenCommandPalette).FormatForWindows();
+    public string SettingsShortcutText => _shortcutMap.GetChord(CommandIds.OpenSettings).FormatForWindows();
+    public string DevicesShortcutText => _shortcutMap.GetChord(CommandIds.OpenDeviceSelector).FormatForWindows();
+    public string ProcessesShortcutText => _shortcutMap.GetChord(CommandIds.OpenProcessPicker).FormatForWindows();
+    public string AlwaysOnTopShortcutText => _shortcutMap.GetChord(CommandIds.ToggleAlwaysOnTop).FormatForWindows();
+    public string RestartShortcutText => _shortcutMap.GetChord(CommandIds.RestartApp).FormatForWindows();
+    public string QuitShortcutText => _shortcutMap.GetChord(CommandIds.QuitApp).FormatForWindows();
 
     public WorkspaceState WorkspaceState
     {
@@ -700,7 +803,31 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
-    public bool IsAnyModalOpen => _isDeviceSelectorOpen || IsPickerOpen || IsDetailOpen;
+    public bool IsCommandPaletteOpen
+    {
+        get => _isCommandPaletteOpen;
+        private set
+        {
+            if (SetProperty(ref _isCommandPaletteOpen, value))
+            {
+                OnPropertyChanged(nameof(IsAnyModalOpen));
+            }
+        }
+    }
+
+    public bool IsSettingsOpen
+    {
+        get => _isSettingsOpen;
+        private set
+        {
+            if (SetProperty(ref _isSettingsOpen, value))
+            {
+                OnPropertyChanged(nameof(IsAnyModalOpen));
+            }
+        }
+    }
+
+    public bool IsAnyModalOpen => _isDeviceSelectorOpen || IsPickerOpen || IsDetailOpen || _isCommandPaletteOpen || _isSettingsOpen;
 
     public DevicePaneViewModel FocusedPane
     {
@@ -752,7 +879,12 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void ToggleAlwaysOnTop() => LocalDashboard.ToggleAlwaysOnTop();
+    public void ToggleAlwaysOnTop()
+    {
+        LocalDashboard.ToggleAlwaysOnTop();
+        _trayIconService.UpdateAlwaysOnTopState(LocalDashboard.AlwaysOnTop);
+        SettingsModal.SyncFromSettings(_shortcutMap);
+    }
 
     public void SaveWindowBounds(double left, double top, double width, double height)
     {
@@ -760,12 +892,29 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         LocalDashboard.SaveWindowBounds(left, top, width, height);
     }
 
-    // ---- Modal Routing (Ctrl+N, Ctrl+P, Enter, Esc, Ctrl+W) ----
+    // ---- Modal Routing (Ctrl+Shift+P, Ctrl+,, Ctrl+N, Ctrl+P, Enter, Esc, Ctrl+W) ----
+
+    public void OpenCommandPalette()
+    {
+        if (_disposed) return;
+        CloseAllModalsInternal();
+        CommandPalette.ResetForOpen(_shortcutMap, Settings.RecentCommandIds);
+        IsCommandPaletteOpen = true;
+    }
+
+    public void OpenSettings(SettingsTabId tab = SettingsTabId.General)
+    {
+        if (_disposed) return;
+        CloseAllModalsInternal();
+        SettingsModal.SyncFromSettings(_shortcutMap);
+        SettingsModal.SelectTab(tab);
+        IsSettingsOpen = true;
+    }
 
     public void OpenDeviceSelector()
     {
         if (_disposed) return;
-        CloseProcessModalsOnly();
+        CloseAllModalsInternal();
         RefreshDeviceSelectorInventory();
         DeviceSelector.ResetForOpen();
         IsDeviceSelectorOpen = true;
@@ -775,6 +924,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         IsDeviceSelectorOpen = false;
+        IsCommandPaletteOpen = false;
+        IsSettingsOpen = false;
 
         DevicePaneViewModel target = FocusedPane;
         if (_activeProcessPane is not null && _activeProcessPane != target && _activeProcessPane.IsRemote)
@@ -815,6 +966,23 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
     public void CloseActiveModal()
     {
+        if (IsCommandPaletteOpen)
+        {
+            IsCommandPaletteOpen = false;
+            return;
+        }
+
+        if (IsSettingsOpen)
+        {
+            if (SettingsModal.IsRecordingShortcut)
+            {
+                SettingsModal.CancelRecording();
+                return;
+            }
+            IsSettingsOpen = false;
+            return;
+        }
+
         if (IsDeviceSelectorOpen)
         {
             if (DeviceSelector.IsPairingMode)
@@ -832,6 +1000,215 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         CloseProcessModalsOnly();
+    }
+
+    /// <summary>
+    /// Executes any canonical command ID from the Command Palette, shortcut dispatcher, or TESSEL menu,
+    /// recording palette-visible commands in MRU history.
+    /// </summary>
+    public async Task ExecuteCommandAsync(string commandId, bool recordMru = false)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(commandId)) return;
+
+        if (recordMru && CommandPaletteEngine.TryGetCommand(commandId, out CommandDefinition? cmdDef) && cmdDef is { ShowInPalette: true })
+        {
+            Settings.RecentCommandIds = CommandPaletteEngine.RecordRecent(Settings.RecentCommandIds, commandId);
+            _settingsStore.Save(Settings);
+        }
+
+        switch (commandId)
+        {
+            case CommandIds.OpenCommandPalette:
+                OpenCommandPalette();
+                break;
+            case CommandIds.OpenSettings:
+            case CommandIds.SettingsGeneral:
+                OpenSettings(SettingsTabId.General);
+                break;
+            case CommandIds.SettingsAppearance:
+                OpenSettings(SettingsTabId.Appearance);
+                break;
+            case CommandIds.SettingsTelemetry:
+                OpenSettings(SettingsTabId.Telemetry);
+                break;
+            case CommandIds.SettingsNotifications:
+                OpenSettings(SettingsTabId.Notifications);
+                break;
+            case CommandIds.SettingsShortcuts:
+                OpenSettings(SettingsTabId.Shortcuts);
+                break;
+            case CommandIds.SettingsUpdatesAbout:
+                OpenSettings(SettingsTabId.UpdatesAbout);
+                break;
+            case CommandIds.ToggleAlwaysOnTop:
+                ToggleAlwaysOnTop();
+                break;
+            case CommandIds.CheckForUpdates:
+                OpenSettings(SettingsTabId.UpdatesAbout);
+                await CheckForUpdatesAndNotifyAsync();
+                break;
+            case CommandIds.RestartApp:
+                _isExplicitQuitRequested = true;
+                _settingsStore.Save(Settings);
+                _lifecycleService.RestartApplication();
+                break;
+            case CommandIds.QuitApp:
+                _isExplicitQuitRequested = true;
+                _settingsStore.Save(Settings);
+                _lifecycleService.QuitApplication();
+                break;
+            case CommandIds.OpenDeviceSelector:
+                OpenDeviceSelector();
+                break;
+            case CommandIds.OpenProcessPicker:
+                await OpenProcessPickerAsync();
+                break;
+            case CommandIds.RefreshSensors:
+                await LocalDashboard.SampleOnceAsync();
+                break;
+            case CommandIds.CopySnapshot:
+                _lifecycleService.CopyTextToClipboard(BuildTelemetrySnapshotText());
+                break;
+            case CommandIds.OpenSettingsFolder:
+                _lifecycleService.OpenFolderInFileManager(_settingsFilePath);
+                break;
+            case CommandIds.ToggleMaximizePane:
+                ToggleMaximizeFocusedPane();
+                break;
+            case CommandIds.ClosePane:
+                if (IsAnyModalOpen) CloseActiveModal();
+                else CloseFocusedPane();
+                break;
+            case CommandIds.ResetWorkspaceSinglePane:
+                ResetWorkspaceToSingleLocalPane();
+                break;
+            case CommandIds.ResetWindowBounds:
+                ResetWindowBoundsRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case CommandIds.FocusPaneLeft:
+                FocusDirection(PaneDirection.Left);
+                break;
+            case CommandIds.FocusPaneRight:
+                FocusDirection(PaneDirection.Right);
+                break;
+            case CommandIds.FocusPaneUp:
+                FocusDirection(PaneDirection.Up);
+                break;
+            case CommandIds.FocusPaneDown:
+                FocusDirection(PaneDirection.Down);
+                break;
+            case CommandIds.MovePaneLeft:
+                MoveFocusedPane(PaneDirection.Left);
+                break;
+            case CommandIds.MovePaneRight:
+                MoveFocusedPane(PaneDirection.Right);
+                break;
+            case CommandIds.MovePaneUp:
+                MoveFocusedPane(PaneDirection.Up);
+                break;
+            case CommandIds.MovePaneDown:
+                MoveFocusedPane(PaneDirection.Down);
+                break;
+            case CommandIds.ResizePaneGrow:
+                ResizeFocusedPane(PaneWorkspaceEngine.DefaultResizeStep);
+                break;
+            case CommandIds.ResizePaneShrink:
+                ResizeFocusedPane(-PaneWorkspaceEngine.DefaultResizeStep);
+                break;
+            case CommandIds.CadenceFast:
+                SetSamplingInterval(AppSettings.FastIntervalMs);
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.CadenceDefault:
+                SetSamplingInterval(AppSettings.DefaultIntervalMs);
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.CadenceSlow:
+                SetSamplingInterval(AppSettings.SlowIntervalMs);
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ToggleCoreDisplayMode:
+                Settings.CoreDisplayMode = LocalDashboard.CoreDisplayMode == CoreDisplayMode.Physical
+                    ? CoreDisplayMode.Logical
+                    : CoreDisplayMode.Physical;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ToggleTemperatureUnit:
+                Settings.TemperatureUnit = Settings.TemperatureUnit == TemperatureUnit.Celsius
+                    ? TemperatureUnit.Fahrenheit
+                    : TemperatureUnit.Celsius;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ClearHistory:
+                foreach (DevicePaneViewModel pane in _panesByDeviceId.Values)
+                {
+                    pane.Dashboard.ClearHistory();
+                }
+                break;
+            case CommandIds.TogglePausePolling:
+                foreach (DevicePaneViewModel pane in _panesByDeviceId.Values)
+                {
+                    pane.Dashboard.TogglePausePolling();
+                }
+                break;
+            case CommandIds.ThemeObsidianDark:
+                Settings.ThemeId = ThemePresetId.ObsidianDark;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ThemeMidnightSlate:
+                Settings.ThemeId = ThemePresetId.MidnightSlate;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ThemeDaylightLight:
+                Settings.ThemeId = ThemePresetId.DaylightLight;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+            case CommandIds.ThemeHighContrast:
+                Settings.ThemeId = ThemePresetId.HighContrast;
+                ApplyPreferencesAndSave();
+                SettingsModal.SyncFromSettings(_shortcutMap);
+                break;
+        }
+    }
+
+    public void ResetWorkspaceToSingleLocalPane()
+    {
+        foreach (var kv in _panesByDeviceId.ToArray())
+        {
+            if (kv.Value.IsRemote)
+            {
+                _panesByDeviceId.Remove(kv.Key);
+                _ = kv.Value.DisposeAsync();
+            }
+        }
+
+        WorkspaceState = WorkspaceState.CreateDefaultLocal();
+        UpdateWindowViewportSize(_windowWidth, _workspaceSurfaceHeight);
+        PersistWorkspaceLayout();
+        RefreshDeviceSelectorInventory();
+    }
+
+    public async Task CheckForUpdatesAndNotifyAsync(CancellationToken ct = default)
+    {
+        ReleaseUpdateInfo? info = await SettingsModal.CheckForUpdatesAsync(ct);
+        if (info is not null)
+        {
+            AppNotification? notif = _notificationEvaluator.EvaluateAppUpdate(Settings, info, DateTimeOffset.UtcNow);
+            if (notif is not null)
+            {
+                _notificationService.Send(notif);
+            }
+        }
+    }
+
+    public void RequestExplicitQuit()
+    {
+        _isExplicitQuitRequested = true;
     }
 
     // ---- Pane Operations (Alt+Arrows, Alt+Shift+Arrows, Alt+=/-, Ctrl+E, Ctrl+W) ----
@@ -1239,8 +1616,16 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _disposed = true;
 
         LocalDashboard.PropertyChanged -= OnLocalDashboardPropertyChanged;
+        LocalDashboard.SnapshotApplied -= OnLocalSnapshotApplied;
         _discoveryService.DiscoveredAgentsChanged -= OnDiscoveredAgentsChanged;
         _discoveryService.Dispose();
+        _trayIconService.ShowWindowRequested -= OnTrayShowWindowRequested;
+        _trayIconService.CommandPaletteRequested -= OnTrayCommandPaletteRequested;
+        _trayIconService.SettingsRequested -= OnTraySettingsRequested;
+        _trayIconService.ToggleAlwaysOnTopRequested -= OnTrayToggleAlwaysOnTopRequested;
+        _trayIconService.RestartRequested -= OnTrayRestartRequested;
+        _trayIconService.QuitRequested -= OnTrayQuitRequested;
+        _trayIconService.Dispose();
 
         foreach (var kv in _panesByDeviceId.ToArray())
         {
@@ -1257,6 +1642,144 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     }
 
     // ---- Internal Helpers ----
+
+    private void CloseAllModalsInternal()
+    {
+        IsCommandPaletteOpen = false;
+        IsSettingsOpen = false;
+        IsDeviceSelectorOpen = false;
+        CloseProcessModalsOnly();
+    }
+
+    private void ApplyPreferencesAndSave()
+    {
+        ResolvedThemePalette palette = ThemeManager.Apply(Settings.ThemeId, Settings.AccentId);
+        ThemeApplied?.Invoke(this, palette);
+        OnPropertyChanged(nameof(UiScaleFactor));
+
+        LocalDashboard.ApplyPreferences(Settings);
+        foreach (DevicePaneViewModel pane in _panesByDeviceId.Values)
+        {
+            if (pane.IsRemote)
+            {
+                pane.Dashboard.ApplyPreferences(Settings);
+            }
+        }
+
+        _settingsStore.Save(Settings);
+    }
+
+    private void ResetAllSettingsToDefaults()
+    {
+        var defaults = new AppSettings
+        {
+            WindowLeft = Settings.WindowLeft,
+            WindowTop = Settings.WindowTop,
+            WindowWidth = Settings.WindowWidth,
+            WindowHeight = Settings.WindowHeight,
+            SavedRemoteDevices = Settings.SavedRemoteDevices,
+            WorkspaceLayout = Settings.WorkspaceLayout
+        };
+
+        Settings.AlwaysOnTop = defaults.AlwaysOnTop;
+        Settings.SamplingIntervalMs = defaults.SamplingIntervalMs;
+        Settings.CoreDisplayMode = defaults.CoreDisplayMode;
+        Settings.RestoreWorkspaceLayout = defaults.RestoreWorkspaceLayout;
+        Settings.LaunchOnStartup = defaults.LaunchOnStartup;
+        Settings.MinimizeToTray = defaults.MinimizeToTray;
+        Settings.ThemeId = defaults.ThemeId;
+        Settings.AccentId = defaults.AccentId;
+        Settings.UiScale = defaults.UiScale;
+        Settings.ShowSparklineFill = defaults.ShowSparklineFill;
+        Settings.ShowHeatmapGlow = defaults.ShowHeatmapGlow;
+        Settings.TemperatureUnit = defaults.TemperatureUnit;
+        Settings.NetworkUnit = defaults.NetworkUnit;
+        Settings.HistoryWindowSeconds = defaults.HistoryWindowSeconds;
+        Settings.WarmTempC = defaults.WarmTempC;
+        Settings.HotTempC = defaults.HotTempC;
+        Settings.WarmLoadPercent = defaults.WarmLoadPercent;
+        Settings.HotLoadPercent = defaults.HotLoadPercent;
+        Settings.HiddenTiles = new List<DashboardTileId>();
+        Settings.NotificationsEnabled = defaults.NotificationsEnabled;
+        Settings.NotificationCooldownSeconds = defaults.NotificationCooldownSeconds;
+        Settings.NotifyOnThermalAlert = defaults.NotifyOnThermalAlert;
+        Settings.ThermalAlertTempC = defaults.ThermalAlertTempC;
+        Settings.NotifyOnRemoteDisconnect = defaults.NotifyOnRemoteDisconnect;
+        Settings.NotifyOnAppUpdate = defaults.NotifyOnAppUpdate;
+        Settings.CustomShortcuts = new Dictionary<string, string>(StringComparer.Ordinal);
+        Settings.AutoCheckUpdates = defaults.AutoCheckUpdates;
+        Settings.IncludePrereleases = defaults.IncludePrereleases;
+        Settings.RecentCommandIds = new List<string>();
+
+        _shortcutMap = ShortcutMap.CreateDefaults();
+        _notificationEvaluator.Reset();
+        _trayIconService.SetVisible(false);
+        _startupService.TrySetEnabled(false, out _);
+        if (AlwaysOnTop) ToggleAlwaysOnTop();
+        SetSamplingInterval(AppSettings.DefaultIntervalMs);
+        RaiseShortcutLabelsChanged();
+        ApplyPreferencesAndSave();
+        SettingsModal.SyncFromSettings(_shortcutMap);
+    }
+
+    private void RaiseShortcutLabelsChanged()
+    {
+        OnPropertyChanged(nameof(CommandPaletteShortcutText));
+        OnPropertyChanged(nameof(SettingsShortcutText));
+        OnPropertyChanged(nameof(DevicesShortcutText));
+        OnPropertyChanged(nameof(ProcessesShortcutText));
+        OnPropertyChanged(nameof(AlwaysOnTopShortcutText));
+        OnPropertyChanged(nameof(RestartShortcutText));
+        OnPropertyChanged(nameof(QuitShortcutText));
+    }
+
+    private void OnLocalSnapshotApplied(object? sender, SystemTelemetrySnapshot snapshot)
+    {
+        AppNotification? notif = _notificationEvaluator.EvaluateThermal(
+            Settings,
+            PaneWorkspaceEngine.LocalDeviceId,
+            Environment.MachineName,
+            LocalDashboard.PeakTemperatureC,
+            DateTimeOffset.UtcNow);
+        if (notif is not null)
+        {
+            _notificationService.Send(notif);
+        }
+    }
+
+    private void OnTrayShowWindowRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(() => ShowWindowRequested?.Invoke(this, EventArgs.Empty));
+
+    private void OnTrayCommandPaletteRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(() => { ShowWindowRequested?.Invoke(this, EventArgs.Empty); OpenCommandPalette(); });
+
+    private void OnTraySettingsRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(() => { ShowWindowRequested?.Invoke(this, EventArgs.Empty); OpenSettings(SettingsTabId.General); });
+
+    private void OnTrayToggleAlwaysOnTopRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(ToggleAlwaysOnTop);
+
+    private void OnTrayRestartRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(() => _ = ExecuteCommandAsync(CommandIds.RestartApp));
+
+    private void OnTrayQuitRequested(object? sender, EventArgs e) =>
+        _dispatchToUi(() => _ = ExecuteCommandAsync(CommandIds.QuitApp));
+
+    private string BuildTelemetrySnapshotText()
+    {
+        DashboardViewModel dash = FocusedPane.Dashboard;
+        return $"Tessel v{_appVersion} — {FocusedPane.DisplayName} ({FocusedPane.OsTag})\n" +
+               $"CPU: {dash.CpuName} — {dash.CpuLoadText} @ {dash.CpuClockText} ({dash.CpuTempText}, {dash.CpuPowerText})\n" +
+               $"GPU: {dash.GpuName} — {dash.GpuUtilText} ({dash.GpuTempText}, VRAM {dash.GpuVramText})\n" +
+               $"Memory: {dash.MemoryPercentText} ({dash.MemoryUsedTotalText})\n" +
+               $"Thermals Peak: {dash.PeakTempText} • System Power: {dash.PowerTotalText}\n" +
+               $"Storage: R {dash.StorageReadText} / W {dash.StorageWriteText}\n" +
+               $"Network ({dash.NetworkAdapterName}): ↓ {dash.NetworkDownloadText} / ↑ {dash.NetworkUploadText}";
+    }
+
+    private string BuildDiagnosticsSummary() =>
+        $"Tessel v{_appVersion}\nOS: {Environment.OSVersion}\nRuntime: .NET {Environment.Version}\nTheme: {Settings.ThemeId} / {Settings.AccentId}\nCadence: {SamplingIntervalMs}ms • History: {Settings.HistoryWindowSeconds}s\nPanes: {PaneWorkspaceEngine.CollectLeaves(_workspaceState.Root).Count}\n" +
+        BuildTelemetrySnapshotText();
 
     private void CloseProcessModalsOnly()
     {
@@ -1296,7 +1819,17 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         var remoteSettings = new AppSettings
         {
             SamplingIntervalMs = SamplingIntervalMs,
-            CoreDisplayMode = LocalDashboard.CoreDisplayMode
+            CoreDisplayMode = Settings.CoreDisplayMode,
+            TemperatureUnit = Settings.TemperatureUnit,
+            NetworkUnit = Settings.NetworkUnit,
+            HistoryWindowSeconds = Settings.HistoryWindowSeconds,
+            WarmTempC = Settings.WarmTempC,
+            HotTempC = Settings.HotTempC,
+            WarmLoadPercent = Settings.WarmLoadPercent,
+            HotLoadPercent = Settings.HotLoadPercent,
+            HiddenTiles = new List<DashboardTileId>(Settings.HiddenTiles),
+            ShowSparklineFill = Settings.ShowSparklineFill,
+            ShowHeatmapGlow = Settings.ShowHeatmapGlow
         };
         var client = _clientFactory.CreateClient();
         var dummySettingsStore = new NoOpSettingsStore(remoteSettings);
@@ -1314,6 +1847,36 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             () => SamplingIntervalMs,
             _dispatchToUi,
             _appVersion);
+
+        remoteDash.SnapshotApplied += (_, _) =>
+        {
+            AppNotification? notif = _notificationEvaluator.EvaluateThermal(
+                Settings,
+                pane.DeviceId,
+                pane.DisplayName,
+                remoteDash.PeakTemperatureC,
+                DateTimeOffset.UtcNow);
+            if (notif is not null)
+            {
+                _notificationService.Send(notif);
+            }
+        };
+
+        pane.ConnectionStateTransitioned += (_, transition) =>
+        {
+            AppNotification? notif = _notificationEvaluator.EvaluateRemoteDisconnect(
+                Settings,
+                pane.DeviceId,
+                pane.DisplayName,
+                transition.Previous,
+                transition.Next,
+                DateTimeOffset.UtcNow);
+            if (notif is not null)
+            {
+                _notificationService.Send(notif);
+            }
+        };
+
         _panesByDeviceId[device.DeviceId] = pane;
         pane.StartRemoteSession();
     }

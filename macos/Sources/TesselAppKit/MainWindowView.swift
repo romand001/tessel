@@ -2,12 +2,14 @@ import AppKit
 import SwiftUI
 import TesselCore
 
-/// Root Obsidian Telemetry macOS window with slim 32pt titlebar (leaving room for native top-left traffic lights),
-/// single-local-pane visual invariance OR binary split-tree multi-pane workspace, `Cmd+N` Device Selector,
-/// focused-pane `Cmd+P` Process Picker, and reliable `NSEvent` shortcut routing.
+/// Root macOS window with slim 32pt minimalist titlebar featuring a pressable top-left `TESSEL`
+/// dropdown menu button (after native traffic lights), single-local-pane visual invariance OR
+/// binary split-tree multi-pane workspace, `⌘⇧P` Command Palette, `⌘,` 6-tab Settings modal,
+/// Close-to-Menu-Bar lifecycle, and customizable `NSEvent` shortcut routing.
 public struct MainWindowView: View {
     @ObservedObject public var workspace: WorkspaceViewModel
     @ObservedObject public var localDashboard: DashboardViewModel
+    @ObservedObject private var themeManager = ThemeManager.shared
 
     public init(workspace: WorkspaceViewModel) {
         self.workspace = workspace
@@ -30,6 +32,7 @@ public struct MainWindowView: View {
     }
 
     public var body: some View {
+        let _ = themeManager.revision
         GeometryReader { geo in
             VStack(spacing: 0) {
                 titlebar
@@ -87,6 +90,24 @@ public struct MainWindowView: View {
                             onClose: { workspace.closeActiveModal() }
                         )
                     }
+
+                    if workspace.isCommandPaletteOpen {
+                        CommandPaletteModal(
+                            viewModel: workspace.commandPalette,
+                            onActivate: { commandId in
+                                workspace.closeActiveModal()
+                                Task { await workspace.executeCommand(commandId, recordMru: true) }
+                            },
+                            onClose: { workspace.closeActiveModal() }
+                        )
+                    }
+
+                    if workspace.isSettingsOpen {
+                        SettingsModal(
+                            viewModel: workspace.settingsModal,
+                            onClose: { workspace.closeActiveModal() }
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -99,7 +120,8 @@ public struct MainWindowView: View {
             .background(
                 MacWindowConfigurator(
                     workspace: workspace,
-                    alwaysOnTop: workspace.alwaysOnTop
+                    alwaysOnTop: workspace.alwaysOnTop,
+                    themeRevision: themeManager.revision
                 )
             )
             .onAppear {
@@ -119,7 +141,7 @@ public struct MainWindowView: View {
             minWidth: CGFloat(WindowBoundsClamper.minWidth),
             minHeight: CGFloat(WindowBoundsClamper.minHeight)
         )
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(themeManager.palette.isLight ? .light : .dark)
     }
 
     private var titlebar: some View {
@@ -128,110 +150,73 @@ public struct MainWindowView: View {
             Color.clear.frame(width: 68, height: 1)
                 .layoutPriority(1)
 
-            if !workspace.isWindowMiniStrip {
-                HStack(spacing: 7) {
+            // Pressable TESSEL Brand Menu Button (collapses wordmark text in MiniStrip while logo remains clickable)
+            Menu {
+                Button(menuLabel("Command Palette", workspace.commandPaletteShortcutText)) {
+                    workspace.openCommandPalette()
+                }
+                Button(menuLabel("Settings", workspace.settingsShortcutText)) {
+                    workspace.openSettings(.general)
+                }
+
+                Divider()
+
+                Button(menuLabel("Devices", workspace.devicesShortcutText)) {
+                    workspace.openDeviceSelector()
+                }
+                Button(menuLabel("Processes", workspace.processesShortcutText)) {
+                    Task { await workspace.openProcessPicker() }
+                }
+                Button(menuLabel(workspace.alwaysOnTop ? "✓ Always on Top" : "Always on Top", workspace.alwaysOnTopShortcutText)) {
+                    workspace.toggleAlwaysOnTop()
+                }
+
+                Menu("Sampling Cadence") {
+                    Button(workspace.isFastCadence ? "✓ 0.5s (Fast)" : "0.5s (Fast)") {
+                        workspace.setSamplingInterval(AppSettings.fastIntervalMs)
+                    }
+                    Button(workspace.isDefaultCadence ? "✓ 1s (Default)" : "1s (Default)") {
+                        workspace.setSamplingInterval(AppSettings.defaultIntervalMs)
+                    }
+                    Button(workspace.isSlowCadence ? "✓ 2s (Slow)" : "2s (Slow)") {
+                        workspace.setSamplingInterval(AppSettings.slowIntervalMs)
+                    }
+                }
+
+                Divider()
+
+                Button("Check for Updates…") {
+                    Task { await workspace.executeCommand(CommandIds.checkForUpdates) }
+                }
+                Button(menuLabel("Restart Tessel", workspace.restartShortcutText)) {
+                    Task { await workspace.executeCommand(CommandIds.restartApp) }
+                }
+                Button(menuLabel("Quit Tessel", workspace.quitShortcutText)) {
+                    Task { await workspace.executeCommand(CommandIds.quitApp) }
+                }
+            } label: {
+                HStack(spacing: 6) {
                     TesselLogoMark()
                         .frame(width: 16, height: 16)
-                    Text(ObsidianDesignTokens.wordmark)
-                        .font(ObsidianTheme.monoFont(size: 11.5, weight: .semibold))
-                        .foregroundColor(ObsidianTheme.primaryText)
-                }
-                .fixedSize()
-                .layoutPriority(1)
-            }
-
-            // Sampling Cadence Pill (0.5s | 1s | 2s)
-            HStack(spacing: 1) {
-                cadenceButton("0.5s", ms: AppSettings.fastIntervalMs, active: workspace.isFastCadence)
-                cadenceButton("1s", ms: AppSettings.defaultIntervalMs, active: workspace.isDefaultCadence)
-                cadenceButton("2s", ms: AppSettings.slowIntervalMs, active: workspace.isSlowCadence)
-            }
-            .padding(1)
-            .background(ObsidianTheme.cardSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
-            )
-            .fixedSize()
-            .layoutPriority(1)
-
-            // Cmd+N Devices & Cmd+P Processes Buttons (dynamically hidden when window is too narrow)
-            if !workspace.isWindowMiniStrip {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        Button(action: { workspace.openDeviceSelector() }) {
-                            HStack(spacing: 5) {
-                                Text("Devices")
-                                    .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
-                                    .foregroundColor(ObsidianTheme.secondaryText)
-                                Text("⌘N")
-                                    .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                                    .foregroundColor(ObsidianTheme.severityNominal)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(ObsidianTheme.cardSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("Open Device Selector (⌘N)")
-
-                        Button(action: {
-                            Task { await workspace.openProcessPicker() }
-                        }) {
-                            HStack(spacing: 5) {
-                                Text("Processes")
-                                    .font(ObsidianTheme.uiFont(size: 10.5, weight: .medium))
-                                    .foregroundColor(ObsidianTheme.secondaryText)
-                                Text("⌘P")
-                                    .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                                    .foregroundColor(ObsidianTheme.severityNominal)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(ObsidianTheme.cardSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("Open Process Picker (⌘P)")
+                    if !workspace.isWindowMiniStrip {
+                        Text(ObsidianDesignTokens.wordmark)
+                            .font(ObsidianTheme.monoFont(size: 11.5, weight: .semibold))
+                            .foregroundColor(ObsidianTheme.primaryText)
                     }
-                    .fixedSize()
-
-                    Color.clear.frame(width: 0, height: 1)
+                    Text("▾")
+                        .font(ObsidianTheme.uiFont(size: 9))
+                        .foregroundColor(ObsidianTheme.mutedText)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            } else {
-                Spacer(minLength: 0)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
             }
-
-            // Cmd+T Always-on-Top Pin Button (unchanged)
-            Button(action: { workspace.toggleAlwaysOnTop() }) {
-                Text("PIN")
-                    .font(ObsidianTheme.monoFont(size: 10, weight: .semibold))
-                    .foregroundColor(workspace.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.mutedText)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(workspace.alwaysOnTop ? ObsidianTheme.severityNominal.opacity(0.14) : ObsidianTheme.cardSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(workspace.alwaysOnTop ? ObsidianTheme.severityNominal : ObsidianTheme.hairlineBorder, lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Toggle Always-on-Top (⌘T)")
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
             .fixedSize()
-            .layoutPriority(1)
-            .padding(.trailing, 8)
+            .help("Tessel Menu")
+
+            Spacer(minLength: 0)
         }
         .background(ObsidianTheme.canvas)
         .overlay(alignment: .bottom) {
@@ -239,26 +224,17 @@ public struct MainWindowView: View {
         }
     }
 
-    private func cadenceButton(_ label: String, ms: Int, active: Bool) -> some View {
-        Button(action: { workspace.setSamplingInterval(ms) }) {
-            Text(label)
-                .font(ObsidianTheme.monoFont(size: 10, weight: .medium))
-                .foregroundColor(active ? ObsidianTheme.severityNominal : ObsidianTheme.mutedText)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(active ? ObsidianTheme.secondarySurface : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .help("\(label) sampling interval")
+    private func menuLabel(_ title: String, _ shortcut: String) -> String {
+        shortcut.isEmpty ? title : "\(title)  (\(shortcut))"
     }
 }
 
-/// AppKit bridge configuring frameless dark NSWindow chrome, Always-on-Top floating level,
-/// clamped window bounds restoration/persistence, and reliable local keyboard shortcut routing.
+/// AppKit bridge configuring frameless NSWindow chrome, Always-on-Top floating level,
+/// Close-to-Menu-Bar lifecycle, clamped bounds persistence, and customizable local keyboard shortcut routing.
 private struct MacWindowConfigurator: NSViewRepresentable {
     let workspace: WorkspaceViewModel
     let alwaysOnTop: Bool
+    let themeRevision: Int
 
     func makeCoordinator() -> Coordinator {
         Coordinator(workspace: workspace)
@@ -278,6 +254,7 @@ private struct MacWindowConfigurator: NSViewRepresentable {
             guard let window = nsView?.window else { return }
             context.coordinator.attach(to: window)
             window.level = alwaysOnTop ? .floating : .normal
+            window.backgroundColor = NSColor(ObsidianTheme.canvas)
         }
     }
 
@@ -330,11 +307,49 @@ private struct MacWindowConfigurator: NSViewRepresentable {
             window.setFrame(frame, display: true)
             lastNormalFrame = frame
 
+            workspace.onShowWindow = { [weak window] in
+                guard let window else { return }
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            workspace.onResetWindowBounds = { [weak window, weak self] in
+                guard let window else { return }
+                let screens = NSScreen.screens
+                let union = screens.isEmpty
+                    ? CGRect(x: 0, y: 0, width: 1920, height: 1080)
+                    : screens.map(\.visibleFrame).reduce(screens[0].visibleFrame) { $0.union($1) }
+                let reset = WindowBoundsClamper.clamp(
+                    savedLeft: nil, savedTop: nil, savedWidth: 1240, savedHeight: 780,
+                    virtualLeft: Double(union.origin.x), virtualTop: Double(union.origin.y),
+                    virtualWidth: Double(union.width), virtualHeight: Double(union.height)
+                )
+                let rect = NSRect(x: reset.left, y: reset.top, width: reset.width, height: reset.height)
+                window.setFrame(rect, display: true)
+                self?.lastNormalFrame = rect
+                self?.workspace.saveWindowBounds(left: reset.left, top: reset.top, width: reset.width, height: reset.height)
+            }
+
             installKeyMonitor()
         }
 
         func windowDidResize(_ notification: Notification) { captureNormalFrame() }
         func windowDidMove(_ notification: Notification) { captureNormalFrame() }
+
+        func windowShouldClose(_ sender: NSWindow) -> Bool {
+            if let frame = lastNormalFrame {
+                workspace.saveWindowBounds(
+                    left: Double(frame.origin.x),
+                    top: Double(frame.origin.y),
+                    width: Double(frame.width),
+                    height: Double(frame.height)
+                )
+            }
+            if workspace.localDashboard.settings.minimizeToTray && !workspace.isExplicitQuitRequested {
+                sender.orderOut(nil)
+                return false
+            }
+            return true
+        }
 
         func windowWillClose(_ notification: Notification) {
             if let frame = lastNormalFrame {
@@ -373,42 +388,59 @@ private struct MacWindowConfigurator: NSViewRepresentable {
 
         private func handleKeyDown(_ event: NSEvent) -> Bool {
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            let isCmdOrCtrl = flags.contains(.command) || flags.contains(.control)
 
-            // Cmd+T: Toggle Always-on-Top (preserved unchanged)
-            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "t" {
-                workspace.toggleAlwaysOnTop()
-                return true
-            }
-
-            // Cmd+N: Open Device Selector
-            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "n" {
-                workspace.openDeviceSelector()
-                return true
-            }
-
-            // Cmd+P: Open Process Picker scoped to focused pane
-            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "p" {
-                Task { @MainActor in await workspace.openProcessPicker() }
-                return true
-            }
-
-            // Intercept Cmd+W before AppKit performClose so it closes active modal first, else closes pane
-            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "w" {
-                if workspace.isAnyModalOpen {
-                    workspace.closeActiveModal()
-                } else {
-                    workspace.closeFocusedPane()
+            // Active shortcut recording inside Settings -> Shortcuts takes highest priority
+            if workspace.isSettingsOpen && workspace.settingsModal.isRecordingShortcut {
+                if event.keyCode == 53 { // Escape cancels recording without closing Settings
+                    workspace.settingsModal.cancelRecording()
+                    return true
+                }
+                if event.keyCode == 51 || event.keyCode == 117 { // Delete / Forward Delete unbinds
+                    if let targetId = workspace.settingsModal.recordingCommandId {
+                        workspace.settingsModal.unbindCommand(targetId)
+                    }
+                    return true
+                }
+                if let chord = Self.buildChord(from: event) {
+                    _ = workspace.settingsModal.tryApplyRecordedChord(chord)
+                    return true
                 }
                 return true
             }
 
+            // High-priority global commands that work even when another modal is open
+            if let chord = Self.buildChord(from: event),
+               let matchedId = workspace.shortcutMap.matchCommand(for: chord) {
+                if matchedId == CommandIds.openCommandPalette ||
+                   matchedId == CommandIds.openSettings ||
+                   matchedId == CommandIds.toggleAlwaysOnTop ||
+                   matchedId == CommandIds.openDeviceSelector ||
+                   matchedId == CommandIds.openProcessPicker {
+                    Task { @MainActor in await workspace.executeCommand(matchedId) }
+                    return true
+                }
+            }
+
             // Modal-active keyboard routing
             if workspace.isAnyModalOpen {
-                if event.keyCode == 53 { // Escape
+                let isCloseChord = event.keyCode == 53 ||
+                    (Self.buildChord(from: event).flatMap { workspace.shortcutMap.matchCommand(for: $0) } == CommandIds.closePane)
+                if isCloseChord {
                     workspace.closeActiveModal()
                     return true
+                }
+
+                if workspace.isCommandPaletteOpen {
+                    if event.keyCode == 125 { workspace.commandPalette.moveSelection(delta: 1); return true }
+                    if event.keyCode == 126 { workspace.commandPalette.moveSelection(delta: -1); return true }
+                    if event.keyCode == 36 || event.keyCode == 76 {
+                        if let item = workspace.commandPalette.selectedItem {
+                            workspace.closeActiveModal()
+                            Task { @MainActor in await workspace.executeCommand(item.id, recordMru: true) }
+                        }
+                        return true
+                    }
+                    return false
                 }
 
                 if workspace.isDeviceSelectorOpen {
@@ -462,45 +494,59 @@ private struct MacWindowConfigurator: NSViewRepresentable {
                 return false
             }
 
-            // Multi-pane shortcuts (only when no modal is open)
-            if isCmdOrCtrl && !flags.contains(.option) && !flags.contains(.shift) && chars == "e" {
-                workspace.toggleMaximizeFocusedPane()
+            // No modal open: dispatch any bound customizable shortcut
+            if let chord = Self.buildChord(from: event),
+               let commandId = workspace.shortcutMap.matchCommand(for: chord) {
+                Task { @MainActor in await workspace.executeCommand(commandId) }
                 return true
-            }
-
-            // Option+Shift+Arrows (structural move) checked BEFORE Option+Arrows (spatial focus)
-            if flags.contains(.option) && flags.contains(.shift), let dir = Self.arrowDirection(keyCode: event.keyCode) {
-                workspace.moveFocusedPane(dir)
-                return true
-            }
-
-            if flags.contains(.option) && !flags.contains(.shift) {
-                if let dir = Self.arrowDirection(keyCode: event.keyCode) {
-                    workspace.focusDirection(dir)
-                    return true
-                }
-                // Match physical keyCodes (24 = '=', 69 = numpad '+'; 27 = '-', 78 = numpad '-') so Option+= ('≠') works reliably
-                if event.keyCode == 24 || event.keyCode == 69 || chars == "=" || chars == "+" {
-                    workspace.resizeFocusedPane(deltaRatio: PaneWorkspaceEngine.defaultResizeStep)
-                    return true
-                }
-                if event.keyCode == 27 || event.keyCode == 78 || chars == "-" {
-                    workspace.resizeFocusedPane(deltaRatio: -PaneWorkspaceEngine.defaultResizeStep)
-                    return true
-                }
             }
 
             return false
         }
 
-        private static func arrowDirection(keyCode: UInt16) -> PaneDirection? {
-            switch keyCode {
-            case 123: return .left
-            case 124: return .right
-            case 126: return .up
-            case 125: return .down
-            default: return nil
+        private static func buildChord(from event: NSEvent) -> ShortcutChord? {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let primary = flags.contains(.command) || flags.contains(.control)
+            let alt = flags.contains(.option)
+            let shift = flags.contains(.shift)
+
+            let token: String?
+            switch event.keyCode {
+            case 123: token = "Left"
+            case 124: token = "Right"
+            case 126: token = "Up"
+            case 125: token = "Down"
+            case 24, 69: token = "Plus"
+            case 27, 78: token = "Minus"
+            case 43: token = "Comma"
+            case 47: token = "Period"
+            case 44: token = "Slash"
+            case 49: token = "Space"
+            case 48: token = "Tab"
+            case 122: token = "F1"
+            case 120: token = "F2"
+            case 99: token = "F3"
+            case 118: token = "F4"
+            case 96: token = "F5"
+            case 97: token = "F6"
+            case 98: token = "F7"
+            case 100: token = "F8"
+            case 101: token = "F9"
+            case 109: token = "F10"
+            case 103: token = "F11"
+            case 111: token = "F12"
+            default:
+                let chars = event.charactersIgnoringModifiers?.uppercased() ?? ""
+                token = ShortcutChord.normalizeKeyToken(chars)
             }
+
+            guard let keyToken = token else { return nil }
+            var parts: [String] = []
+            if primary { parts.append("Primary") }
+            if alt { parts.append("Alt") }
+            if shift { parts.append("Shift") }
+            parts.append(keyToken)
+            return ShortcutChord.parse(parts.joined(separator: "+"))
         }
     }
 }

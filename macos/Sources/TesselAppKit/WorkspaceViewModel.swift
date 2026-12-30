@@ -616,7 +616,14 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
     @Published public private(set) var displayName: String
     @Published public private(set) var osTag: String
     @Published public private(set) var agentVersion: String?
-    @Published public private(set) var connectionState: RemoteConnectionState
+    @Published public private(set) var connectionState: RemoteConnectionState {
+        didSet {
+            if oldValue != connectionState {
+                onConnectionStateTransition?(oldValue, connectionState)
+            }
+        }
+    }
+    public var onConnectionStateTransition: ((RemoteConnectionState, RemoteConnectionState) -> Void)?
     @Published public private(set) var latencyMs: Int?
     @Published public private(set) var statusBadgeText: String
     @Published public var isFocused: Bool = false
@@ -825,6 +832,8 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
 public final class WorkspaceViewModel: ObservableObject {
     public let localDashboard: DashboardViewModel
     public let deviceSelector: DeviceSelectorViewModel
+    public let commandPalette: CommandPaletteViewModel
+    public private(set) var settingsModal: SettingsViewModel!
     public var processPicker: ProcessPickerViewModel { localDashboard.processPicker }
     public var processDetail: ProcessDetailViewModel { localDashboard.processDetail }
 
@@ -833,7 +842,14 @@ public final class WorkspaceViewModel: ObservableObject {
     private let discoveryService: DeviceDiscoveryProviding
     private let clientFactory: RemoteAgentClientFactory
     private let deployerService: RemoteAgentDeployerServing
+    private let notificationService: NotificationProviding
+    private let startupService: StartupRegistrationProviding
+    private let trayIconService: TrayIconProviding
+    private let updateService: AppUpdateProviding
+    private let lifecycleService: AppLifecycleProviding
+    private let notificationEvaluator = NotificationEvaluator()
     private let appVersion: String
+    private let settingsFilePath: String
     private var panesByDeviceId: [String: DevicePaneViewModel] = [:]
     private var activeProcessPane: DevicePaneViewModel?
     private var cancellables: Set<AnyCancellable> = []
@@ -843,19 +859,35 @@ public final class WorkspaceViewModel: ObservableObject {
     private var workspaceSurfaceHeight: Double = 720.0
 
     @Published public private(set) var workspaceState: WorkspaceState
+    @Published public private(set) var shortcutMap: ShortcutMap
     @Published public private(set) var isWindowMiniStrip: Bool = false
     @Published public private(set) var isDeviceSelectorOpen: Bool = false
     @Published public private(set) var isPickerOpen: Bool = false
     @Published public private(set) var isDetailOpen: Bool = false
+    @Published public private(set) var isCommandPaletteOpen: Bool = false
+    @Published public private(set) var isSettingsOpen: Bool = false
+    @Published public private(set) var isExplicitQuitRequested: Bool = false
+
+    public var onShowWindow: (() -> Void)?
+    public var onResetWindowBounds: (() -> Void)?
 
     public var showPaneHeaders: Bool { workspaceState.showPaneHeaders }
     public var isSingleLocalPane: Bool { !showPaneHeaders }
-    public var isAnyModalOpen: Bool { isDeviceSelectorOpen || isPickerOpen || isDetailOpen }
+    public var isAnyModalOpen: Bool { isDeviceSelectorOpen || isPickerOpen || isDetailOpen || isCommandPaletteOpen || isSettingsOpen }
     public var alwaysOnTop: Bool { localDashboard.alwaysOnTop }
     public var samplingIntervalMs: Int { localDashboard.samplingIntervalMs }
     public var isFastCadence: Bool { localDashboard.isFastCadence }
     public var isDefaultCadence: Bool { localDashboard.isDefaultCadence }
     public var isSlowCadence: Bool { localDashboard.isSlowCadence }
+    public var uiScaleFactor: Double { ThemeCatalog.scaleFactor(for: localDashboard.settings.uiScale) }
+
+    public var commandPaletteShortcutText: String { shortcutMap.chord(for: CommandIds.openCommandPalette).formatForMacOS() }
+    public var settingsShortcutText: String { shortcutMap.chord(for: CommandIds.openSettings).formatForMacOS() }
+    public var devicesShortcutText: String { shortcutMap.chord(for: CommandIds.openDeviceSelector).formatForMacOS() }
+    public var processesShortcutText: String { shortcutMap.chord(for: CommandIds.openProcessPicker).formatForMacOS() }
+    public var alwaysOnTopShortcutText: String { shortcutMap.chord(for: CommandIds.toggleAlwaysOnTop).formatForMacOS() }
+    public var restartShortcutText: String { shortcutMap.chord(for: CommandIds.restartApp).formatForMacOS() }
+    public var quitShortcutText: String { shortcutMap.chord(for: CommandIds.quitApp).formatForMacOS() }
 
     public var focusedPane: DevicePaneViewModel {
         let leaf = PaneWorkspaceEngine.collectLeaves(workspaceState.root)
@@ -875,7 +907,14 @@ public final class WorkspaceViewModel: ObservableObject {
         startDiscovery: Bool = true,
         restoreSavedLayout: Bool = true,
         deployerService: RemoteAgentDeployerServing = MacSshRemoteAgentDeployerService(),
-        appVersion: String = RemoteAgentDeployer.defaultAppVersion
+        appVersion: String = RemoteAgentDeployer.defaultAppVersion,
+        notificationService: NotificationProviding = NullNotificationService(),
+        startupService: StartupRegistrationProviding = NullStartupRegistrationService(),
+        trayIconService: TrayIconProviding = NullTrayIconService(),
+        updateService: AppUpdateProviding = NullAppUpdateService(),
+        lifecycleService: AppLifecycleProviding = NullAppLifecycleService(),
+        settingsFilePath: String? = nil,
+        checkUpdatesOnStart: Bool = false
     ) {
         self.localDashboard = localDashboard
         self.settingsStore = settingsStore
@@ -883,10 +922,18 @@ public final class WorkspaceViewModel: ObservableObject {
         self.discoveryService = discoveryService
         self.clientFactory = clientFactory
         self.deployerService = deployerService
+        self.notificationService = notificationService
+        self.startupService = startupService
+        self.trayIconService = trayIconService
+        self.updateService = updateService
+        self.lifecycleService = lifecycleService
         self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
+        self.settingsFilePath = settingsFilePath ?? (settingsStore as? SettingsStore)?.fileURL.path ?? ""
         self.deviceSelector = DeviceSelectorViewModel()
+        self.commandPalette = CommandPaletteViewModel()
 
         localDashboard.settings.savedRemoteDevices = AppSettings.normalizeSavedRemoteDevices(localDashboard.settings.savedRemoteDevices)
+        self.shortcutMap = ShortcutMap(customOverrides: localDashboard.settings.customShortcuts)
 
         let localPane = DevicePaneViewModel(
             displayName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
@@ -896,12 +943,46 @@ public final class WorkspaceViewModel: ObservableObject {
         self.panesByDeviceId[PaneWorkspaceEngine.localDeviceId] = localPane
 
         let initialLayout: WorkspaceState
-        if restoreSavedLayout, let saved = localDashboard.settings.workspaceLayout {
+        if restoreSavedLayout, localDashboard.settings.restoreWorkspaceLayout, let saved = localDashboard.settings.workspaceLayout {
             initialLayout = PaneWorkspaceEngine.normalize(saved)
         } else {
             initialLayout = .createDefaultLocal()
         }
         self.workspaceState = initialLayout
+
+        self.settingsModal = SettingsViewModel(
+            appVersion: self.appVersion,
+            settingsFilePath: self.settingsFilePath,
+            initialShortcutMap: self.shortcutMap,
+            startupService: startupService,
+            notificationService: notificationService,
+            updateService: updateService,
+            lifecycleService: lifecycleService,
+            diagnosticsBuilder: { [weak self] in self?.buildDiagnosticsSummary() ?? "" },
+            getSettings: { [weak self] in self?.localDashboard.settings ?? AppSettings() },
+            mutateSettings: { [weak self] mutator in
+                guard let self else { return }
+                mutator(&self.localDashboard.settings)
+                self.applyPreferencesAndSave()
+            },
+            onCadenceChanged: { [weak self] ms in self?.setSamplingInterval(ms) },
+            onAlwaysOnTopChanged: { [weak self] enabled in
+                guard let self else { return }
+                if self.alwaysOnTop != enabled { self.toggleAlwaysOnTop() }
+            },
+            onMinimizeToTrayChanged: { [weak self] enabled in
+                self?.trayIconService.setVisible(enabled)
+            },
+            onShortcutsChanged: { [weak self] map in
+                guard let self else { return }
+                self.shortcutMap = map
+                self.commandPalette.updateContext(shortcutMap: map, recentCommandIds: self.localDashboard.settings.recentCommandIds)
+                self.objectWillChange.send()
+            },
+            onResetAllSettings: { [weak self] in
+                self?.resetAllSettingsToDefaults()
+            }
+        )
 
         pruneUnknownSavedPanes()
         ensureRemotePanesMaterialized()
@@ -910,6 +991,45 @@ public final class WorkspaceViewModel: ObservableObject {
         localDashboard.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &cancellables)
+
+        localDashboard.onSnapshotApplied = { [weak self] _ in
+            guard let self else { return }
+            let name = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+            if let notif = self.notificationEvaluator.evaluateThermal(
+                settings: self.localDashboard.settings,
+                deviceId: PaneWorkspaceEngine.localDeviceId,
+                deviceDisplayName: name,
+                peakTempC: self.localDashboard.peakTemperatureC
+            ) {
+                self.notificationService.send(notif)
+            }
+        }
+
+        trayIconService.onShowWindow = { [weak self] in self?.onShowWindow?() }
+        trayIconService.onCommandPalette = { [weak self] in
+            self?.onShowWindow?()
+            self?.openCommandPalette()
+        }
+        trayIconService.onSettings = { [weak self] in
+            self?.onShowWindow?()
+            self?.openSettings(.general)
+        }
+        trayIconService.onToggleAlwaysOnTop = { [weak self] in self?.toggleAlwaysOnTop() }
+        trayIconService.onRestart = { [weak self] in
+            Task { @MainActor [weak self] in await self?.executeCommand(CommandIds.restartApp) }
+        }
+        trayIconService.onQuit = { [weak self] in
+            Task { @MainActor [weak self] in await self?.executeCommand(CommandIds.quitApp) }
+        }
+        trayIconService.setVisible(localDashboard.settings.minimizeToTray)
+        trayIconService.updateAlwaysOnTopState(localDashboard.settings.alwaysOnTop)
+
+        ThemeManager.shared.apply(
+            themeId: localDashboard.settings.themeId,
+            accentId: localDashboard.settings.accentId,
+            uiScale: localDashboard.settings.uiScale,
+            showSparklineFill: localDashboard.settings.showSparklineFill
+        )
 
         discoveryService.onDiscoveredAgentsChanged = { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -925,6 +1045,12 @@ public final class WorkspaceViewModel: ObservableObject {
 
         if startDiscovery {
             discoveryService.start()
+        }
+
+        if checkUpdatesOnStart && localDashboard.settings.autoCheckUpdates {
+            Task { @MainActor [weak self] in
+                await self?.checkForUpdatesAndNotify()
+            }
         }
     }
 
@@ -959,6 +1085,8 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func toggleAlwaysOnTop() {
         localDashboard.toggleAlwaysOnTop()
+        trayIconService.updateAlwaysOnTopState(localDashboard.alwaysOnTop)
+        settingsModal.sync(shortcutMap: shortcutMap)
     }
 
     public func saveWindowBounds(left: Double, top: Double, width: Double, height: Double) {
@@ -969,15 +1097,29 @@ public final class WorkspaceViewModel: ObservableObject {
     public func stopAll() {
         discoveryService.stop()
         localDashboard.stopPolling()
+        trayIconService.setVisible(false)
         for pane in panesByDeviceId.values where pane.isRemote {
             pane.stop()
         }
     }
 
-    // ---- Modal Flows (Cmd+N, Cmd+P, Enter, Esc, Cmd+W) ----
+    // ---- Modal Flows (Cmd+Shift+P, Cmd+,, Cmd+N, Cmd+P, Enter, Esc, Cmd+W) ----
+
+    public func openCommandPalette() {
+        closeAllModalsInternal()
+        commandPalette.resetForOpen(shortcutMap: shortcutMap, recentCommandIds: localDashboard.settings.recentCommandIds)
+        isCommandPaletteOpen = true
+    }
+
+    public func openSettings(_ tab: SettingsTabId = .general) {
+        closeAllModalsInternal()
+        settingsModal.sync(shortcutMap: shortcutMap)
+        settingsModal.activeTab = tab
+        isSettingsOpen = true
+    }
 
     public func openDeviceSelector() {
-        closeProcessModalsOnly()
+        closeAllModalsInternal()
         refreshDeviceSelectorInventory()
         deviceSelector.resetForOpen()
         isDeviceSelectorOpen = true
@@ -985,6 +1127,8 @@ public final class WorkspaceViewModel: ObservableObject {
 
     public func openProcessPicker() async {
         isDeviceSelectorOpen = false
+        isCommandPaletteOpen = false
+        isSettingsOpen = false
         let target = focusedPane
         if let prev = activeProcessPane, prev !== target, prev.isRemote {
             await prev.notifyProcessUnsubscribe()
@@ -1016,6 +1160,18 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func closeActiveModal() {
+        if isCommandPaletteOpen {
+            isCommandPaletteOpen = false
+            return
+        }
+        if isSettingsOpen {
+            if settingsModal.isRecordingShortcut {
+                settingsModal.cancelRecording()
+                return
+            }
+            isSettingsOpen = false
+            return
+        }
         if isDeviceSelectorOpen {
             if deviceSelector.isPairingMode {
                 deviceSelector.cancelPairingStep()
@@ -1029,6 +1185,220 @@ public final class WorkspaceViewModel: ObservableObject {
             return
         }
         closeProcessModalsOnly()
+    }
+
+    public func requestExplicitQuit() {
+        isExplicitQuitRequested = true
+    }
+
+    public func executeCommand(_ commandId: String, recordMru: Bool = false) async {
+        if recordMru, let def = CommandPaletteEngine.command(for: commandId), def.showInPalette {
+            localDashboard.settings.recentCommandIds = CommandPaletteEngine.recordRecent(
+                existing: localDashboard.settings.recentCommandIds,
+                commandId: commandId
+            )
+            settingsStore.save(localDashboard.settings)
+        }
+
+        switch commandId {
+        case CommandIds.openCommandPalette:
+            openCommandPalette()
+        case CommandIds.openSettings, CommandIds.settingsGeneral:
+            openSettings(.general)
+        case CommandIds.settingsAppearance:
+            openSettings(.appearance)
+        case CommandIds.settingsTelemetry:
+            openSettings(.telemetry)
+        case CommandIds.settingsNotifications:
+            openSettings(.notifications)
+        case CommandIds.settingsShortcuts:
+            openSettings(.shortcuts)
+        case CommandIds.settingsUpdatesAbout:
+            openSettings(.updatesAbout)
+        case CommandIds.toggleAlwaysOnTop:
+            toggleAlwaysOnTop()
+        case CommandIds.checkForUpdates:
+            openSettings(.updatesAbout)
+            await checkForUpdatesAndNotify()
+        case CommandIds.restartApp:
+            isExplicitQuitRequested = true
+            settingsStore.save(localDashboard.settings)
+            lifecycleService.restartApplication()
+        case CommandIds.quitApp:
+            isExplicitQuitRequested = true
+            settingsStore.save(localDashboard.settings)
+            lifecycleService.quitApplication()
+        case CommandIds.openDeviceSelector:
+            openDeviceSelector()
+        case CommandIds.openProcessPicker:
+            await openProcessPicker()
+        case CommandIds.refreshSensors:
+            await localDashboard.sampleOnce()
+        case CommandIds.copySnapshot:
+            lifecycleService.copyTextToClipboard(buildTelemetrySnapshotText())
+        case CommandIds.openSettingsFolder:
+            lifecycleService.openFolderInFileManager(path: settingsFilePath)
+        case CommandIds.toggleMaximizePane:
+            toggleMaximizeFocusedPane()
+        case CommandIds.closePane:
+            if isAnyModalOpen { closeActiveModal() }
+            else { closeFocusedPane() }
+        case CommandIds.resetWorkspaceSinglePane:
+            resetWorkspaceToSingleLocalPane()
+        case CommandIds.resetWindowBounds:
+            onResetWindowBounds?()
+        case CommandIds.focusPaneLeft:
+            focusDirection(.left)
+        case CommandIds.focusPaneRight:
+            focusDirection(.right)
+        case CommandIds.focusPaneUp:
+            focusDirection(.up)
+        case CommandIds.focusPaneDown:
+            focusDirection(.down)
+        case CommandIds.movePaneLeft:
+            moveFocusedPane(.left)
+        case CommandIds.movePaneRight:
+            moveFocusedPane(.right)
+        case CommandIds.movePaneUp:
+            moveFocusedPane(.up)
+        case CommandIds.movePaneDown:
+            moveFocusedPane(.down)
+        case CommandIds.resizePaneGrow:
+            resizeFocusedPane(deltaRatio: PaneWorkspaceEngine.defaultResizeStep)
+        case CommandIds.resizePaneShrink:
+            resizeFocusedPane(deltaRatio: -PaneWorkspaceEngine.defaultResizeStep)
+        case CommandIds.cadenceFast:
+            setSamplingInterval(AppSettings.fastIntervalMs)
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.cadenceDefault:
+            setSamplingInterval(AppSettings.defaultIntervalMs)
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.cadenceSlow:
+            setSamplingInterval(AppSettings.slowIntervalMs)
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.toggleCoreDisplayMode:
+            localDashboard.settings.coreDisplayMode = localDashboard.coreDisplayMode == .physical ? .logical : .physical
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.toggleTemperatureUnit:
+            localDashboard.settings.temperatureUnit = localDashboard.settings.temperatureUnit == .celsius ? .fahrenheit : .celsius
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.clearHistory:
+            for pane in panesByDeviceId.values { pane.dashboard.clearHistory() }
+        case CommandIds.togglePausePolling:
+            for pane in panesByDeviceId.values { pane.dashboard.togglePausePolling() }
+        case CommandIds.themeObsidianDark:
+            localDashboard.settings.themeId = .obsidianDark
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.themeMidnightSlate:
+            localDashboard.settings.themeId = .midnightSlate
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.themeDaylightLight:
+            localDashboard.settings.themeId = .daylightLight
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        case CommandIds.themeHighContrast:
+            localDashboard.settings.themeId = .highContrast
+            applyPreferencesAndSave()
+            settingsModal.sync(shortcutMap: shortcutMap)
+        default:
+            break
+        }
+    }
+
+    public func resetWorkspaceToSingleLocalPane() {
+        for (id, pane) in panesByDeviceId where pane.isRemote {
+            panesByDeviceId.removeValue(forKey: id)
+            pane.stop()
+        }
+        workspaceState = .createDefaultLocal()
+        syncPaneFocusFlags()
+        updateWindowViewportSize(width: windowWidth, height: workspaceSurfaceHeight)
+        persistWorkspaceLayout()
+        refreshDeviceSelectorInventory()
+    }
+
+    public func checkForUpdatesAndNotify() async {
+        if let info = await settingsModal.checkForUpdates(),
+           let notif = notificationEvaluator.evaluateAppUpdate(settings: localDashboard.settings, updateInfo: info) {
+            notificationService.send(notif)
+        }
+    }
+
+    private func closeAllModalsInternal() {
+        isCommandPaletteOpen = false
+        isSettingsOpen = false
+        isDeviceSelectorOpen = false
+        closeProcessModalsOnly()
+    }
+
+    private func applyPreferencesAndSave() {
+        ThemeManager.shared.apply(
+            themeId: localDashboard.settings.themeId,
+            accentId: localDashboard.settings.accentId,
+            uiScale: localDashboard.settings.uiScale,
+            showSparklineFill: localDashboard.settings.showSparklineFill
+        )
+        localDashboard.applyPreferences(localDashboard.settings)
+        for pane in panesByDeviceId.values where pane.isRemote {
+            pane.dashboard.applyPreferences(localDashboard.settings)
+        }
+        settingsStore.save(localDashboard.settings)
+        objectWillChange.send()
+    }
+
+    private func resetAllSettingsToDefaults() {
+        let preservedLeft = localDashboard.settings.windowLeft
+        let preservedTop = localDashboard.settings.windowTop
+        let preservedWidth = localDashboard.settings.windowWidth
+        let preservedHeight = localDashboard.settings.windowHeight
+        let preservedDevices = localDashboard.settings.savedRemoteDevices
+        let preservedLayout = localDashboard.settings.workspaceLayout
+
+        localDashboard.settings = AppSettings(
+            windowLeft: preservedLeft,
+            windowTop: preservedTop,
+            windowWidth: preservedWidth,
+            windowHeight: preservedHeight,
+            savedRemoteDevices: preservedDevices,
+            workspaceLayout: preservedLayout
+        )
+        shortcutMap = .createDefaults()
+        notificationEvaluator.reset()
+        trayIconService.setVisible(false)
+        _ = startupService.setEnabled(false)
+        if alwaysOnTop { toggleAlwaysOnTop() }
+        setSamplingInterval(AppSettings.defaultIntervalMs)
+        applyPreferencesAndSave()
+        settingsModal.sync(shortcutMap: shortcutMap)
+    }
+
+    private func buildTelemetrySnapshotText() -> String {
+        let d = focusedPane.dashboard
+        return """
+        Tessel v\(appVersion) — \(focusedPane.displayName) (\(focusedPane.osTag))
+        CPU: \(d.cpuName) — \(d.cpuLoadText) @ \(d.cpuClockText) (\(d.cpuTempText), \(d.cpuPowerText))
+        GPU: \(d.gpuName) — \(d.gpuUtilText) (\(d.gpuTempText), VRAM \(d.gpuVramText))
+        Memory: \(d.memoryPercentText) (\(d.memoryUsedTotalText))
+        Thermals Peak: \(d.peakTempText) • System Power: \(d.powerTotalText)
+        Storage: R \(d.storageReadText) / W \(d.storageWriteText)
+        Network (\(d.networkAdapterName)): ↓ \(d.networkDownloadText) / ↑ \(d.networkUploadText)
+        """
+    }
+
+    private func buildDiagnosticsSummary() -> String {
+        let s = localDashboard.settings
+        return """
+        Tessel v\(appVersion)
+        macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
+        Theme: \(s.themeId.rawValue) / \(s.accentId.rawValue)
+        Cadence: \(samplingIntervalMs)ms • History: \(s.historyWindowSeconds)s
+        Panes: \(PaneWorkspaceEngine.collectLeaves(workspaceState.root).count)
+        \(buildTelemetrySnapshotText())
+        """
     }
 
     // ---- Pane Operations ----
@@ -1383,9 +1753,20 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     private func createAndStartRemotePane(_ device: SavedRemoteDevice) {
+        let s = localDashboard.settings
         let remoteSettings = AppSettings(
             samplingIntervalMs: samplingIntervalMs,
-            coreDisplayMode: localDashboard.coreDisplayMode
+            coreDisplayMode: s.coreDisplayMode,
+            showSparklineFill: s.showSparklineFill,
+            showHeatmapGlow: s.showHeatmapGlow,
+            temperatureUnit: s.temperatureUnit,
+            networkUnit: s.networkUnit,
+            historyWindowSeconds: s.historyWindowSeconds,
+            warmTempC: s.warmTempC,
+            hotTempC: s.hotTempC,
+            warmLoadPercent: s.warmLoadPercent,
+            hotLoadPercent: s.hotLoadPercent,
+            hiddenTiles: s.hiddenTiles
         )
         let client = clientFactory.createClient()
         let dash = DashboardViewModel(
@@ -1402,6 +1783,29 @@ public final class WorkspaceViewModel: ObservableObject {
             intervalProvider: { [weak self] in self?.samplingIntervalMs ?? AppSettings.defaultIntervalMs },
             appVersion: appVersion
         )
+        dash.onSnapshotApplied = { [weak self, weak pane, weak dash] _ in
+            guard let self, let pane, let dash else { return }
+            if let notif = self.notificationEvaluator.evaluateThermal(
+                settings: self.localDashboard.settings,
+                deviceId: pane.deviceId,
+                deviceDisplayName: pane.displayName,
+                peakTempC: dash.peakTemperatureC
+            ) {
+                self.notificationService.send(notif)
+            }
+        }
+        pane.onConnectionStateTransition = { [weak self, weak pane] prev, next in
+            guard let self, let pane else { return }
+            if let notif = self.notificationEvaluator.evaluateRemoteDisconnect(
+                settings: self.localDashboard.settings,
+                deviceId: pane.deviceId,
+                deviceDisplayName: pane.displayName,
+                previousState: prev,
+                newState: next
+            ) {
+                self.notificationService.send(notif)
+            }
+        }
         panesByDeviceId[device.deviceId] = pane
         pane.startRemoteSession()
     }

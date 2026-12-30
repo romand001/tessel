@@ -115,6 +115,7 @@ public partial class App : Application
                 settingsStore,
                 autoStartPolling: true);
 
+            var trayAndNotif = new WindowsTrayAndNotificationService();
             _workspace = new WorkspaceViewModel(
                 _viewModel,
                 _processProvider,
@@ -125,7 +126,14 @@ public partial class App : Application
                 ownsLocalDashboard: false,
                 startDiscovery: true,
                 restoreSavedLayout: true,
-                appVersion: ResolveAppVersion());
+                appVersion: ResolveAppVersion(),
+                notificationService: trayAndNotif,
+                startupService: new WindowsStartupRegistrationService(),
+                trayIconService: trayAndNotif,
+                updateService: new GitHubReleaseUpdateService(),
+                lifecycleService: new WindowsAppLifecycleService(),
+                settingsFilePath: settingsStore.FilePath,
+                checkUpdatesOnStart: true);
         }
 
         var mainWindow = new MainWindow(_workspace);

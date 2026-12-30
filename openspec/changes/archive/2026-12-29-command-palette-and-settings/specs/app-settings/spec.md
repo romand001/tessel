@@ -1,0 +1,68 @@
+# app-settings Specification
+
+## Purpose
+
+Defines Tessel's 6-tab Settings modal (vertical left tab rail), instant live-apply persistence, theme & accent catalog, customizable telemetry units/history/thresholds/tile visibility, OS-native notification triggers with cooldown, full click-to-record shortcut remapping, system tray/menu bar and startup lifecycle, and SHA-256-verified in-app GitHub Release updater across Windows and macOS.
+
+## ADDED Requirements
+
+### Requirement: Six-Tab Left-Rail Settings Modal with Instant Live-Apply
+Both Windows and macOS apps MUST provide an in-window Settings modal opened via `Ctrl+,` / `⌘,` (or user-remapped shortcut), the Command Palette (`Open Settings` or tab-specific commands), or the top-left `TESSEL` dropdown menu, structured with **6 vertical tabs on the left** (`General`, `Appearance`, `Telemetry`, `Notifications`, `Shortcuts`, `Updates & About`) where every change applies live immediately and saves atomically to `settings.json`.
+
+#### Scenario: User switches tabs and modifies settings with instant live-apply
+- **WHEN** the user opens Settings, selects a tab in the left vertical rail (e.g., `Appearance` or `Telemetry`), and changes a setting such as theme preset, accent color, temperature unit, or visible tiles
+- **THEN** the underlying dashboard updates immediately without requiring a Save button or app restart, and the updated `AppSettings` persists atomically to the platform `settings.json`
+
+#### Scenario: Legacy settings.json files without new fields load cleanly
+- **WHEN** Tessel starts with an existing `settings.json` written by an earlier version lacking theme, unit, notification, shortcut, or update fields
+- **THEN** `SettingsStore` preserves all previously saved fields (bounds, cadence, Always-on-Top, CoreDisplayMode, remote devices, workspace layout) and initializes all new settings to their documented defaults without error
+
+### Requirement: General Lifecycle Settings (Launch on Startup, System Tray / Menu Bar, Close-to-Tray, Reset)
+The `General` tab MUST configure default sampling cadence (`0.5s`/`1s`/`2s`), Always-on-Top, Restore multi-pane workspace layout on launch, Launch on System Startup (Windows Task Scheduler elevated task `/RL HIGHEST` or macOS `~/Library/LaunchAgents/com.tessel.desktop.plist`), Minimize to System Tray / Menu Bar, and Reset All Settings to defaults.
+
+#### Scenario: Close button hides Tessel to System Tray / Menu Bar when enabled
+- **WHEN** `MinimizeToTray` is enabled and the user clicks the window Close (`✕`) button
+- **THEN** the window hides cleanly to the OS System Tray (Windows `NotifyIcon`) or Menu Bar (`NSStatusItem`) while keeping monitoring and OS notifications active, and invoking `Quit Tessel` from the tray/menu bar, Command Palette, or `TESSEL` dropdown exits the application completely
+
+#### Scenario: User toggles Launch on System Startup
+- **WHEN** the user enables or disables `Launch on System Startup` in General settings
+- **THEN** Tessel invokes `IStartupRegistrationService` / `StartupRegistrationProviding` to register or remove the platform startup entry (Windows elevated Scheduled Task or macOS LaunchAgent plist) and persists the setting
+
+### Requirement: Appearance Customization (Theme Presets, Accents, UI Scale, Sparkline & Heatmap Toggles)
+The `Appearance` tab MUST allow live switching among 4 theme presets (`Obsidian Dark`, `Midnight Slate`, `Daylight Light`, `High Contrast`), 5 accent colors (`Cyan`, `Indigo`, `Emerald`, `Amber`, `Rose`), UI scale (`Compact`, `Standard`, `Comfortable`), Sparkline fill visibility, and Silicon Die Heatmap glow visibility, synchronized with `shared/design-tokens.json`.
+
+#### Scenario: User switches theme preset and accent color at runtime
+- **WHEN** the user selects `Daylight Light` or `High Contrast` and changes the accent color to `Emerald` in the `Appearance` tab (or via Command Palette)
+- **THEN** all dashboard cards, titlebar, dropdown menu, modals, and borders update immediately to the resolved palette from `ThemeCatalog` without restarting the app
+
+### Requirement: Telemetry Units, History Window, Custom Thresholds, and Dashboard Tile Visibility
+The `Telemetry` tab MUST configure Temperature Unit (`°C`/`°F`), Network Speed Unit (`bits/s` vs `bytes/s`), History Window (`30s`/`60s`/`120s`/`300s`), default CPU core mode (`Physical`/`Logical`), custom Warm/Hot thermal and load thresholds, and global show/hide toggles for dashboard tiles while enforcing that at least 1 tile remains visible.
+
+#### Scenario: User switches units, history window, thresholds, and hides tiles
+- **WHEN** the user switches temperature to `°F`, network rate to `bytes/s`, history window to `120s`, adjusts Warm/Hot thresholds, and hides `Storage` and `Network` tiles
+- **THEN** all temperature readouts render in `°F`, network throughput renders in `B/s`–`GB/s`, `TelemetryHistoryStore` resizes rolling ring buffers to `120s / intervalMs` samples, severity indicators use the custom thresholds, and `BentoGridPackingSolver` repacks the remaining visible tiles across `100%` of the viewport with zero orphan holes (and refuses to hide the final remaining visible tile)
+
+### Requirement: OS-Native Notifications with Cooldown Evaluation
+The `Notifications` tab MUST manage OS-native notifications only (Windows native tray notification and macOS `UNUserNotificationCenter`), exposing master enable, cooldown duration (`10s`–`3600s`, default `60s`), a `Send Test Notification` button, and 3 trigger rules: **Thermal** (CPU/GPU temp >= threshold), **Remote Disconnect**, and **App Update Available**.
+
+#### Scenario: Thermal or remote-disconnect alert respects cooldown and OS delivery
+- **WHEN** OS notifications are enabled and a hardware temperature crosses `ThermalAlertTempC` (or a connected remote pane drops to `Reconnecting`/`Disconnected`/`AuthFailed`/`CertificateMismatch`)
+- **THEN** `NotificationEvaluator` dispatches an OS-native notification via `INotificationService` / `NotificationProviding` once and suppresses repeat alerts for the same rule and target until the configured cooldown window elapses
+
+### Requirement: Full Click-to-Record Customizable Keyboard Shortcuts
+The `Shortcuts` tab MUST display a searchable table of all shortcuttable commands with click-to-record rebinding, conflict detection, optional unbinding, per-command reset, and reset-all-defaults, persisting bindings with platform-neutral `Primary` modifier (`Ctrl` on Windows, `⌘` on macOS) and reflecting custom shortcuts live across global key handling, the Command Palette, and the `TESSEL` dropdown menu.
+
+#### Scenario: User remaps a shortcut with conflict protection and cancels with Escape
+- **WHEN** the user clicks a command's shortcut in the `Shortcuts` tab, presses a new chord (or `Escape` to cancel recording, or `Backspace`/`Delete` to unbind)
+- **THEN** pressing `Escape` exits recording mode without closing Settings, pressing an already-bound chord surfaces the conflicting command clearly and prevents silent collisions, and saving a valid chord updates global shortcut dispatch, the Command Palette badges, and the `TESSEL` menu immediately
+
+### Requirement: Updates & About Tab with SHA-256 Verified In-App GitHub Release Installer
+The `Updates & About` tab MUST display version/build info, auto-check on launch toggle, prerelease opt-in toggle, manual `Check for Updates` against GitHub Releases (`romand001/tessel`), release notes preview, `Restart Tessel`, `Open Settings Folder`, `Copy Diagnostics`, and an in-app `Download & Install` flow that strictly verifies SHA-256 against `SHA256SUMS.txt` before launching the Windows Setup `.exe` or macOS `.dmg`.
+
+#### Scenario: Newer GitHub release is downloaded, verified against SHA256SUMS.txt, and launched
+- **WHEN** `Check for Updates` discovers a newer SemVer release containing `SHA256SUMS.txt` and the matching platform installer (`Tessel-v{VER}-Windows-x64-Setup.exe` or `Tessel-v{VER}-macOS-arm64.dmg`) and the user clicks `Download & Install`
+- **THEN** Tessel downloads the asset and `SHA256SUMS.txt`, verifies that the downloaded file's SHA-256 matches the expected digest, and launches the verified installer/DMG; if the checksum mismatches or `SHA256SUMS.txt` lacks the asset entry, Tessel deletes the downloaded file, refuses to launch it, and displays a clear verification error
+
+#### Scenario: User triggers Restart Tessel
+- **WHEN** the user invokes `Restart Tessel` from Updates & About, the Command Palette, or the `TESSEL` dropdown menu
+- **THEN** Tessel saves current settings and window bounds, launches a new instance of the running executable/app bundle via `IAppLifecycleService` / `AppLifecycleProviding`, and exits the current instance cleanly

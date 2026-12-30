@@ -11,7 +11,7 @@ public struct BentoGridView: View {
 
     public var body: some View {
         GeometryReader { geo in
-            BentoPackingLayout(includeNpu: viewModel.hasNpu, allowMiniStrip: false) {
+            BentoPackingLayout(includeNpu: viewModel.hasNpu, allowMiniStrip: false, visibleTiles: viewModel.visibleTiles) {
                 cpuCard
                     .bentoTileId(.cpu)
                 gpuCard
@@ -98,7 +98,8 @@ public struct BentoGridView: View {
                                 fillColor: ObsidianTheme.fillColor(for: viewModel.cpuSeverity),
                                 strokeWidth: 1.5,
                                 minimum: 0,
-                                maximum: 100
+                                maximum: 100,
+                                showAreaFill: viewModel.showSparklineFill
                             )
                         }
                         .frame(height: 42)
@@ -165,7 +166,8 @@ public struct BentoGridView: View {
                         fillColor: ObsidianTheme.fillColor(for: viewModel.gpuSeverity),
                         strokeWidth: 1.5,
                         minimum: 0,
-                        maximum: 100
+                        maximum: 100,
+                        showAreaFill: viewModel.showSparklineFill
                     )
                 }
                 .frame(minHeight: 16, maxHeight: .infinity)
@@ -239,7 +241,8 @@ public struct BentoGridView: View {
                         fillColor: ObsidianTheme.fillColor(for: viewModel.memorySeverity),
                         strokeWidth: 1.5,
                         minimum: 0,
-                        maximum: 100
+                        maximum: 100,
+                        showAreaFill: viewModel.showSparklineFill
                     )
                 }
                 .frame(minHeight: 16, maxHeight: .infinity)
@@ -399,7 +402,8 @@ public struct BentoGridView: View {
                             fillColor: ObsidianTheme.nominalFill,
                             strokeWidth: 1.4,
                             autoScale: true,
-                            autoScaleFloor: 1_048_576
+                            autoScaleFloor: 1_048_576,
+                            showAreaFill: viewModel.showSparklineFill
                         )
                         SparklineView(
                             values: viewModel.storageWriteHistory,
@@ -407,7 +411,8 @@ public struct BentoGridView: View {
                             fillColor: ObsidianTheme.secondaryAccentFill,
                             strokeWidth: 1.3,
                             autoScale: true,
-                            autoScaleFloor: 1_048_576
+                            autoScaleFloor: 1_048_576,
+                            showAreaFill: viewModel.showSparklineFill
                         )
                     }
                 }
@@ -487,7 +492,8 @@ public struct BentoGridView: View {
                             fillColor: ObsidianTheme.nominalFill,
                             strokeWidth: 1.4,
                             autoScale: true,
-                            autoScaleFloor: 131_072
+                            autoScaleFloor: 131_072,
+                            showAreaFill: viewModel.showSparklineFill
                         )
                         SparklineView(
                             values: viewModel.networkUploadHistory,
@@ -495,7 +501,8 @@ public struct BentoGridView: View {
                             fillColor: ObsidianTheme.emeraldFill,
                             strokeWidth: 1.3,
                             autoScale: true,
-                            autoScaleFloor: 131_072
+                            autoScaleFloor: 131_072,
+                            showAreaFill: viewModel.showSparklineFill
                         )
                     }
                 }
@@ -545,7 +552,8 @@ public struct BentoGridView: View {
                         fillColor: ObsidianTheme.fillColor(for: viewModel.npuSeverity),
                         strokeWidth: 1.5,
                         minimum: 0,
-                        maximum: 100
+                        maximum: 100,
+                        showAreaFill: viewModel.showSparklineFill
                     )
                 }
                 .frame(minHeight: 16, maxHeight: .infinity)

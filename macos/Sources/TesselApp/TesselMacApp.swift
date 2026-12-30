@@ -62,7 +62,14 @@ struct TesselMacApp: App {
             clientFactory: DefaultMacRemoteAgentClientFactory(),
             startDiscovery: true,
             restoreSavedLayout: true,
-            appVersion: appVersion
+            appVersion: appVersion,
+            notificationService: MacNotificationService(),
+            startupService: MacStartupRegistrationService(),
+            trayIconService: MacTrayService(),
+            updateService: MacGitHubReleaseUpdateService(),
+            lifecycleService: MacAppLifecycleService(),
+            settingsFilePath: settingsStore.fileURL.path,
+            checkUpdatesOnStart: true
         )
         _workspace = StateObject(wrappedValue: ws)
     }
@@ -76,6 +83,15 @@ struct TesselMacApp: App {
             // Note: Keyboard shortcuts are handled centrally by MainWindowView's local NSEvent monitor
             // to avoid double-firing menu shortcuts while preserving menu-bar discoverability.
             CommandMenu("Tessel") {
+                Button("Command Palette (⌘⇧P)") {
+                    workspace.openCommandPalette()
+                }
+                Button("Settings… (⌘,)") {
+                    workspace.openSettings(.general)
+                }
+
+                Divider()
+
                 Button("Open Device Selector (⌘N)") {
                     workspace.openDeviceSelector()
                 }
@@ -101,6 +117,15 @@ struct TesselMacApp: App {
                 Button("Sampling: 0.5s") { workspace.setSamplingInterval(AppSettings.fastIntervalMs) }
                 Button("Sampling: 1s") { workspace.setSamplingInterval(AppSettings.defaultIntervalMs) }
                 Button("Sampling: 2s") { workspace.setSamplingInterval(AppSettings.slowIntervalMs) }
+
+                Divider()
+
+                Button("Check for Updates…") {
+                    Task { await workspace.executeCommand(CommandIds.checkForUpdates) }
+                }
+                Button("Restart Tessel") {
+                    Task { await workspace.executeCommand(CommandIds.restartApp) }
+                }
             }
         }
     }

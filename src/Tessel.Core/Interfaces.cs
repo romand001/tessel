@@ -143,3 +143,117 @@ public interface IRemoteAgentClientFactory
 {
     IRemoteAgentClient CreateClient();
 }
+
+/// <summary>
+/// Category of an OS-native notification emitted by Tessel.
+/// </summary>
+public enum NotificationCategory
+{
+    Thermal,
+    RemoteDisconnect,
+    AppUpdate,
+    Test
+}
+
+/// <summary>
+/// Immutable payload for an OS-native notification.
+/// </summary>
+public sealed record AppNotification(
+    NotificationCategory Category,
+    string Title,
+    string Body,
+    string TargetKey);
+
+/// <summary>
+/// Delivers OS-native notifications (Windows tray balloon/toast, macOS UNUserNotificationCenter, or test double).
+/// </summary>
+public interface INotificationService
+{
+    void Send(AppNotification notification);
+}
+
+/// <summary>
+/// Registers or removes Tessel from OS login startup (Windows Task Scheduler elevated task / macOS LaunchAgent).
+/// </summary>
+public interface IStartupRegistrationService
+{
+    bool IsSupported { get; }
+    bool TrySetEnabled(bool enabled, out string? errorMessage);
+    bool IsEnabled();
+}
+
+/// <summary>
+/// Manages the OS system tray / menu bar icon when Minimize-to-Tray is enabled.
+/// </summary>
+public interface ITrayIconService : IDisposable
+{
+    bool IsVisible { get; }
+    event EventHandler? ShowWindowRequested;
+    event EventHandler? CommandPaletteRequested;
+    event EventHandler? SettingsRequested;
+    event EventHandler? ToggleAlwaysOnTopRequested;
+    event EventHandler? RestartRequested;
+    event EventHandler? QuitRequested;
+    void SetVisible(bool visible);
+    void UpdateAlwaysOnTopState(bool alwaysOnTop);
+}
+
+/// <summary>
+/// Metadata for a discovered GitHub Release update.
+/// </summary>
+public sealed record ReleaseUpdateInfo(
+    string CurrentVersion,
+    string LatestVersion,
+    string TagName,
+    bool IsUpdateAvailable,
+    bool IsPrerelease,
+    string ReleaseNotes,
+    string ReleasePageUrl,
+    string? AssetName,
+    string? AssetDownloadUrl,
+    string? ChecksumsDownloadUrl);
+
+/// <summary>
+/// Progress callback payload while downloading and verifying a release installer.
+/// </summary>
+public sealed record UpdateDownloadProgress(
+    string Stage,
+    double Fraction,
+    long BytesReceived,
+    long? TotalBytes);
+
+/// <summary>
+/// Outcome of downloading, SHA-256 verifying, and launching a GitHub Release installer.
+/// </summary>
+public sealed record UpdateInstallResult(
+    bool Succeeded,
+    string Message,
+    string? DownloadedFilePath = null);
+
+/// <summary>
+/// Checks GitHub Releases for newer Tessel versions and downloads/verifies/launches the platform installer.
+/// </summary>
+public interface IAppUpdateService
+{
+    Task<ReleaseUpdateInfo> CheckForUpdatesAsync(
+        string currentVersion,
+        bool includePrereleases,
+        CancellationToken ct = default);
+
+    Task<UpdateInstallResult> DownloadVerifyAndLaunchAsync(
+        ReleaseUpdateInfo updateInfo,
+        IProgress<UpdateDownloadProgress>? progress = null,
+        CancellationToken ct = default);
+}
+
+/// <summary>
+/// Handles app restart, explicit quit, opening folders/URLs, and clipboard copying cleanly behind a test seam.
+/// </summary>
+public interface IAppLifecycleService
+{
+    void RestartApplication();
+    void QuitApplication();
+    void OpenFolderInFileManager(string path);
+    void OpenUrlInBrowser(string url);
+    void CopyTextToClipboard(string text);
+}

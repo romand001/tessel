@@ -110,21 +110,27 @@ public static class ThermalThresholdClassifier
     public const double HotLoadPercent = 90.0;
 
     /// <summary>
-    /// Classifies a hardware temperature in Celsius into a visual severity level.
+    /// Classifies a hardware temperature in Celsius into a visual severity level using default thresholds.
     /// </summary>
-    public static MetricSeverity ClassifyTemperature(double? tempC)
+    public static MetricSeverity ClassifyTemperature(double? tempC) =>
+        ClassifyTemperature(tempC, WarmTempC, HotTempC);
+
+    /// <summary>
+    /// Classifies a hardware temperature in Celsius into a visual severity level using custom thresholds.
+    /// </summary>
+    public static MetricSeverity ClassifyTemperature(double? tempC, double warmTempC, double hotTempC)
     {
         if (tempC is null || double.IsNaN(tempC.Value) || double.IsInfinity(tempC.Value))
         {
             return MetricSeverity.Unknown;
         }
 
-        if (tempC.Value >= HotTempC)
+        if (tempC.Value >= hotTempC)
         {
             return MetricSeverity.Hot;
         }
 
-        if (tempC.Value >= WarmTempC)
+        if (tempC.Value >= warmTempC)
         {
             return MetricSeverity.Warm;
         }
@@ -133,21 +139,27 @@ public static class ThermalThresholdClassifier
     }
 
     /// <summary>
-    /// Classifies a 0..100 utilization percentage into a visual severity level.
+    /// Classifies a 0..100 utilization percentage into a visual severity level using default thresholds.
     /// </summary>
-    public static MetricSeverity ClassifyLoad(double? percent)
+    public static MetricSeverity ClassifyLoad(double? percent) =>
+        ClassifyLoad(percent, WarmLoadPercent, HotLoadPercent);
+
+    /// <summary>
+    /// Classifies a 0..100 utilization percentage into a visual severity level using custom thresholds.
+    /// </summary>
+    public static MetricSeverity ClassifyLoad(double? percent, double warmLoadPercent, double hotLoadPercent)
     {
         if (percent is null || double.IsNaN(percent.Value) || double.IsInfinity(percent.Value))
         {
             return MetricSeverity.Unknown;
         }
 
-        if (percent.Value >= HotLoadPercent)
+        if (percent.Value >= hotLoadPercent)
         {
             return MetricSeverity.Hot;
         }
 
-        if (percent.Value >= WarmLoadPercent)
+        if (percent.Value >= warmLoadPercent)
         {
             return MetricSeverity.Warm;
         }

@@ -11,7 +11,7 @@ public struct MiniStripView: View {
 
     public var body: some View {
         GeometryReader { geo in
-            BentoPackingLayout(includeNpu: viewModel.hasNpu, allowMiniStrip: true) {
+            BentoPackingLayout(includeNpu: viewModel.hasNpu, allowMiniStrip: true, visibleTiles: viewModel.visibleTiles) {
                 // 1. CPU Strip + Core Bar Spectrum
                 MiniStripCard(tooltip: viewModel.cpuTileTooltip) {
                     VStack(spacing: 3) {

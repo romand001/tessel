@@ -109,23 +109,30 @@ public sealed class CoreTileViewModel : ObservableObject
         private set => SetProperty(ref _heatmapVisual, value);
     }
 
-    public void Update(CoreSample sample, double?[] history)
+    public void Update(
+        CoreSample sample,
+        double?[] history,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
+        double warmLoadPercent = ThermalThresholdClassifier.WarmLoadPercent,
+        double hotLoadPercent = ThermalThresholdClassifier.HotLoadPercent,
+        bool showHeatmapGlow = true)
     {
         Index = sample.Index;
         Label = sample.Label;
         double safeLoad = double.IsFinite(sample.LoadPercent) ? Math.Clamp(sample.LoadPercent, 0.0, 100.0) : 0.0;
         LoadPercent = safeLoad;
         LoadText = TelemetryFormatter.Percent(safeLoad);
-        Severity = ThermalThresholdClassifier.ClassifyLoad(safeLoad);
-        HeatmapVisual = SiliconDieHeatmapMapper.Map(safeLoad);
+        Severity = ThermalThresholdClassifier.ClassifyLoad(safeLoad, warmLoadPercent, hotLoadPercent);
+        HeatmapCellVisual visual = SiliconDieHeatmapMapper.Map(safeLoad);
+        HeatmapVisual = showHeatmapGlow ? visual : visual with { GlowOpacity = 0.0 };
 
         ClockMHz = sample.ClockMHz;
         TemperatureC = sample.TemperatureC;
         PowerWatts = sample.PowerWatts;
         ClockText = TelemetryFormatter.FrequencyMHz(sample.ClockMHz);
-        TempText = TelemetryFormatter.Temperature(sample.TemperatureC);
+        TempText = TelemetryFormatter.Temperature(sample.TemperatureC, temperatureUnit);
         PowerText = TelemetryFormatter.Watts(sample.PowerWatts);
-        TooltipText = CoreTooltipFormatter.Format(sample with { LoadPercent = safeLoad });
+        TooltipText = CoreTooltipFormatter.Format(sample with { LoadPercent = safeLoad }, temperatureUnit);
         History = history;
     }
 }
@@ -135,13 +142,17 @@ public sealed class CoreTileViewModel : ObservableObject
 /// </summary>
 public sealed class TemperatureItemViewModel
 {
-    public TemperatureItemViewModel(TemperatureReading reading)
+    public TemperatureItemViewModel(
+        TemperatureReading reading,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
+        double warmTempC = ThermalThresholdClassifier.WarmTempC,
+        double hotTempC = ThermalThresholdClassifier.HotTempC)
     {
         Source = reading.Source;
         Label = reading.Label;
         TemperatureC = reading.TemperatureC;
-        TempText = TelemetryFormatter.Temperature(reading.TemperatureC);
-        Severity = ThermalThresholdClassifier.ClassifyTemperature(reading.TemperatureC);
+        TempText = TelemetryFormatter.Temperature(reading.TemperatureC, temperatureUnit);
+        Severity = ThermalThresholdClassifier.ClassifyTemperature(reading.TemperatureC, warmTempC, hotTempC);
         ThermalBarRatio = ThermalThresholdClassifier.ComputeThermalBarRatio(reading.TemperatureC);
     }
 
@@ -158,14 +169,18 @@ public sealed class TemperatureItemViewModel
 /// </summary>
 public sealed class StorageDriveItemViewModel
 {
-    public StorageDriveItemViewModel(StorageDriveTelemetry drive)
+    public StorageDriveItemViewModel(
+        StorageDriveTelemetry drive,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
+        double warmTempC = ThermalThresholdClassifier.WarmTempC,
+        double hotTempC = ThermalThresholdClassifier.HotTempC)
     {
         Name = drive.Name;
         ReadText = TelemetryFormatter.BytesPerSec(drive.ReadBytesPerSec);
         WriteText = TelemetryFormatter.BytesPerSec(drive.WriteBytesPerSec);
         ActiveText = TelemetryFormatter.Percent(drive.ActivePercent);
-        TempText = TelemetryFormatter.Temperature(drive.TemperatureC);
-        TempSeverity = ThermalThresholdClassifier.ClassifyTemperature(drive.TemperatureC);
+        TempText = TelemetryFormatter.Temperature(drive.TemperatureC, temperatureUnit);
+        TempSeverity = ThermalThresholdClassifier.ClassifyTemperature(drive.TemperatureC, warmTempC, hotTempC);
     }
 
     public string Name { get; }
@@ -268,9 +283,16 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     private double?[] _memoryHistory = Array.Empty<double?>();
 
     // Temperatures
+    private double? _peakTemperatureC;
     private string _peakTempText = TelemetryFormatter.Unavailable;
     private MetricSeverity _peakTempSeverity = MetricSeverity.Unknown;
     private double _peakTempBarRatio;
+
+    // Customization / live display toggles
+    private bool _showSparklineFill = true;
+    private bool _showHeatmapGlow = true;
+    private bool _isPollingPaused;
+    private IReadOnlyList<DashboardTileId> _visibleTiles = AppSettings.CoreNonNpuTiles;
 
     // Storage
     private double? _storageActivePercent;
@@ -340,8 +362,11 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         _samplingIntervalMs = Settings.SamplingIntervalMs;
         _alwaysOnTop = Settings.AlwaysOnTop;
         _coreDisplayMode = Settings.CoreDisplayMode;
+        _showSparklineFill = Settings.ShowSparklineFill;
+        _showHeatmapGlow = Settings.ShowHeatmapGlow;
+        _visibleTiles = Settings.ResolveVisibleTiles(includeNpu: false);
 
-        HistoryStore = new TelemetryHistoryStore(_samplingIntervalMs);
+        HistoryStore = new TelemetryHistoryStore(_samplingIntervalMs, Settings.HistoryWindowSeconds);
         ProcessPicker = new ProcessPickerViewModel(processProvider);
         ProcessDetail = new ProcessDetailViewModel(processProvider);
 
@@ -410,6 +435,33 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     public ProcessPickerViewModel ProcessPicker { get; }
     public ProcessDetailViewModel ProcessDetail { get; }
     internal IProcessTelemetryProvider ProcessProvider => _processProvider;
+    public double? PeakTemperatureC => _peakTemperatureC;
+
+    public bool ShowSparklineFill
+    {
+        get => _showSparklineFill;
+        private set => SetProperty(ref _showSparklineFill, value);
+    }
+
+    public bool ShowHeatmapGlow
+    {
+        get => _showHeatmapGlow;
+        private set => SetProperty(ref _showHeatmapGlow, value);
+    }
+
+    public bool IsPollingPaused
+    {
+        get => _isPollingPaused;
+        private set => SetProperty(ref _isPollingPaused, value);
+    }
+
+    public IReadOnlyList<DashboardTileId> VisibleTiles
+    {
+        get => _visibleTiles;
+        private set => SetProperty(ref _visibleTiles, value);
+    }
+
+    public event EventHandler<SystemTelemetrySnapshot>? SnapshotApplied;
 
     public ObservableCollection<CoreTileViewModel> CoreTiles { get; }
     public ObservableCollection<TemperatureItemViewModel> Temperatures { get; }
@@ -759,16 +811,89 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Applies updated display, unit, threshold, history-window, and tile-visibility preferences live.
+    /// </summary>
+    public void ApplyPreferences(AppSettings source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        Settings.TemperatureUnit = source.TemperatureUnit;
+        Settings.NetworkUnit = source.NetworkUnit;
+        Settings.HistoryWindowSeconds = AppSettings.NormalizeHistoryWindowSeconds(source.HistoryWindowSeconds);
+        Settings.WarmTempC = source.WarmTempC;
+        Settings.HotTempC = source.HotTempC;
+        Settings.WarmLoadPercent = source.WarmLoadPercent;
+        Settings.HotLoadPercent = source.HotLoadPercent;
+        Settings.HiddenTiles = AppSettings.NormalizeHiddenTiles(source.HiddenTiles);
+        Settings.ShowSparklineFill = source.ShowSparklineFill;
+        Settings.ShowHeatmapGlow = source.ShowHeatmapGlow;
+        Settings.CoreDisplayMode = source.CoreDisplayMode;
+
+        ShowSparklineFill = Settings.ShowSparklineFill;
+        ShowHeatmapGlow = Settings.ShowHeatmapGlow;
+        CoreDisplayMode = Settings.CoreDisplayMode;
+
+        HistoryStore.ResizeForWindow(Settings.HistoryWindowSeconds, _samplingIntervalMs);
+        RefreshHistoriesFromStore();
+        VisibleTiles = Settings.ResolveVisibleTiles(_hasNpu);
+
+        if (_latestSnapshot is not null)
+        {
+            ApplyTelemetrySnapshot(_latestSnapshot, recordHistory: false);
+        }
+        else
+        {
+            UpdatePackingPlan();
+        }
+
+        // Force WPF severity-to-brush bindings to re-evaluate after theme/accent palette changes
+        OnPropertyChanged(nameof(CpuSeverity));
+        OnPropertyChanged(nameof(CpuTempSeverity));
+        OnPropertyChanged(nameof(GpuSeverity));
+        OnPropertyChanged(nameof(GpuTempSeverity));
+        OnPropertyChanged(nameof(MemorySeverity));
+        OnPropertyChanged(nameof(PeakTempSeverity));
+        OnPropertyChanged(nameof(StorageSeverity));
+        OnPropertyChanged(nameof(NpuSeverity));
+    }
+
+    /// <summary>
+    /// Clears all buffered sparkline history series immediately.
+    /// </summary>
+    public void ClearHistory()
+    {
+        HistoryStore.Clear();
+        RefreshHistoriesFromStore();
+    }
+
+    /// <summary>
+    /// Pauses or resumes live background telemetry polling.
+    /// </summary>
+    public void TogglePausePolling()
+    {
+        if (IsPollingPaused)
+        {
+            IsPollingPaused = false;
+            StartPolling();
+        }
+        else
+        {
+            IsPollingPaused = true;
+            StopPolling();
+        }
+    }
+
+    /// <summary>
     /// Applies a pre-sampled snapshot pushed by a remote streaming agent without running local polling.
     /// </summary>
     public void ApplyExternalSnapshot(SystemTelemetrySnapshot snapshot)
     {
-        if (_disposed || snapshot is null)
+        if (_disposed || snapshot is null || _isPollingPaused)
         {
             return;
         }
 
-        ApplyTelemetrySnapshot(snapshot);
+        ApplyTelemetrySnapshot(snapshot, recordHistory: true);
     }
 
     /// <summary>
@@ -1054,10 +1179,20 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ApplyTelemetrySnapshot(SystemTelemetrySnapshot snapshot)
+    private void ApplyTelemetrySnapshot(SystemTelemetrySnapshot snapshot, bool recordHistory = true)
     {
         _latestSnapshot = snapshot;
-        HistoryStore.RecordSnapshot(snapshot);
+        if (recordHistory)
+        {
+            HistoryStore.RecordSnapshot(snapshot);
+        }
+
+        TemperatureUnit tempUnit = Settings.TemperatureUnit;
+        NetworkUnit netUnit = Settings.NetworkUnit;
+        double warmTemp = Settings.WarmTempC;
+        double hotTemp = Settings.HotTempC;
+        double warmLoad = Settings.WarmLoadPercent;
+        double hotLoad = Settings.HotLoadPercent;
 
         // System metadata
         UptimeText = TelemetryFormatter.Uptime(snapshot.Uptime);
@@ -1075,10 +1210,10 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         CpuName = string.IsNullOrWhiteSpace(cpu.Name) ? "CPU" : cpu.Name;
         CpuLoadPercent = Math.Clamp(cpu.TotalLoadPercent, 0.0, 100.0);
         CpuLoadText = TelemetryFormatter.Percent(CpuLoadPercent);
-        CpuSeverity = ThermalThresholdClassifier.ClassifyLoad(CpuLoadPercent);
+        CpuSeverity = ThermalThresholdClassifier.ClassifyLoad(CpuLoadPercent, warmLoad, hotLoad);
         CpuClockText = TelemetryFormatter.FrequencyMHz(cpu.ClockMHz);
-        CpuTempText = TelemetryFormatter.Temperature(cpu.PackageTempC);
-        CpuTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(cpu.PackageTempC);
+        CpuTempText = TelemetryFormatter.Temperature(cpu.PackageTempC, tempUnit);
+        CpuTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(cpu.PackageTempC, warmTemp, hotTemp);
         CpuPowerText = TelemetryFormatter.Watts(cpu.PowerWatts);
         CoreCountSummary = cpu.PhysicalCoreCount > 0 && cpu.LogicalThreadCount > 0
             ? $"{cpu.PhysicalCoreCount}C / {cpu.LogicalThreadCount}T"
@@ -1091,11 +1226,11 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         GpuName = string.IsNullOrWhiteSpace(gpu.Name) ? "GPU" : gpu.Name;
         GpuUtilPercent = gpu.UtilizationPercent;
         GpuUtilText = TelemetryFormatter.Percent(gpu.UtilizationPercent);
-        GpuSeverity = ThermalThresholdClassifier.ClassifyLoad(gpu.UtilizationPercent);
+        GpuSeverity = ThermalThresholdClassifier.ClassifyLoad(gpu.UtilizationPercent, warmLoad, hotLoad);
         GpuClockText = TelemetryFormatter.FrequencyMHz(gpu.CoreClockMHz);
-        GpuTempText = TelemetryFormatter.Temperature(gpu.TemperatureC);
-        GpuTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(gpu.TemperatureC);
-        GpuHotspotTempText = TelemetryFormatter.Temperature(gpu.HotspotTempC);
+        GpuTempText = TelemetryFormatter.Temperature(gpu.TemperatureC, tempUnit);
+        GpuTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(gpu.TemperatureC, warmTemp, hotTemp);
+        GpuHotspotTempText = TelemetryFormatter.Temperature(gpu.HotspotTempC, tempUnit);
         GpuPowerText = TelemetryFormatter.GpuPower(gpu.PowerWatts, gpu.IsSharedPackagePower, compact: false);
         GpuVramText = FormatVram(gpu.VramUsedMB, gpu.VramTotalMB);
         GpuSharedMemText = TelemetryFormatter.Megabytes(gpu.SharedMemoryUsedMB);
@@ -1104,7 +1239,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         MemoryTelemetry mem = snapshot.Memory;
         MemoryUsedPercent = Math.Clamp(mem.UsedPercent, 0.0, 100.0);
         MemoryPercentText = TelemetryFormatter.Percent(MemoryUsedPercent);
-        MemorySeverity = ThermalThresholdClassifier.ClassifyLoad(MemoryUsedPercent);
+        MemorySeverity = ThermalThresholdClassifier.ClassifyLoad(MemoryUsedPercent, warmLoad, hotLoad);
         MemoryUsedTotalText = mem.TotalGB > 0
             ? string.Create(CultureInfo.InvariantCulture, $"{mem.UsedGB:0.0} / {mem.TotalGB:0.0} GB")
             : TelemetryFormatter.Unavailable;
@@ -1121,7 +1256,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         double? maxTemp = cpu.PackageTempC;
         foreach (TemperatureReading reading in snapshot.Temperatures)
         {
-            Temperatures.Add(new TemperatureItemViewModel(reading));
+            Temperatures.Add(new TemperatureItemViewModel(reading, tempUnit, warmTemp, hotTemp));
             if (double.IsFinite(reading.TemperatureC))
             {
                 maxTemp = maxTemp is null ? reading.TemperatureC : Math.Max(maxTemp.Value, reading.TemperatureC);
@@ -1133,9 +1268,10 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             maxTemp = maxTemp is null ? gpuT : Math.Max(maxTemp.Value, gpuT);
         }
 
+        _peakTemperatureC = maxTemp;
         OnPropertyChanged(nameof(HasTemperatures));
-        PeakTempText = TelemetryFormatter.Temperature(maxTemp);
-        PeakTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(maxTemp);
+        PeakTempText = TelemetryFormatter.Temperature(maxTemp, tempUnit);
+        PeakTempSeverity = ThermalThresholdClassifier.ClassifyTemperature(maxTemp, warmTemp, hotTemp);
         PeakTempBarRatio = ThermalThresholdClassifier.ComputeThermalBarRatio(maxTemp);
 
         // Storage
@@ -1144,12 +1280,12 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         StorageWriteText = TelemetryFormatter.BytesPerSec(storage.TotalWriteBytesPerSec);
         StorageActivePercent = storage.MaxActivePercent;
         StorageActiveText = TelemetryFormatter.Percent(storage.MaxActivePercent);
-        StorageSeverity = ThermalThresholdClassifier.ClassifyLoad(storage.MaxActivePercent);
+        StorageSeverity = ThermalThresholdClassifier.ClassifyLoad(storage.MaxActivePercent, warmLoad, hotLoad);
 
         StorageDrives.Clear();
         foreach (StorageDriveTelemetry drive in storage.Drives)
         {
-            StorageDrives.Add(new StorageDriveItemViewModel(drive));
+            StorageDrives.Add(new StorageDriveItemViewModel(drive, tempUnit, warmTemp, hotTemp));
         }
 
         // Network
@@ -1157,8 +1293,8 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         NetworkAdapterName = string.IsNullOrWhiteSpace(net.AdapterName)
             ? TelemetryFormatter.Unavailable
             : net.AdapterName;
-        NetworkDownloadText = TelemetryFormatter.NetworkRate(net.DownloadBytesPerSec);
-        NetworkUploadText = TelemetryFormatter.NetworkRate(net.UploadBytesPerSec);
+        NetworkDownloadText = TelemetryFormatter.NetworkRate(net.DownloadBytesPerSec, netUnit);
+        NetworkUploadText = TelemetryFormatter.NetworkRate(net.UploadBytesPerSec, netUnit);
         NetworkLinkSpeedText = string.IsNullOrWhiteSpace(net.LinkSpeedText)
             ? TelemetryFormatter.Unavailable
             : net.LinkSpeedText!;
@@ -1204,17 +1340,25 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         NpuName = npu.IsAvailable && !string.IsNullOrWhiteSpace(npu.Name) ? npu.Name! : "NPU / AI Accelerator";
         NpuUtilPercent = npu.IsAvailable ? npu.UtilizationPercent : null;
         NpuUtilText = npu.IsAvailable ? TelemetryFormatter.Percent(npu.UtilizationPercent) : TelemetryFormatter.Unavailable;
-        NpuSeverity = npu.IsAvailable ? ThermalThresholdClassifier.ClassifyLoad(npu.UtilizationPercent) : MetricSeverity.Unknown;
+        NpuSeverity = npu.IsAvailable ? ThermalThresholdClassifier.ClassifyLoad(npu.UtilizationPercent, warmLoad, hotLoad) : MetricSeverity.Unknown;
 
+        VisibleTiles = Settings.ResolveVisibleTiles(_hasNpu);
         RefreshHistoriesFromStore();
         UpdatePackingPlan();
         UpdateTileTooltips();
+
+        if (recordHistory)
+        {
+            SnapshotApplied?.Invoke(this, snapshot);
+        }
     }
 
     private void UpdatePackingPlan()
     {
         bool allowMiniStrip = _layoutMode == DashboardLayoutMode.MiniStrip;
-        BentoPackingPlan plan = BentoGridPackingSolver.Solve(_contentSurfaceWidth, _contentSurfaceHeight, _hasNpu, allowMiniStrip);
+        IReadOnlyList<DashboardTileId> visible = Settings.ResolveVisibleTiles(_hasNpu);
+        VisibleTiles = visible;
+        BentoPackingPlan plan = BentoGridPackingSolver.SolveVisible(_contentSurfaceWidth, _contentSurfaceHeight, visible, allowMiniStrip);
         CurrentPackingPlan = plan;
         LayoutDisposition = plan.Disposition;
     }
@@ -1270,7 +1414,13 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             for (int i = 0; i < sourceCores.Count; i++)
             {
                 var tile = new CoreTileViewModel();
-                tile.Update(sourceCores[i], HistoryStore.GetCoreHistory(_coreDisplayMode, sourceCores[i].Index));
+                tile.Update(
+                    sourceCores[i],
+                    HistoryStore.GetCoreHistory(_coreDisplayMode, sourceCores[i].Index),
+                    Settings.TemperatureUnit,
+                    Settings.WarmLoadPercent,
+                    Settings.HotLoadPercent,
+                    Settings.ShowHeatmapGlow);
                 CoreTiles.Add(tile);
             }
         }
@@ -1280,7 +1430,11 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             {
                 CoreTiles[i].Update(
                     sourceCores[i],
-                    HistoryStore.GetCoreHistory(_coreDisplayMode, sourceCores[i].Index));
+                    HistoryStore.GetCoreHistory(_coreDisplayMode, sourceCores[i].Index),
+                    Settings.TemperatureUnit,
+                    Settings.WarmLoadPercent,
+                    Settings.HotLoadPercent,
+                    Settings.ShowHeatmapGlow);
             }
         }
 

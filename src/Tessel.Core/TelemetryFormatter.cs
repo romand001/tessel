@@ -26,11 +26,22 @@ public static class TelemetryFormatter
     /// <summary>
     /// Formats a temperature reading in Celsius.
     /// </summary>
-    public static string Temperature(double? tempC)
+    public static string Temperature(double? tempC) => Temperature(tempC, TemperatureUnit.Celsius);
+
+    /// <summary>
+    /// Formats a temperature reading in either Celsius or Fahrenheit.
+    /// </summary>
+    public static string Temperature(double? tempC, TemperatureUnit unit)
     {
         if (!IsValid(tempC))
         {
             return Unavailable;
+        }
+
+        if (unit == TemperatureUnit.Fahrenheit)
+        {
+            double tempF = (tempC!.Value * 9.0 / 5.0) + 32.0;
+            return string.Create(CultureInfo.InvariantCulture, $"{Math.Round(tempF):0}°F");
         }
 
         return string.Create(CultureInfo.InvariantCulture, $"{Math.Round(tempC!.Value):0}°C");
@@ -173,11 +184,21 @@ public static class TelemetryFormatter
     /// <summary>
     /// Formats network throughput from bytes/sec into bps / Kbps / Mbps / Gbps.
     /// </summary>
-    public static string NetworkRate(double? bytesPerSec)
+    public static string NetworkRate(double? bytesPerSec) => NetworkRate(bytesPerSec, NetworkUnit.BitsPerSecond);
+
+    /// <summary>
+    /// Formats network throughput in either decimal bits/sec or binary bytes/sec.
+    /// </summary>
+    public static string NetworkRate(double? bytesPerSec, NetworkUnit unit)
     {
         if (!IsValid(bytesPerSec) || bytesPerSec!.Value < 0)
         {
             return Unavailable;
+        }
+
+        if (unit == NetworkUnit.BytesPerSecond)
+        {
+            return BytesPerSec(bytesPerSec);
         }
 
         double bitsPerSec = bytesPerSec.Value * 8.0;

@@ -5,6 +5,7 @@ import Foundation
 public final class TelemetryHistoryStore: @unchecked Sendable {
     private let lock = NSLock()
     private var _samplingIntervalMs: Int
+    private var _historyWindowSeconds: Int
     private var _capacity: Int
 
     private let cpuPercent: RingBuffer<Double?>
@@ -19,10 +20,15 @@ public final class TelemetryHistoryStore: @unchecked Sendable {
     private var logicalThreadSeries: [Int: RingBuffer<Double?>] = [:]
     private var physicalCoreSeries: [Int: RingBuffer<Double?>] = [:]
 
-    public init(samplingIntervalMs: Int = AppSettings.defaultIntervalMs) {
-        let normalized = AppSettings.normalizeSamplingIntervalMs(samplingIntervalMs)
-        let cap = Self.computeCapacity(normalized)
-        self._samplingIntervalMs = normalized
+    public init(
+        samplingIntervalMs: Int = AppSettings.defaultIntervalMs,
+        historyWindowSeconds: Int = AppSettings.defaultHistoryWindowSeconds
+    ) {
+        let normalizedInterval = AppSettings.normalizeSamplingIntervalMs(samplingIntervalMs)
+        let normalizedWindow = AppSettings.normalizeHistoryWindowSeconds(historyWindowSeconds)
+        let cap = Self.computeCapacity(windowSeconds: normalizedWindow, intervalMs: normalizedInterval)
+        self._samplingIntervalMs = normalizedInterval
+        self._historyWindowSeconds = normalizedWindow
         self._capacity = cap
 
         self.cpuPercent = RingBuffer<Double?>(capacity: cap)
@@ -39,6 +45,12 @@ public final class TelemetryHistoryStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return _samplingIntervalMs
+    }
+
+    public var historyWindowSeconds: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _historyWindowSeconds
     }
 
     public var capacity: Int {
@@ -70,15 +82,27 @@ public final class TelemetryHistoryStore: @unchecked Sendable {
         Self.recordCoreSeries(&physicalCoreSeries, samples: physicalCores, capacity: _capacity)
     }
 
-    /// Resizes all rolling buffers to maintain a 60-second wall-clock history at the specified cadence.
+    /// Resizes all rolling buffers to maintain the active wall-clock history window at the specified cadence.
     public func resizeForInterval(_ samplingIntervalMs: Int) {
-        let normalized = AppSettings.normalizeSamplingIntervalMs(samplingIntervalMs)
-        let newCapacity = Self.computeCapacity(normalized)
-
         lock.lock()
         defer { lock.unlock() }
+        resizeLocked(historyWindowSeconds: _historyWindowSeconds, samplingIntervalMs: samplingIntervalMs)
+    }
 
-        _samplingIntervalMs = normalized
+    /// Resizes all rolling buffers for a new wall-clock history window duration and sampling cadence.
+    public func resizeForWindow(historyWindowSeconds: Int, samplingIntervalMs: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        resizeLocked(historyWindowSeconds: historyWindowSeconds, samplingIntervalMs: samplingIntervalMs)
+    }
+
+    private func resizeLocked(historyWindowSeconds: Int, samplingIntervalMs: Int) {
+        let normalizedWindow = AppSettings.normalizeHistoryWindowSeconds(historyWindowSeconds)
+        let normalizedInterval = AppSettings.normalizeSamplingIntervalMs(samplingIntervalMs)
+        let newCapacity = Self.computeCapacity(windowSeconds: normalizedWindow, intervalMs: normalizedInterval)
+
+        _historyWindowSeconds = normalizedWindow
+        _samplingIntervalMs = normalizedInterval
         if newCapacity == _capacity {
             return
         }
@@ -139,10 +163,10 @@ public final class TelemetryHistoryStore: @unchecked Sendable {
         mode == .physical ? getPhysicalCoreHistory(coreIndex) : getLogicalCoreHistory(coreIndex)
     }
 
-    private static func computeCapacity(_ normalizedIntervalMs: Int) -> Int {
+    private static func computeCapacity(windowSeconds: Int, intervalMs: Int) -> Int {
         HistoryWindowCalculator.sampleCountForWindow(
-            historyWindowSeconds: HistoryWindowCalculator.defaultHistoryWindowSeconds,
-            samplingIntervalMs: Double(normalizedIntervalMs)
+            historyWindowSeconds: Double(windowSeconds),
+            samplingIntervalMs: Double(intervalMs)
         )
     }
 

@@ -1,15 +1,19 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using Tessel.App.Services;
 using Tessel.App.ViewModels;
+using Tessel.App.Views;
 using Tessel.Core;
 
 namespace Tessel.App;
 
 /// <summary>
-/// Frameless Obsidian Telemetry main window with custom 32px titlebar, adaptive single- or multi-pane
-/// split-tree workspace, global keyboard routing, and virtual-screen-clamped geometry persistence.
+/// Frameless Obsidian Telemetry main window with minimalist 32px pressable TESSEL dropdown titlebar,
+/// adaptive single- or multi-pane split-tree workspace, Command Palette, 6-tab Settings modal,
+/// customizable global keyboard routing, Close-to-Tray lifecycle, and virtual-screen-clamped geometry persistence.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -17,7 +21,6 @@ public partial class MainWindow : Window
     private readonly DashboardViewModel _viewModel;
     private readonly bool _ownsWorkspace;
     private Rect _lastNormalBounds;
-    private double _titlebarActionsRequiredWidth;
 
     public MainWindow()
         : this(CreateDefaultWorkspace(), ownsWorkspace: true)
@@ -41,10 +44,14 @@ public partial class MainWindow : Window
         _ownsWorkspace = ownsWorkspace;
 
         EnsureThemeLoaded();
+        ThemeManager.Apply(_workspace.Settings.ThemeId, _workspace.Settings.AccentId, Resources);
         InitializeComponent();
 
         DataContext = _workspace;
         _workspace.PropertyChanged += OnWorkspacePropertyChanged;
+        _workspace.ThemeApplied += OnWorkspaceThemeApplied;
+        _workspace.ShowWindowRequested += OnWorkspaceShowWindowRequested;
+        _workspace.ResetWindowBoundsRequested += OnWorkspaceResetWindowBoundsRequested;
 
         // Restore saved bounds clamped safely to current virtual desktop
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -66,9 +73,7 @@ public partial class MainWindow : Window
 
         Topmost = _workspace.AlwaysOnTop;
         _workspace.UpdateWindowViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
-        UpdateTitlebarActionsVisibility();
 
-        Loaded += OnWindowLoaded;
         LocationChanged += OnWindowBoundsChanged;
         SizeChanged += OnWindowSizeChanged;
         Closing += OnWindowClosing;
@@ -83,6 +88,9 @@ public partial class MainWindow : Window
         ProcessPickerOverlay.ProcessSelected += OnPickerProcessSelected;
         ProcessPickerOverlay.CloseRequested += OnModalCloseRequested;
         ProcessDetailOverlay.CloseRequested += OnModalCloseRequested;
+        CommandPaletteOverlay.CommandActivated += OnCommandPaletteActivated;
+        CommandPaletteOverlay.CloseRequested += OnModalCloseRequested;
+        SettingsOverlay.CloseRequested += OnModalCloseRequested;
     }
 
     public DashboardViewModel ViewModel => _viewModel;
@@ -105,6 +113,7 @@ public partial class MainWindow : Window
         var processes = new ProcessTelemetryProvider();
         var settings = new SettingsStore();
         var dashboard = new DashboardViewModel(telemetry, processes, settings, autoStartPolling: true);
+        var trayAndNotif = new WindowsTrayAndNotificationService();
         return new WorkspaceViewModel(
             dashboard,
             processes,
@@ -115,7 +124,14 @@ public partial class MainWindow : Window
             ownsLocalDashboard: true,
             startDiscovery: true,
             restoreSavedLayout: true,
-            appVersion: App.ResolveAppVersion());
+            appVersion: App.ResolveAppVersion(),
+            notificationService: trayAndNotif,
+            startupService: new WindowsStartupRegistrationService(),
+            trayIconService: trayAndNotif,
+            updateService: new GitHubReleaseUpdateService(),
+            lifecycleService: new WindowsAppLifecycleService(),
+            settingsFilePath: settings.FilePath,
+            checkUpdatesOnStart: true);
     }
 
     private static WorkspaceViewModel CreateSingleDeviceWrapper(DashboardViewModel viewModel)
@@ -139,117 +155,43 @@ public partial class MainWindow : Window
         {
             Topmost = _workspace.AlwaysOnTop;
         }
-        else if (e.PropertyName == nameof(WorkspaceViewModel.IsWindowMiniStrip))
-        {
-            UpdateTitlebarActionsVisibility();
-        }
     }
 
-    private void OnWindowLoaded(object sender, RoutedEventArgs e)
+    private void OnWorkspaceThemeApplied(object? sender, ResolvedThemePalette palette)
     {
-        UpdateTitlebarActionsVisibility();
+        ThemeManager.ApplyToDictionary(Resources, palette);
     }
 
-    private void OnTitlebarLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+    private void OnWorkspaceShowWindowRequested(object? sender, EventArgs e)
     {
-        UpdateTitlebarActionsVisibility();
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        Focus();
     }
 
-    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    private void OnWorkspaceResetWindowBoundsRequested(object? sender, EventArgs e)
     {
-        base.OnDpiChanged(oldDpi, newDpi);
-
-        // Re-measure button widths after a DPI change since glyph metrics can shift slightly
-        _titlebarActionsRequiredWidth = 0;
-        UpdateTitlebarActionsVisibility();
-    }
-
-    /// <summary>
-    /// Dynamically hides the Devices and Processes titlebar shortcut buttons whenever the
-    /// remaining space between left controls and right caption buttons cannot fit both.
-    /// </summary>
-    private void UpdateTitlebarActionsVisibility()
-    {
-        if (_workspace.IsWindowMiniStrip)
-        {
-            SetTitlebarActionsVisibility(Visibility.Collapsed);
-            return;
-        }
-
-        // Wait until the titlebar grid finishes arranging so ActualWidth reflects current left/right column sizes
-        if (!TitlebarGrid.IsArrangeValid)
-        {
-            return;
-        }
-
-        double availableWidth = TitlebarActionsHost.ActualWidth;
-        if (!double.IsFinite(availableWidth) || availableWidth <= 0)
-        {
-            SetTitlebarActionsVisibility(Visibility.Collapsed);
-            return;
-        }
-
-        double requiredWidth = MeasureTitlebarActionsRequiredWidth();
-        if (requiredWidth <= 0)
-        {
-            return;
-        }
-
-        bool showActions = LayoutModeResolver.ShouldShowTitlebarActions(
-            _workspace.IsWindowMiniStrip,
-            availableWidth,
-            requiredWidth);
-        SetTitlebarActionsVisibility(showActions ? Visibility.Visible : Visibility.Collapsed);
-    }
-
-    /// <summary>
-    /// Returns the unconstrained combined width of the Devices and Processes titlebar buttons.
-    /// </summary>
-    private double MeasureTitlebarActionsRequiredWidth()
-    {
-        // Sum the child buttons directly because horizontal StackPanel measures children with infinite width
-        if (DevicesTitlebarButton.Visibility == Visibility.Visible &&
-            ProcessesTitlebarButton.Visibility == Visibility.Visible)
-        {
-            double visibleWidth = DevicesTitlebarButton.DesiredSize.Width + ProcessesTitlebarButton.DesiredSize.Width;
-            if (double.IsFinite(visibleWidth) && visibleWidth > 0)
-            {
-                _titlebarActionsRequiredWidth = visibleWidth;
-                return _titlebarActionsRequiredWidth;
-            }
-        }
-
-        if (_titlebarActionsRequiredWidth > 0)
-        {
-            return _titlebarActionsRequiredWidth;
-        }
-
-        // Measure unconstrained widths once if the window initially opened in a collapsed state
-        SetTitlebarActionsVisibility(Visibility.Visible);
-        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
-        DevicesTitlebarButton.Measure(unconstrained);
-        ProcessesTitlebarButton.Measure(unconstrained);
-
-        double measured = DevicesTitlebarButton.DesiredSize.Width + ProcessesTitlebarButton.DesiredSize.Width;
-        if (double.IsFinite(measured) && measured > 0)
-        {
-            _titlebarActionsRequiredWidth = measured;
-        }
-
-        return _titlebarActionsRequiredWidth;
-    }
-
-    private void SetTitlebarActionsVisibility(Visibility visibility)
-    {
-        if (DevicesTitlebarButton.Visibility != visibility)
-        {
-            DevicesTitlebarButton.Visibility = visibility;
-        }
-
-        if (ProcessesTitlebarButton.Visibility != visibility)
-        {
-            ProcessesTitlebarButton.Visibility = visibility;
-        }
+        WindowState = WindowState.Normal;
+        WindowBounds centered = WindowBoundsClamper.Clamp(
+            null,
+            null,
+            1240.0,
+            780.0,
+            SystemParameters.VirtualScreenLeft,
+            SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth,
+            SystemParameters.VirtualScreenHeight);
+        Left = centered.Left;
+        Top = centered.Top;
+        Width = centered.Width;
+        Height = centered.Height;
+        _lastNormalBounds = new Rect(centered.Left, centered.Top, centered.Width, centered.Height);
+        _workspace.SaveWindowBounds(centered.Left, centered.Top, centered.Width, centered.Height);
     }
 
     private void OnWindowBoundsChanged(object? sender, EventArgs e)
@@ -294,7 +236,19 @@ public partial class MainWindow : Window
         }
 
         _workspace.SaveWindowBounds(boundsToSave.Left, boundsToSave.Top, boundsToSave.Width, boundsToSave.Height);
+
+        // When Minimize-to-Tray is enabled, clicking Close hides Tessel to the tray unless an explicit Quit was requested
+        if (_workspace.Settings.MinimizeToTray && !_workspace.IsExplicitQuitRequested)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+
         _workspace.PropertyChanged -= OnWorkspacePropertyChanged;
+        _workspace.ThemeApplied -= OnWorkspaceThemeApplied;
+        _workspace.ShowWindowRequested -= OnWorkspaceShowWindowRequested;
+        _workspace.ResetWindowBoundsRequested -= OnWorkspaceResetWindowBoundsRequested;
 
         if (_ownsWorkspace)
         {
@@ -307,144 +261,169 @@ public partial class MainWindow : Window
         Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys modifiers = Keyboard.Modifiers;
 
-        // Ctrl+T: Always-on-Top (preserved unchanged)
-        if (modifiers == ModifierKeys.Control && actualKey == Key.T)
+        // While Settings -> Shortcuts is actively recording a keybinding, delegate directly so non-focusable buttons still capture keys
+        if (_workspace.IsSettingsOpen && _workspace.SettingsModal.IsRecordingShortcut)
         {
-            e.Handled = true;
-            _workspace.ToggleAlwaysOnTop();
+            SettingsOverlay.HandleRecordingKeyDown(e);
             return;
         }
 
-        // Ctrl+N: Device Selector / launch new pane
-        if (modifiers == ModifierKeys.Control && actualKey == Key.N)
+        // Check global high-priority commands that work even when another modal is open
+        if (SettingsModal.TryBuildChordFromWpfKey(modifiers, actualKey, out ShortcutChord chord))
         {
-            e.Handled = true;
-            _workspace.OpenDeviceSelector();
-            DeviceSelectorOverlay.FocusInput();
-            return;
+            string? matchedId = _workspace.ShortcutMap.MatchCommand(chord);
+            if (matchedId is CommandIds.OpenCommandPalette or CommandIds.OpenSettings or CommandIds.ToggleAlwaysOnTop or CommandIds.OpenDeviceSelector or CommandIds.OpenProcessPicker)
+            {
+                e.Handled = true;
+                TesselMenuPopup.IsOpen = false;
+                await _workspace.ExecuteCommandAsync(matchedId);
+                FocusActiveModalInput();
+                return;
+            }
         }
 
-        // Ctrl+P: Process Picker scoped to currently focused pane
-        if (modifiers == ModifierKeys.Control && actualKey == Key.P)
-        {
-            e.Handled = true;
-            await _workspace.OpenProcessPickerAsync();
-            ProcessPickerOverlay.FocusSearchInput();
-            return;
-        }
-
-        // Modal dismissal takes strict priority over pane close
+        // Modal dismissal takes strict priority over pane shortcuts
         if (_workspace.IsAnyModalOpen)
         {
-            if (actualKey == Key.Escape || (modifiers == ModifierKeys.Control && actualKey == Key.W))
+            bool isCloseChord = actualKey == Key.Escape ||
+                                (SettingsModal.TryBuildChordFromWpfKey(modifiers, actualKey, out ShortcutChord closeChord) &&
+                                 _workspace.ShortcutMap.MatchCommand(closeChord) == CommandIds.ClosePane);
+
+            if (isCloseChord)
             {
                 e.Handled = true;
                 _workspace.CloseActiveModal();
-                if (!_workspace.IsAnyModalOpen) Focus();
-                else if (_workspace.IsDeviceSelectorOpen) DeviceSelectorOverlay.FocusInput();
+                FocusActiveModalInput();
             }
             return;
         }
 
-        // Multi-pane shortcuts (only when no modal is open)
-        if (modifiers == ModifierKeys.Control && actualKey == Key.W)
+        // No modal open: dispatch any bound customizable shortcut
+        if (SettingsModal.TryBuildChordFromWpfKey(modifiers, actualKey, out ShortcutChord workspaceChord))
         {
-            e.Handled = true;
-            _workspace.CloseFocusedPane();
-            return;
-        }
-
-        if (modifiers == ModifierKeys.Control && actualKey == Key.E)
-        {
-            e.Handled = true;
-            _workspace.ToggleMaximizeFocusedPane();
-            return;
-        }
-
-        // Alt+Shift+Arrows (structural move) MUST be checked before Alt+Arrows (focus)
-        if (modifiers.HasFlag(ModifierKeys.Alt) && modifiers.HasFlag(ModifierKeys.Shift))
-        {
-            PaneDirection? moveDir = MapArrowToDirection(actualKey);
-            if (moveDir is PaneDirection dir)
+            string? commandId = _workspace.ShortcutMap.MatchCommand(workspaceChord);
+            if (commandId is not null)
             {
                 e.Handled = true;
-                _workspace.MoveFocusedPane(dir);
-                return;
-            }
-        }
-
-        if (modifiers == ModifierKeys.Alt)
-        {
-            PaneDirection? focusDir = MapArrowToDirection(actualKey);
-            if (focusDir is PaneDirection dir)
-            {
-                e.Handled = true;
-                _workspace.FocusDirection(dir);
-                return;
-            }
-
-            if (actualKey is Key.OemPlus or Key.Add)
-            {
-                e.Handled = true;
-                _workspace.ResizeFocusedPane(PaneWorkspaceEngine.DefaultResizeStep);
-                return;
-            }
-
-            if (actualKey is Key.OemMinus or Key.Subtract)
-            {
-                e.Handled = true;
-                _workspace.ResizeFocusedPane(-PaneWorkspaceEngine.DefaultResizeStep);
-                return;
+                await _workspace.ExecuteCommandAsync(commandId);
+                FocusActiveModalInput();
             }
         }
     }
 
-    private static PaneDirection? MapArrowToDirection(Key key) => key switch
+    private void FocusActiveModalInput()
     {
-        Key.Left => PaneDirection.Left,
-        Key.Right => PaneDirection.Right,
-        Key.Up => PaneDirection.Up,
-        Key.Down => PaneDirection.Down,
-        _ => null
-    };
+        if (_workspace.IsCommandPaletteOpen)
+        {
+            CommandPaletteOverlay.FocusSearchInput();
+        }
+        else if (_workspace.IsDeviceSelectorOpen)
+        {
+            DeviceSelectorOverlay.FocusInput();
+        }
+        else if (_workspace.IsPickerOpen)
+        {
+            ProcessPickerOverlay.FocusSearchInput();
+        }
+        else if (!_workspace.IsAnyModalOpen)
+        {
+            Focus();
+        }
+    }
+
+    // ---- Top-Left TESSEL Dropdown Menu Handlers ----
+
+    private void OnTesselMenuButtonClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = !TesselMenuPopup.IsOpen;
+    }
+
+    private void OnMenuCommandPaletteClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        _workspace.OpenCommandPalette();
+        CommandPaletteOverlay.FocusSearchInput();
+    }
+
+    private void OnMenuSettingsClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        _workspace.OpenSettings(SettingsTabId.General);
+    }
+
+    private void OnMenuDevicesClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        _workspace.OpenDeviceSelector();
+        DeviceSelectorOverlay.FocusInput();
+    }
+
+    private async void OnMenuProcessesClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        await _workspace.OpenProcessPickerAsync();
+        ProcessPickerOverlay.FocusSearchInput();
+    }
+
+    private void OnMenuAlwaysOnTopClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        _workspace.ToggleAlwaysOnTop();
+    }
+
+    private void OnMenuCadenceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string tag } &&
+            int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ms))
+        {
+            _workspace.SetSamplingInterval(ms);
+        }
+        TesselMenuPopup.IsOpen = false;
+    }
+
+    private async void OnMenuCheckUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        await _workspace.ExecuteCommandAsync(CommandIds.CheckForUpdates);
+    }
+
+    private async void OnMenuRestartClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        await _workspace.ExecuteCommandAsync(CommandIds.RestartApp);
+    }
+
+    private async void OnMenuQuitClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        await _workspace.ExecuteCommandAsync(CommandIds.QuitApp);
+    }
+
+    private async void OnCommandPaletteActivated(object? sender, string commandId)
+    {
+        _workspace.CloseActiveModal();
+        await _workspace.ExecuteCommandAsync(commandId, recordMru: true);
+        FocusActiveModalInput();
+    }
 
     private async void OnDeviceSelectorItemActivated(object? sender, (DeviceSelectorItemViewModel Item, bool InvertAxis) args)
     {
         await _workspace.ActivateDeviceSelectorItemAsync(args.Item, args.InvertAxis);
-        if (_workspace.IsDeviceSelectorOpen)
-        {
-            DeviceSelectorOverlay.FocusInput();
-        }
-        else
-        {
-            Focus();
-        }
+        FocusActiveModalInput();
     }
 
     private async void OnDeviceSelectorConfirmPairing(object? sender, EventArgs e)
     {
         bool ok = await _workspace.ConfirmInlinePairingAsync();
-        if (ok)
-        {
-            Focus();
-        }
-        else
-        {
-            DeviceSelectorOverlay.FocusInput();
-        }
+        if (ok) Focus();
+        else DeviceSelectorOverlay.FocusInput();
     }
 
     private async void OnDeviceSelectorConfirmDeploy(object? sender, EventArgs e)
     {
         bool ok = await _workspace.ConfirmSshDeployAsync();
-        if (ok && !_workspace.IsDeviceSelectorOpen)
-        {
-            Focus();
-        }
-        else
-        {
-            DeviceSelectorOverlay.FocusInput();
-        }
+        if (ok && !_workspace.IsDeviceSelectorOpen) Focus();
+        else DeviceSelectorOverlay.FocusInput();
     }
 
     private void OnDeviceSelectorForgetDevice(object? sender, string deviceId)
@@ -473,14 +452,7 @@ public partial class MainWindow : Window
     private void OnModalCloseRequested(object? sender, EventArgs e)
     {
         _workspace.CloseActiveModal();
-        if (!_workspace.IsAnyModalOpen)
-        {
-            Focus();
-        }
-        else if (_workspace.IsDeviceSelectorOpen)
-        {
-            DeviceSelectorOverlay.FocusInput();
-        }
+        FocusActiveModalInput();
     }
 
     private void OnMinimizeClick(object sender, RoutedEventArgs e)

@@ -200,6 +200,22 @@ public sealed class SettingsStore : ISettingsStore
             ? loaded.CoreDisplayMode
             : CoreDisplayMode.Physical;
 
+        (double warmTemp, double hotTemp) = AppSettings.NormalizeThresholdPair(
+            loaded.WarmTempC,
+            loaded.HotTempC,
+            minVal: 30.0,
+            maxVal: 115.0,
+            defaultWarm: ThermalThresholdClassifier.WarmTempC,
+            defaultHot: ThermalThresholdClassifier.HotTempC);
+
+        (double warmLoad, double hotLoad) = AppSettings.NormalizeThresholdPair(
+            loaded.WarmLoadPercent,
+            loaded.HotLoadPercent,
+            minVal: 10.0,
+            maxVal: 100.0,
+            defaultWarm: ThermalThresholdClassifier.WarmLoadPercent,
+            defaultHot: ThermalThresholdClassifier.HotLoadPercent);
+
         return new AppSettings
         {
             WindowLeft = hasSavedPosition ? clamped.Left : null,
@@ -212,7 +228,33 @@ public sealed class SettingsStore : ISettingsStore
             SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(loaded.SavedRemoteDevices),
             WorkspaceLayout = loaded.WorkspaceLayout is not null
                 ? PaneWorkspaceEngine.Normalize(loaded.WorkspaceLayout)
-                : null
+                : null,
+            RestoreWorkspaceLayout = loaded.RestoreWorkspaceLayout,
+            LaunchOnStartup = loaded.LaunchOnStartup,
+            MinimizeToTray = loaded.MinimizeToTray,
+            ThemeId = Enum.IsDefined(loaded.ThemeId) ? loaded.ThemeId : ThemePresetId.ObsidianDark,
+            AccentId = Enum.IsDefined(loaded.AccentId) ? loaded.AccentId : AccentPresetId.Cyan,
+            UiScale = Enum.IsDefined(loaded.UiScale) ? loaded.UiScale : UiScalePreset.Standard,
+            ShowSparklineFill = loaded.ShowSparklineFill,
+            ShowHeatmapGlow = loaded.ShowHeatmapGlow,
+            TemperatureUnit = Enum.IsDefined(loaded.TemperatureUnit) ? loaded.TemperatureUnit : TemperatureUnit.Celsius,
+            NetworkUnit = Enum.IsDefined(loaded.NetworkUnit) ? loaded.NetworkUnit : NetworkUnit.BitsPerSecond,
+            HistoryWindowSeconds = AppSettings.NormalizeHistoryWindowSeconds(loaded.HistoryWindowSeconds),
+            WarmTempC = warmTemp,
+            HotTempC = hotTemp,
+            WarmLoadPercent = warmLoad,
+            HotLoadPercent = hotLoad,
+            HiddenTiles = AppSettings.NormalizeHiddenTiles(loaded.HiddenTiles),
+            NotificationsEnabled = loaded.NotificationsEnabled,
+            NotificationCooldownSeconds = AppSettings.NormalizeNotificationCooldownSeconds(loaded.NotificationCooldownSeconds),
+            NotifyOnThermalAlert = loaded.NotifyOnThermalAlert,
+            ThermalAlertTempC = AppSettings.NormalizeThermalAlertTempC(loaded.ThermalAlertTempC),
+            NotifyOnRemoteDisconnect = loaded.NotifyOnRemoteDisconnect,
+            NotifyOnAppUpdate = loaded.NotifyOnAppUpdate,
+            CustomShortcuts = AppSettings.NormalizeCustomShortcuts(loaded.CustomShortcuts),
+            AutoCheckUpdates = loaded.AutoCheckUpdates,
+            IncludePrereleases = loaded.IncludePrereleases,
+            RecentCommandIds = AppSettings.NormalizeRecentCommandIds(loaded.RecentCommandIds)
         };
     }
 
@@ -233,6 +275,22 @@ public sealed class SettingsStore : ISettingsStore
         double? safeLeft = source.WindowLeft is double l && double.IsFinite(l) ? l : null;
         double? safeTop = source.WindowTop is double t && double.IsFinite(t) ? t : null;
 
+        (double warmTemp, double hotTemp) = AppSettings.NormalizeThresholdPair(
+            source.WarmTempC,
+            source.HotTempC,
+            minVal: 30.0,
+            maxVal: 115.0,
+            defaultWarm: ThermalThresholdClassifier.WarmTempC,
+            defaultHot: ThermalThresholdClassifier.HotTempC);
+
+        (double warmLoad, double hotLoad) = AppSettings.NormalizeThresholdPair(
+            source.WarmLoadPercent,
+            source.HotLoadPercent,
+            minVal: 10.0,
+            maxVal: 100.0,
+            defaultWarm: ThermalThresholdClassifier.WarmLoadPercent,
+            defaultHot: ThermalThresholdClassifier.HotLoadPercent);
+
         return new AppSettings
         {
             WindowLeft = safeLeft,
@@ -245,7 +303,33 @@ public sealed class SettingsStore : ISettingsStore
             SavedRemoteDevices = AppSettings.NormalizeSavedRemoteDevices(source.SavedRemoteDevices),
             WorkspaceLayout = source.WorkspaceLayout is not null
                 ? PaneWorkspaceEngine.Normalize(source.WorkspaceLayout)
-                : null
+                : null,
+            RestoreWorkspaceLayout = source.RestoreWorkspaceLayout,
+            LaunchOnStartup = source.LaunchOnStartup,
+            MinimizeToTray = source.MinimizeToTray,
+            ThemeId = Enum.IsDefined(source.ThemeId) ? source.ThemeId : ThemePresetId.ObsidianDark,
+            AccentId = Enum.IsDefined(source.AccentId) ? source.AccentId : AccentPresetId.Cyan,
+            UiScale = Enum.IsDefined(source.UiScale) ? source.UiScale : UiScalePreset.Standard,
+            ShowSparklineFill = source.ShowSparklineFill,
+            ShowHeatmapGlow = source.ShowHeatmapGlow,
+            TemperatureUnit = Enum.IsDefined(source.TemperatureUnit) ? source.TemperatureUnit : TemperatureUnit.Celsius,
+            NetworkUnit = Enum.IsDefined(source.NetworkUnit) ? source.NetworkUnit : NetworkUnit.BitsPerSecond,
+            HistoryWindowSeconds = AppSettings.NormalizeHistoryWindowSeconds(source.HistoryWindowSeconds),
+            WarmTempC = warmTemp,
+            HotTempC = hotTemp,
+            WarmLoadPercent = warmLoad,
+            HotLoadPercent = hotLoad,
+            HiddenTiles = AppSettings.NormalizeHiddenTiles(source.HiddenTiles),
+            NotificationsEnabled = source.NotificationsEnabled,
+            NotificationCooldownSeconds = AppSettings.NormalizeNotificationCooldownSeconds(source.NotificationCooldownSeconds),
+            NotifyOnThermalAlert = source.NotifyOnThermalAlert,
+            ThermalAlertTempC = AppSettings.NormalizeThermalAlertTempC(source.ThermalAlertTempC),
+            NotifyOnRemoteDisconnect = source.NotifyOnRemoteDisconnect,
+            NotifyOnAppUpdate = source.NotifyOnAppUpdate,
+            CustomShortcuts = AppSettings.NormalizeCustomShortcuts(source.CustomShortcuts),
+            AutoCheckUpdates = source.AutoCheckUpdates,
+            IncludePrereleases = source.IncludePrereleases,
+            RecentCommandIds = AppSettings.NormalizeRecentCommandIds(source.RecentCommandIds)
         };
     }
 

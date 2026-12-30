@@ -180,15 +180,15 @@ public sealed class WorkspacePaneHost : Panel
         {
             DataContext = paneVm,
             BorderThickness = new Thickness(1),
-            Background = FindBrush("CanvasBrush", Brushes.Black),
             SnapsToDevicePixels = true
         };
+        outer.SetResourceReference(Border.BackgroundProperty, "CanvasBrush");
 
-        // Active focus accent border
+        // Active focus accent border (dynamic so theme/accent switches apply immediately)
         var borderStyle = new Style(typeof(Border));
-        borderStyle.Setters.Add(new Setter(Border.BorderBrushProperty, FindBrush("HairlineBorderBrush", Brushes.DimGray)));
+        borderStyle.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("HairlineBorderBrush")));
         var focusTrigger = new DataTrigger { Binding = new Binding(nameof(DevicePaneViewModel.IsFocused)), Value = true };
-        focusTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, FindBrush("SeverityNominalBrush", Brushes.DeepSkyBlue)));
+        focusTrigger.Setters.Add(new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("SeverityNominalBrush")));
         borderStyle.Triggers.Add(focusTrigger);
         outer.Style = borderStyle;
 
@@ -201,11 +201,11 @@ public sealed class WorkspacePaneHost : Panel
         // Slim 22px Obsidian Pane Header
         var header = new Border
         {
-            Background = FindBrush("SecondarySurfaceBrush", Brushes.Black),
-            BorderBrush = FindBrush("HairlineBorderBrush", Brushes.DimGray),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(7, 0, 4, 0)
         };
+        header.SetResourceReference(Border.BackgroundProperty, "SecondarySurfaceBrush");
+        header.SetResourceReference(Border.BorderBrushProperty, "HairlineBorderBrush");
         Grid.SetRow(header, 0);
 
         var dock = new DockPanel { LastChildFill = true };
@@ -222,13 +222,13 @@ public sealed class WorkspacePaneHost : Panel
             FontWeight = FontWeights.SemiBold,
             Padding = new Thickness(5, 0, 5, 0),
             Margin = new Thickness(0, 0, 5, 0),
-            Background = new SolidColorBrush(Color.FromArgb(0x24, 0xF5, 0x9E, 0x0B)),
-            BorderBrush = FindBrush("SeverityWarmBrush", Brushes.Orange),
             BorderThickness = new Thickness(1),
-            Foreground = FindBrush("SeverityWarmBrush", Brushes.Orange),
             ToolTip = "Update remote tessel-agent via SSH",
             Cursor = Cursors.Hand
         };
+        updateBtn.SetResourceReference(Control.BackgroundProperty, "WarmFillBrush");
+        updateBtn.SetResourceReference(Control.BorderBrushProperty, "SeverityWarmBrush");
+        updateBtn.SetResourceReference(Control.ForegroundProperty, "SeverityWarmBrush");
         updateBtn.SetBinding(VisibilityProperty, new Binding(nameof(DevicePaneViewModel.IsUpdateAvailable))
         {
             Converter = BoolToVisibilityConverter.Instance
@@ -249,13 +249,13 @@ public sealed class WorkspacePaneHost : Panel
             FontWeight = FontWeights.SemiBold,
             Padding = new Thickness(5, 0, 5, 0),
             Margin = new Thickness(0, 0, 5, 0),
-            Background = new SolidColorBrush(Color.FromArgb(0x24, 0xF4, 0x3F, 0x5E)),
-            BorderBrush = FindBrush("SeverityHotBrush", Brushes.IndianRed),
             BorderThickness = new Thickness(1),
-            Foreground = FindBrush("SeverityHotBrush", Brushes.IndianRed),
             ToolTip = "Re-verify TLS fingerprint and pairing token",
             Cursor = Cursors.Hand
         };
+        repairBtn.SetResourceReference(Control.BackgroundProperty, "HotFillBrush");
+        repairBtn.SetResourceReference(Control.BorderBrushProperty, "SeverityHotBrush");
+        repairBtn.SetResourceReference(Control.ForegroundProperty, "SeverityHotBrush");
         repairBtn.SetBinding(VisibilityProperty, new Binding(nameof(DevicePaneViewModel.NeedsRepair))
         {
             Converter = BoolToVisibilityConverter.Instance
@@ -275,9 +275,9 @@ public sealed class WorkspacePaneHost : Panel
             FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
             FontSize = 9.5,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 6, 0),
-            Foreground = FindBrush("SecondaryTextBrush", Brushes.LightGray)
+            Margin = new Thickness(0, 0, 6, 0)
         };
+        statusText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
         statusText.SetBinding(TextBlock.TextProperty, new Binding(nameof(DevicePaneViewModel.StatusBadgeText)));
         rightPanel.Children.Add(statusText);
 
@@ -289,10 +289,10 @@ public sealed class WorkspacePaneHost : Panel
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = FindBrush("MutedTextBrush", Brushes.Gray),
             ToolTip = "Maximize / Restore Pane (Ctrl+E)",
             Cursor = Cursors.Hand
         };
+        maxBtn.SetResourceReference(Control.ForegroundProperty, "MutedTextBrush");
         var maxStyle = new Style(typeof(Button));
         maxStyle.Setters.Add(new Setter(ContentControl.ContentProperty, "□"));
         var maxTrigger = new DataTrigger { Binding = new Binding(nameof(DevicePaneViewModel.IsMaximized)), Value = true };
@@ -316,10 +316,10 @@ public sealed class WorkspacePaneHost : Panel
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = FindBrush("MutedTextBrush", Brushes.Gray),
             ToolTip = "Close Pane (Ctrl+W)",
             Cursor = Cursors.Hand
         };
+        closeBtn.SetResourceReference(Control.ForegroundProperty, "MutedTextBrush");
         closeBtn.Click += (_, e) =>
         {
             e.Handled = true;
@@ -338,9 +338,9 @@ public sealed class WorkspacePaneHost : Panel
             VerticalAlignment = VerticalAlignment.Center
         };
         var dotStyle = new Style(typeof(Border));
-        dotStyle.Setters.Add(new Setter(Border.BackgroundProperty, FindBrush("SeverityNominalBrush", Brushes.DeepSkyBlue)));
+        dotStyle.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SeverityNominalBrush")));
         var dimDotTrigger = new DataTrigger { Binding = new Binding(nameof(DevicePaneViewModel.IsDimmed)), Value = true };
-        dimDotTrigger.Setters.Add(new Setter(Border.BackgroundProperty, FindBrush("SeverityWarmBrush", Brushes.Orange)));
+        dimDotTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SeverityWarmBrush")));
         dotStyle.Triggers.Add(dimDotTrigger);
         dot.Style = dotStyle;
         leftPanel.Children.Add(dot);
@@ -350,10 +350,10 @@ public sealed class WorkspacePaneHost : Panel
             FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
             FontSize = 10.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = FindBrush("PrimaryTextBrush", Brushes.White),
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
+        nameText.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
         nameText.SetBinding(TextBlock.TextProperty, new Binding(nameof(DevicePaneViewModel.DisplayName)));
         leftPanel.Children.Add(nameText);
 
@@ -361,10 +361,10 @@ public sealed class WorkspacePaneHost : Panel
         {
             FontFamily = TryFindResource("MonoFontFamily") as FontFamily ?? new FontFamily("Consolas"),
             FontSize = 9.5,
-            Foreground = FindBrush("MutedTextBrush", Brushes.Gray),
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(6, 0, 0, 0)
         };
+        osText.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
         osText.SetBinding(TextBlock.TextProperty, new Binding(nameof(DevicePaneViewModel.OsTag)));
         leftPanel.Children.Add(osText);
 
@@ -411,9 +411,9 @@ public sealed class WorkspacePaneHost : Panel
     {
         var splitter = new Border
         {
-            Background = FindBrush("HairlineBorderBrush", Brushes.DimGray),
             Cursor = axis == SplitAxis.Horizontal ? Cursors.SizeWE : Cursors.SizeNS
         };
+        splitter.SetResourceReference(Border.BackgroundProperty, "HairlineBorderBrush");
 
         splitter.MouseLeftButtonDown += (s, e) =>
         {
@@ -447,7 +447,4 @@ public sealed class WorkspacePaneHost : Panel
 
         return splitter;
     }
-
-    private Brush FindBrush(string key, Brush fallback) =>
-        TryFindResource(key) as Brush ?? fallback;
 }

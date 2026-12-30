@@ -45,7 +45,7 @@ public enum IntegratedGpuClassifier {
 /// temperatures are omitted instead of showing dead placeholders while exposed power is shown.
 public enum CoreTooltipFormatter {
     /// Formats a core/thread hover tooltip containing label, load, clock, and optional temperature/power.
-    public static func format(_ sample: CoreSample) -> String {
+    public static func format(_ sample: CoreSample, temperatureUnit: TemperatureUnit = .celsius) -> String {
         var parts: [String] = [
             sample.label,
             "Load: \(TelemetryFormatter.percent(sample.loadPercent))",
@@ -53,7 +53,7 @@ public enum CoreTooltipFormatter {
         ]
 
         if let temp = sample.temperatureC, temp.isFinite {
-            parts.append("Temp: \(TelemetryFormatter.temperature(temp))")
+            parts.append("Temp: \(TelemetryFormatter.temperature(temp, unit: temperatureUnit))")
         }
 
         if let power = sample.powerWatts, power.isFinite, power > 0.0 {

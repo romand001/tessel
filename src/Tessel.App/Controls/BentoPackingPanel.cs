@@ -29,6 +29,12 @@ public sealed class BentoPackingPanel : Panel
         typeof(BentoPackingPanel),
         new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
 
+    public static readonly DependencyProperty VisibleTilesProperty = DependencyProperty.Register(
+        nameof(VisibleTiles),
+        typeof(IReadOnlyCollection<DashboardTileId>),
+        typeof(BentoPackingPanel),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange));
+
     public static readonly DependencyProperty DensityTierProperty = DependencyProperty.RegisterAttached(
         "DensityTier",
         typeof(TileDensityTier),
@@ -57,6 +63,15 @@ public sealed class BentoPackingPanel : Panel
     {
         get => (bool)GetValue(AllowMiniStripProperty);
         set => SetValue(AllowMiniStripProperty, value);
+    }
+
+    /// <summary>
+    /// Optional explicit subset of visible tiles; when <see langword="null"/>, packs all 6 or 7 tiles per <see cref="IncludeNpu"/>.
+    /// </summary>
+    public IReadOnlyCollection<DashboardTileId>? VisibleTiles
+    {
+        get => (IReadOnlyCollection<DashboardTileId>?)GetValue(VisibleTilesProperty);
+        set => SetValue(VisibleTilesProperty, value);
     }
 
     /// <summary>
@@ -133,7 +148,7 @@ public sealed class BentoPackingPanel : Panel
             return new Size(w, h);
         }
 
-        BentoPackingPlan plan = BentoGridPackingSolver.Solve(w, h, IncludeNpu, AllowMiniStrip);
+        BentoPackingPlan plan = SolvePlan(w, h);
         SetDisposition(this, plan.Disposition);
 
         // Index resolved placements by tile ID for O(1) child lookup
@@ -184,7 +199,7 @@ public sealed class BentoPackingPanel : Panel
             return new Size(w, h);
         }
 
-        BentoPackingPlan plan = BentoGridPackingSolver.Solve(w, h, IncludeNpu, AllowMiniStrip);
+        BentoPackingPlan plan = SolvePlan(w, h);
         SetDisposition(this, plan.Disposition);
 
         var lookup = BuildPlacementLookup(plan.Placements);
@@ -206,6 +221,14 @@ public sealed class BentoPackingPanel : Panel
         }
 
         return new Size(w, h);
+    }
+
+    private BentoPackingPlan SolvePlan(double w, double h)
+    {
+        IReadOnlyCollection<DashboardTileId>? visible = VisibleTiles;
+        return visible is { Count: > 0 }
+            ? BentoGridPackingSolver.SolveVisible(w, h, visible, AllowMiniStrip)
+            : BentoGridPackingSolver.Solve(w, h, IncludeNpu, AllowMiniStrip);
     }
 
     private (double Width, double Height) ResolveMeasureBounds(Size availableSize)

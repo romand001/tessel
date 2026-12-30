@@ -5,13 +5,13 @@
              Focusable="True"
              PreviewKeyDown="OnModalPreviewKeyDown">
 
-    <Grid Background="{StaticResource ModalScrimBrush}"
+    <Grid Background="{DynamicResource ModalScrimBrush}"
           MouseLeftButtonDown="OnBackdropMouseDown">
         <Border MaxWidth="560"
                 Margin="16,44,16,16"
                 VerticalAlignment="Top"
-                Background="{StaticResource CardSurfaceBrush}"
-                BorderBrush="{StaticResource ActiveBorderBrush}"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
                 BorderThickness="1"
                 CornerRadius="8"
                 MouseLeftButtonDown="OnCardMouseDown">
@@ -25,7 +25,7 @@
                 <!-- Header: Process Name, PID / Parent PID, RUNNING/EXITED Badge -->
                 <Border Grid.Row="0"
                         Padding="14,12"
-                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,0,0,1">
                     <DockPanel>
                         <!-- Status Pill -->
@@ -37,11 +37,11 @@
                             <Border.Style>
                                 <Style TargetType="Border">
                                     <Setter Property="Background" Value="#1C38BDF8" />
-                                    <Setter Property="BorderBrush" Value="{StaticResource SeverityNominalBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsExited}" Value="True">
                                             <Setter Property="Background" Value="#24F43F5E" />
-                                            <Setter Property="BorderBrush" Value="{StaticResource SeverityHotBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource SeverityHotBrush}" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -52,10 +52,10 @@
                                        FontWeight="SemiBold">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{StaticResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsExited}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource SeverityHotBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SeverityHotBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -65,7 +65,7 @@
 
                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                             <Border Background="#1838BDF8"
-                                    BorderBrush="{StaticResource SeverityNominalBrush}"
+                                    BorderBrush="{DynamicResource SeverityNominalBrush}"
                                     BorderThickness="1"
                                     CornerRadius="3"
                                     Padding="6,1"
@@ -76,7 +76,7 @@
                                            FontFamily="{StaticResource MonoFontFamily}"
                                            FontSize="9.5"
                                            FontWeight="SemiBold"
-                                           Foreground="{StaticResource SeverityNominalBrush}" />
+                                           Foreground="{DynamicResource SeverityNominalBrush}" />
                             </Border>
                             <TextBlock Text="{Binding Name}"
                                        Style="{StaticResource BaseTextStyle}"
@@ -85,9 +85,9 @@
                             <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                                 <TextBlock Style="{StaticResource TabularMonoTextStyle}"
                                            FontSize="11.5"
-                                           Foreground="{StaticResource MutedTextBrush}">
-                                    <Run Text="PID " /><Run Text="{Binding PidText, Mode=OneWay}" Foreground="{StaticResource PrimaryTextBrush}" />
-                                    <Run Text="  •  Parent PID " /><Run Text="{Binding ParentPidText, Mode=OneWay}" Foreground="{StaticResource PrimaryTextBrush}" />
+                                           Foreground="{DynamicResource MutedTextBrush}">
+                                    <Run Text="PID " /><Run Text="{Binding PidText, Mode=OneWay}" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                    <Run Text="  •  Parent PID " /><Run Text="{Binding ParentPidText, Mode=OneWay}" Foreground="{DynamicResource PrimaryTextBrush}" />
                                 </TextBlock>
                             </StackPanel>
                         </StackPanel>
@@ -96,7 +96,7 @@
 
                 <!-- Read-Only Live Metrics Grid -->
                 <UniformGrid Grid.Row="1" Columns="2" Margin="14,12">
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
                         <StackPanel>
                             <TextBlock Text="CPU %" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding CpuText}"
@@ -108,7 +108,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
                         <StackPanel>
                             <TextBlock Text="GPU %" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding GpuText}"
@@ -119,7 +119,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
                         <StackPanel>
                             <TextBlock Text="WORKING SET" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding WorkingSetText}"
@@ -130,7 +130,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
                         <StackPanel>
                             <TextBlock Text="PRIVATE RAM" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding PrivateRamText}"
@@ -141,7 +141,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
                         <StackPanel>
                             <TextBlock Text="DISK I/O" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding DiskIoText}"
@@ -152,7 +152,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
                         <StackPanel>
                             <TextBlock Text="UPTIME" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding UptimeText}"
@@ -163,7 +163,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,0">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,0">
                         <StackPanel>
                             <TextBlock Text="THREADS" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding ThreadCountText}"
@@ -174,7 +174,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="{StaticResource CanvasBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,0">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,0">
                         <StackPanel>
                             <TextBlock Text="HANDLES" Style="{StaticResource MutedLabelStyle}" FontSize="10" />
                             <TextBlock Text="{Binding HandleCountText}"
@@ -188,8 +188,8 @@
 
                 <!-- Footer Hints (Strictly Read-Only) -->
                 <Border Grid.Row="2"
-                        Background="{StaticResource CanvasBrush}"
-                        BorderBrush="{StaticResource HairlineBorderBrush}"
+                        Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,1,0,0"
                         CornerRadius="0,0,8,8"
                         Padding="14,7">
