@@ -7,8 +7,8 @@
 - **Implementers:** Implementation & Test Engineer
 - **Independent Verifier:** Independent QA / Verification Engineer (Stage 4 Verifier Agent)
 - **Verification Status:** PASSED
-- **Windows Verification:** PASSED (cross-compiled all 6 solution projects including `Tessel.App` and `Tessel.App.Tests` with `-p:EnableWindowsTargeting=true -warnaserror`, 0 warnings / 0 errors; `Tessel.Core.Tests` 362/362 passed; live WPF STA execution of `Tessel.App.Tests` and elevated PawnIO/tray/Task-Scheduler runtime checks require a Windows 10/11 runner or physical host)
-- **macOS Verification:** PASSED (static code & Swift 5.9/6 type/actor/API audit across `TesselCore`, `TesselAppKit`, `TesselApp`, `TesselCoreTests`, and `TesselAppTests` with 3 compile errors and 1 UI-scale defect caught and verified fixed; `swift build` / `scripts/verify-macos.sh` runtime execution requires an Apple Silicon macOS runner or physical Mac)
+- **Windows Verification:** PASSED (GitHub Actions `windows-latest` job `163389522599` in run `52786812169`: `scripts/verify.ps1` passed — `dotnet build Tessel.sln -warnaserror` 0 warnings/0 errors, `Tessel.Core.Tests` 362/362 passed, live WPF STA `Tessel.App.Tests` 77/77 passed, `openspec validate --all --strict` 14/14 passed, Spec Process Gate passed)
+- **macOS Verification:** PASSED (GitHub Actions `macos-15` Apple Silicon job `163389523140` in run `52786812169`: `scripts/verify-macos.sh` passed — `Tessel` + `tessel-agent` built cleanly, `TesselCoreTests` + `TesselAppTests` 25/25 passed with 0 failures, and `scripts/package-macos.sh` packaged `Tessel.app`, `Tessel-macOS.zip`, and `Tessel-macOS.dmg`)
 - **Archive Status:** ARCHIVED (`openspec/changes/archive/2026-12-29-command-palette-and-settings`)
 
 ---
@@ -51,10 +51,15 @@ During initial Stage 4 audit, 6 defects were identified, held prior to sign-off,
 5. `src/Tessel.App/ViewModels/DashboardViewModel.cs` + `WorkspacePaneHost.cs` + `MainWindow.xaml`: Raised `OnPropertyChanged` on all `*Severity` properties in `ApplyPreferences` for immediate live accent/theme brush re-evaluation, migrated `WorkspacePaneHost` to `SetResourceReference`/`DynamicResourceExtension`, and applied `UiScaleFactor` `LayoutTransform` uniformly across single- and multi-pane surfaces.
 6. `macos/Sources/TesselAppKit/{ObsidianTheme.swift, WorkspaceViewModel.swift, CustomControls.swift, BentoGridView.swift}`: Wired `uiScaleFactor` into `ObsidianTheme.uiFont`/`monoFont` via `ThemeManager.shared.apply(...)` and passed explicit `showAreaFill: viewModel.showSparklineFill` to all 8 `SparklineView` instances.
 
+### GitHub Actions Triple-Platform CI Verification (Run [`52786812169`](https://github.com/romand001/tessel/actions/runs/52786812169), commit `7b296c0`)
+- **Windows Verify (`windows-latest`, job `163389522599`):** `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` **PASSED** — `0 Warning(s), 0 Error(s)`, `Tessel.Core.Tests` `362/362`, live WPF STA `Tessel.App.Tests` `77/77`, `openspec validate --all --strict` `14/14`, Spec Process Gate passed.
+- **macOS Verify (`macos-15-arm64`, job `163389523140`):** `bash scripts/verify-macos.sh` **PASSED** (`25/25` Swift Core + Conformance + App tests passed, `0` failures) and `bash scripts/package-macos.sh` produced `Tessel.app`, `Tessel-macOS.zip` (`1.5M`), and `Tessel-macOS.dmg` (`2.0M`).
+- **Linux Headless Agent Verify (`ubuntu-latest`, job `163389523166`):** `bash scripts/verify-linux-agent.sh` **PASSED** (`5/5` Rust tests + release build with `-D warnings`).
+- *(CI fixes from initial run `52786133140`: set explicit `Mode=OneWay` on `SettingsModal.xaml` `ProgressBar.Value` and replaced the `@MainActor` `NullTrayIconService()` default argument in `WorkspaceViewModel.swift` with an optional parameter.)*
+
 ### Environment & Platform Runner Constraints (Reported Honestly per `docs/SPEC_PROCESS.md`)
-- Verification ran on a Linux host equipped with `.NET 10 SDK`, `Node.js` (`openspec`), and `Rust/Cargo` (no Windows desktop session and no macOS `swift` toolchain locally).
-- **Windows STA runtime & elevated host checks**: All Windows WPF assemblies (`Tessel.App`, `Tessel.App.Tests`, `Tessel.Windows.Telemetry`) cross-compiled cleanly with `-p:EnableWindowsTargeting=true -warnaserror` (0 warnings, 0 errors), and all XAML bindings, `DynamicResource` references, and service DI contracts were audited; executing `tests/Tessel.App.Tests` in a live WPF STA dispatcher and verifying interactive `NotifyIcon`/Task Scheduler/`Setup.exe` behavior require a Windows 10/11 CI runner or physical Windows host.
-- **macOS Swift build/test & bare-metal checks**: `macos/Sources/{TesselCore,TesselAppKit,TesselApp}` and `macos/Tests/{TesselCoreTests,TesselAppTests}` plus `scripts/verify-macos.sh` were statically audited for Swift 5.9/6 syntax, argument labels, protocol conformances, `@MainActor`/`Sendable` isolation, and `Bundle.main.bundleIdentifier` guards; running `bash scripts/verify-macos.sh` (`swift build` + `swift test`) and interactive `NSStatusItem`/`UNUserNotificationCenter`/LaunchAgent/DMG checks require an Apple Silicon macOS CI runner (`macos-15`) or physical Mac.
+- All three automated CI verification suites (`windows-latest`, `macos-15-arm64`, `ubuntu-latest`) executed and passed completely on GitHub Actions run `52786812169`.
+- Bare-metal elevated Windows PawnIO/Task Scheduler/interactive tray sessions and physical Apple Silicon `UNUserNotificationCenter`/LaunchAgent/DMG interactive sessions remain manual user-run checks on physical hardware (CI runners execute non-elevated/virtualized without physical thermal sensors or interactive desktop notification centers).
 
 ---
 
