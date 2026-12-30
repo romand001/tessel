@@ -69,6 +69,20 @@ public static class ProcessQueryEngine
     };
 
     /// <summary>
+    /// Returns true for non-inspectable kernel idle placeholder entries
+    /// (such as Windows PID 0 "System Idle Process") that should be omitted from the process list.
+    /// </summary>
+    public static bool IsSystemIdleProcess(int pid, string? name) =>
+        pid <= 0 ||
+        string.Equals(name?.Trim(), "System Idle Process", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Returns true when <paramref name="process"/> is a non-inspectable kernel idle placeholder entry.
+    /// </summary>
+    public static bool IsSystemIdleProcess(ProcessMetricsSnapshot process) =>
+        IsSystemIdleProcess(process.Pid, process.Name);
+
+    /// <summary>
     /// Filters processes by case-insensitive name substring or PID prefix and sorts deterministically.
     /// </summary>
     public static IReadOnlyList<ProcessMetricsSnapshot> FilterAndSort(
@@ -78,10 +92,13 @@ public static class ProcessQueryEngine
     {
         string trimmed = (query ?? string.Empty).Trim();
 
+        // Always omit non-inspectable System Idle Process entries
+        IEnumerable<ProcessMetricsSnapshot> visible = processes.Where(p => !IsSystemIdleProcess(p));
+
         // Filter by name substring or PID prefix when a search query is provided
         IEnumerable<ProcessMetricsSnapshot> filtered = string.IsNullOrEmpty(trimmed)
-            ? processes
-            : processes.Where(p =>
+            ? visible
+            : visible.Where(p =>
                 p.Name.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
                 p.Pid.ToString().Contains(trimmed, StringComparison.Ordinal));
 

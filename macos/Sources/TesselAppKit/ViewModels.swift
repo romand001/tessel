@@ -194,8 +194,9 @@ public final class ProcessPickerViewModel: ObservableObject {
         defer { isLoading = false }
         do {
             let sampled = try await processProvider.sampleProcesses()
-            allProcesses = sampled
-            totalProcessCount = sampled.count
+            // Omit System Idle Process from both the visible list and total process count
+            allProcesses = sampled.filter { !ProcessQueryEngine.isSystemIdleProcess($0) }
+            totalProcessCount = allProcesses.count
             rebuildFilteredList()
         } catch {
             // Keep prior list cleanly on transient cancellation/sampling failure
