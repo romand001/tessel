@@ -163,11 +163,79 @@ public protocol RemoteAgentDeployerServing: AnyObject, Sendable {
     ) async -> RemoteDeployResult
 }
 
+/// Classified result of the initial `uname -s` SSH OS detection probe.
+public enum SshOsProbeOutcome: String, Equatable, Sendable {
+    case posix
+    case windows
+    case transportError
+}
+
 /// Pure helper building verified GitHub Release URLs, parsing `SHA256SUMS.txt` and `tessel-agent status`,
 /// and generating POSIX SSH install/update scripts and copyable one-liners.
 public enum RemoteAgentDeployer {
     public static let defaultReleaseRepo = "romand001/tessel"
     public static let defaultAppVersion = "0.2.0"
+
+    /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
+    /// Includes `-n` so OpenSSH never attempts to read from stdin in GUI/background processes.
+    public static func buildSshProbeArguments(sshPort: Int, userHost: String) -> [String] {
+        buildSshCommandArguments(sshPort: sshPort, userHost: userHost, disableStdin: true, remoteArgs: ["uname -s"])
+    }
+
+    /// Builds hardened OpenSSH arguments for executing a remote command with optional `-n` stdin redirect
+    /// and keepalive timeouts to prevent half-open hangs.
+    public static func buildSshCommandArguments(
+        sshPort: Int,
+        userHost: String,
+        disableStdin: Bool,
+        remoteArgs: [String]
+    ) -> [String] {
+        let clampedPort = (1...65535).contains(sshPort) ? sshPort : 22
+        var args: [String] = []
+        if disableStdin {
+            args.append("-n")
+        }
+        args.append(contentsOf: [
+            "-p", "\(clampedPort)",
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3",
+            userHost
+        ])
+        args.append(contentsOf: remoteArgs)
+        return args
+    }
+
+    /// Builds hardened OpenSSH `scp` arguments for uploading a local agent archive.
+    public static func buildScpUploadArguments(sshPort: Int, localArchivePath: String, remoteSpec: String) -> [String] {
+        let clampedPort = (1...65535).contains(sshPort) ? sshPort : 22
+        return [
+            "-P", "\(clampedPort)",
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3",
+            localArchivePath,
+            remoteSpec
+        ]
+    }
+
+    /// Classifies the outcome of the `uname -s` SSH OS probe into POSIX, Windows, or SSH transport failure.
+    public static func classifyOsProbeResult(exitCode: Int32, stdout: String, stderr _: String) -> SshOsProbeOutcome {
+        if exitCode < 0 || exitCode == 255 {
+            return .transportError
+        }
+        if exitCode == 0 && (
+            stdout.localizedCaseInsensitiveContains("Linux") ||
+            stdout.localizedCaseInsensitiveContains("Darwin")
+        ) {
+            return .posix
+        }
+        return .windows
+    }
 
     public static func buildReleaseAssetName(osKind: String, arch: String, version: String) -> String? {
         var cleanVer = version.trimmingCharacters(in: .whitespacesAndNewlines)

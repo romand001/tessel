@@ -893,4 +893,70 @@ final class TesselAppTests: XCTestCase {
 
         workspace.stopAll()
     }
+
+    @MainActor
+    func testCancelSshDeployCancelsInFlightTaskCleanly() async throws {
+        final class HangingDeployer: RemoteAgentDeployerServing, @unchecked Sendable {
+            private let lock = NSLock()
+            private var _wasCanceled = false
+            var wasCanceled: Bool { lock.lock(); defer { lock.unlock() }; return _wasCanceled }
+
+            func deployViaSsh(
+                request: RemoteDeployRequest,
+                onProgress: (@Sendable (String) -> Void)?
+            ) async -> RemoteDeployResult {
+                onProgress?("Detecting target OS on \(request.host) via SSH...")
+                do {
+                    try await Task.sleep(nanoseconds: 10_000_000_000)
+                } catch {
+                    lock.lock()
+                    _wasCanceled = true
+                    lock.unlock()
+                    return RemoteDeployResult(success: false, summary: "SSH deployment canceled.", status: nil, rawOutput: "")
+                }
+                return RemoteDeployResult(success: true, summary: "unexpected", status: nil, rawOutput: "")
+            }
+        }
+
+        let fixtureURL = try XCTUnwrap(MockSnapshotLoader.resolveFixtureURL(nameOrPath: "peak-npu-load"))
+        let fixture = try MockSnapshotLoader.load(from: fixtureURL)
+        let settings = InMemorySettingsStore(AppSettings(windowWidth: 1200, windowHeight: 800))
+        let deployer = HangingDeployer()
+
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settings,
+            autoStartPolling: false
+        )
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settings,
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: NullDeviceDiscoveryService(),
+            clientFactory: DefaultMacRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            deployerService: deployer,
+            appVersion: "0.2.0"
+        )
+
+        workspace.openDeviceSelector()
+        workspace.deviceSelector.beginDeployStep(host: "192.168.2.228", sshPort: 22, sshUsername: "darie")
+
+        let deployHandle = Task { await workspace.confirmSshDeploy() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(workspace.deviceSelector.isDeploying)
+
+        workspace.closeActiveModal()
+        let ok = await deployHandle.value
+        XCTAssertFalse(ok)
+        XCTAssertTrue(deployer.wasCanceled)
+        XCTAssertFalse(workspace.deviceSelector.isDeployMode)
+        XCTAssertFalse(workspace.deviceSelector.isDeploying)
+        XCTAssertEqual(workspace.deviceSelector.deployError, "")
+        XCTAssertTrue(localDash.settings.savedRemoteDevices.isEmpty)
+
+        workspace.stopAll()
+    }
 }

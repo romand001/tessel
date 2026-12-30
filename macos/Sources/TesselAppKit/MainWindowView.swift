@@ -61,6 +61,9 @@ public struct MainWindowView: View {
                             onConfirmDeploy: {
                                 Task { _ = await workspace.confirmSshDeploy() }
                             },
+                            onCancelDeploy: {
+                                workspace.cancelSshDeploy()
+                            },
                             onForgetDevice: { deviceId in
                                 workspace.forgetSavedRemoteDevice(deviceId)
                             },

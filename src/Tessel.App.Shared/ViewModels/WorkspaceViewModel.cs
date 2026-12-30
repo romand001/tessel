@@ -560,6 +560,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private bool _isSettingsOpen;
     private bool _isExplicitQuitRequested;
     private DevicePaneViewModel? _activeProcessPane;
+    private CancellationTokenSource? _activeDeployCts;
     private bool _disposed;
 
     public WorkspaceViewModel(
@@ -1019,7 +1020,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             }
             if (DeviceSelector.IsDeployMode)
             {
-                DeviceSelector.CancelDeployStep();
+                CancelSshDeploy();
                 return;
             }
             IsDeviceSelectorOpen = false;
@@ -1419,10 +1420,31 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Cancels any in-flight SSH deploy subprocess and exits deploy mode cleanly.
+    /// </summary>
+    public void CancelSshDeploy()
+    {
+        CancellationTokenSource? cts = _activeDeployCts;
+        _activeDeployCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
+
+        DeviceSelector.CancelDeployStep();
+    }
+
+    /// <summary>
     /// Executes the inline SSH install/update workflow and automatically pairs or reconnects the target device.
     /// </summary>
     public async Task<bool> ConfirmSshDeployAsync(CancellationToken ct = default)
     {
+        if (DeviceSelector.IsDeploying)
+        {
+            return false;
+        }
+
         string host = DeviceSelector.DeployHost.Trim();
         if (string.IsNullOrEmpty(host))
         {
@@ -1439,7 +1461,18 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         DeviceSelector.DeployError = string.Empty;
         DeviceSelector.DeployStatusMessage = $"Connecting to {host} via SSH...";
 
-        var progress = new Progress<string>(msg => _dispatchToUi(() => DeviceSelector.DeployStatusMessage = msg));
+        var deployCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        CancellationToken deployToken = deployCts.Token;
+        _activeDeployCts?.Dispose();
+        _activeDeployCts = deployCts;
+
+        var progress = new Progress<string>(msg => _dispatchToUi(() =>
+        {
+            if (ReferenceEquals(_activeDeployCts, deployCts) && !deployToken.IsCancellationRequested)
+            {
+                DeviceSelector.DeployStatusMessage = msg;
+            }
+        }));
         var req = new RemoteDeployRequest(
             Host: host,
             Username: DeviceSelector.DeployUsername.Trim(),
@@ -1450,8 +1483,29 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 ? null
                 : DeviceSelector.DeployLocalArchivePath.Trim());
 
-        RemoteDeployResult result = await _deployerService.DeployViaSshAsync(req, progress, ct);
-        DeviceSelector.IsDeploying = false;
+        RemoteDeployResult result;
+        try
+        {
+            result = await _deployerService.DeployViaSshAsync(req, progress, deployToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeDeployCts, deployCts))
+            {
+                _activeDeployCts = null;
+                DeviceSelector.IsDeploying = false;
+                deployCts.Dispose();
+            }
+        }
+
+        if (deployToken.IsCancellationRequested)
+        {
+            return false;
+        }
 
         if (!result.Success)
         {
@@ -1642,6 +1696,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        CancelSshDeploy();
 
         LocalDashboard.PropertyChanged -= OnLocalDashboardPropertyChanged;
         LocalDashboard.SnapshotApplied -= OnLocalSnapshotApplied;

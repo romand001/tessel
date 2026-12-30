@@ -44,6 +44,7 @@ public sealed class MultiPaneWorkspaceTests
     {
         public List<RemoteDeployRequest> Requests { get; } = new();
         public Func<RemoteDeployRequest, RemoteDeployResult>? Handler { get; set; }
+        public Func<RemoteDeployRequest, IProgress<string>?, CancellationToken, Task<RemoteDeployResult>>? AsyncHandler { get; set; }
 
         public Task<RemoteDeployResult> DeployViaSshAsync(
             RemoteDeployRequest request,
@@ -52,6 +53,10 @@ public sealed class MultiPaneWorkspaceTests
         {
             Requests.Add(request);
             progress?.Report($"Deploying to {request.Host}...");
+            if (AsyncHandler is not null)
+            {
+                return AsyncHandler(request, progress, ct);
+            }
             if (Handler is not null)
             {
                 return Task.FromResult(Handler(request));
@@ -528,6 +533,78 @@ public sealed class MultiPaneWorkspaceTests
             workspace.ForgetSavedRemoteDevice("remote:linux-ssh01");
             Assert.Null(creds.GetToken("remote:linux-ssh01"));
             Assert.DoesNotContain(workspace.Settings.SavedRemoteDevices, d => d.DeviceId == "remote:linux-ssh01");
+        });
+    }
+
+    [Fact]
+    public Task WorkspaceViewModel_CancelSshDeployCancelsInFlightDeploymentCleanly()
+    {
+        return StaTestHelper.RunAsync(async () =>
+        {
+            var settings = new InMemorySettingsStore(new AppSettings { WindowWidth = 1200, WindowHeight = 800 });
+            var creds = new InMemoryCredentialStore();
+            var discovery = new StubDiscoveryService();
+            var clientFactory = new StubClientFactory(() => new StubRemoteClient());
+            var localProc = new FakeProcessTelemetryProvider();
+            var startedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool tokenCanceled = false;
+
+            var deployer = new StubDeployerService
+            {
+                AsyncHandler = async (_, progress, ct) =>
+                {
+                    progress?.Report("Detecting target OS on darie@compute.local via SSH...");
+                    startedTcs.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        tokenCanceled = true;
+                        throw;
+                    }
+                    return new RemoteDeployResult(true, "unexpected", null, string.Empty);
+                }
+            };
+
+            using var localDashboard = new DashboardViewModel(new FakeTelemetryProvider(), localProc, settings, autoStartPolling: false);
+            await localDashboard.SampleOnceAsync();
+            using var workspace = new WorkspaceViewModel(
+                localDashboard,
+                localProc,
+                settings,
+                creds,
+                discovery,
+                clientFactory,
+                startDiscovery: false,
+                restoreSavedLayout: false,
+                dispatchToUi: a => a(),
+                deployerService: deployer,
+                appVersion: "0.2.0");
+
+            workspace.OpenDeviceSelector();
+            workspace.DeviceSelector.BeginDeployStep("192.168.2.228", sshPort: 22, sshUsername: "darie");
+
+            Task<bool> deployTask = workspace.ConfirmSshDeployAsync();
+            await startedTcs.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.True(workspace.DeviceSelector.IsDeploying);
+
+            // Second submit while already deploying is ignored
+            bool duplicate = await workspace.ConfirmSshDeployAsync();
+            Assert.False(duplicate);
+            Assert.Single(deployer.Requests);
+
+            // Canceling via CloseActiveModal cancels the in-flight deploy token and exits deploy mode cleanly
+            workspace.CloseActiveModal();
+            bool result = await deployTask.WaitAsync(TimeSpan.FromSeconds(2));
+
+            Assert.False(result);
+            Assert.True(tokenCanceled);
+            Assert.False(workspace.DeviceSelector.IsDeployMode);
+            Assert.False(workspace.DeviceSelector.IsDeploying);
+            Assert.Equal(string.Empty, workspace.DeviceSelector.DeployError);
+            Assert.Empty(workspace.Settings.SavedRemoteDevices);
         });
     }
 }
