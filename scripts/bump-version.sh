@@ -66,6 +66,7 @@ for csproj in (
     "src/Tessel.App/Tessel.App.csproj",
     "src/Tessel.Linux.App/Tessel.Linux.App.csproj",
     "src/Tessel.Agent/Tessel.Agent.csproj",
+    "src/Tessel.SensorService/Tessel.SensorService.csproj",
 ):
     replace_in_file(csproj, r"<Version>[^<]+</Version>", f"<Version>{new_ver}</Version>")
     replace_in_file(csproj, r"<FileVersion>[^<]+</FileVersion>", f"<FileVersion>{file_ver}</FileVersion>")

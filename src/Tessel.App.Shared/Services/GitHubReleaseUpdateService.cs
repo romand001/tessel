@@ -12,7 +12,7 @@ namespace Tessel.App.Services;
 /// </summary>
 public sealed class GitHubReleaseUpdateService : IAppUpdateService
 {
-    private readonly HttpClient _http;
+    private readonly Lazy<HttpClient> _http;
     private readonly Func<string, bool> _launchInstaller;
     private readonly string _repository;
     private readonly string _platformKey;
@@ -23,7 +23,10 @@ public sealed class GitHubReleaseUpdateService : IAppUpdateService
         string repository = ReleaseUpdateEvaluator.DefaultRepository,
         string? platformKey = null)
     {
-        _http = httpClient ?? CreateDefaultHttpClient();
+        // Defer HttpClient/SocketsHttpHandler creation off startup until an update check actually runs
+        _http = httpClient is not null
+            ? new Lazy<HttpClient>(() => httpClient)
+            : new Lazy<HttpClient>(CreateDefaultHttpClient);
         _launchInstaller = launchInstaller ?? LaunchVerifiedFile;
         _repository = repository;
         _platformKey = string.IsNullOrWhiteSpace(platformKey) ? ResolveDefaultPlatformKey() : platformKey;
@@ -60,7 +63,7 @@ public sealed class GitHubReleaseUpdateService : IAppUpdateService
         req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json");
         req.Headers.TryAddWithoutValidation("User-Agent", $"Tessel/{currentVersion}");
 
-        using HttpResponseMessage resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using HttpResponseMessage resp = await _http.Value.SendAsync(req, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
@@ -99,7 +102,7 @@ public sealed class GitHubReleaseUpdateService : IAppUpdateService
             using (var csReq = new HttpRequestMessage(HttpMethod.Get, updateInfo.ChecksumsDownloadUrl))
             {
                 csReq.Headers.TryAddWithoutValidation("User-Agent", $"Tessel/{updateInfo.CurrentVersion}");
-                using HttpResponseMessage csResp = await _http.SendAsync(csReq, ct).ConfigureAwait(false);
+                using HttpResponseMessage csResp = await _http.Value.SendAsync(csReq, ct).ConfigureAwait(false);
                 csResp.EnsureSuccessStatusCode();
                 checksumsText = await csResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             }
@@ -118,7 +121,7 @@ public sealed class GitHubReleaseUpdateService : IAppUpdateService
             using (var dlReq = new HttpRequestMessage(HttpMethod.Get, updateInfo.AssetDownloadUrl))
             {
                 dlReq.Headers.TryAddWithoutValidation("User-Agent", $"Tessel/{updateInfo.CurrentVersion}");
-                using HttpResponseMessage dlResp = await _http.SendAsync(dlReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using HttpResponseMessage dlResp = await _http.Value.SendAsync(dlReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 dlResp.EnsureSuccessStatusCode();
                 totalBytes = dlResp.Content.Headers.ContentLength;
 

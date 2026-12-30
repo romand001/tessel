@@ -47,49 +47,92 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
 
     private readonly object _sync = new();
     private readonly UpdateVisitor _visitor = new();
-    private Computer? _computer;
-    private volatile bool _opened;
+    private Computer? _primaryComputer;
+    private Computer? _secondaryComputer;
+    private volatile bool _primaryOpened;
+    private volatile bool _secondaryOpened;
     private int _bgInitStarted;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public LibreHardwareMonitorProvider(bool eagerInitialize = false)
     {
         if (eagerInitialize)
         {
-            TryInitializeComputer();
+            TryInitializePrimaryComputer();
+            TryInitializeSecondaryComputer();
         }
     }
 
     /// <summary>
-    /// Raised once background hardware initialization finishes and sensors are ready to sample.
+    /// Raised once Phase 1 (CPU + GPU) or Phase 2 (Motherboard + Storage + Battery + Controller)
+    /// background hardware initialization finishes and sensors are ready to sample.
     /// </summary>
     public event EventHandler? SensorsReady;
 
     /// <summary>
-    /// True once the underlying PawnIO / LibreHardwareMonitor handle has finished opening.
+    /// True once at least Phase 1 (CPU + GPU) of the underlying PawnIO / LibreHardwareMonitor handle has opened.
     /// </summary>
-    public bool IsReady => _opened && !_disposed;
+    public bool IsReady => _primaryOpened && !_disposed;
 
     /// <summary>
-    /// Begins opening the hardware monitor on a background thread without blocking startup.
-    /// Safe to invoke repeatedly.
+    /// True once Phase 2 (Motherboard + Storage + Battery + Controller) has also finished opening.
+    /// </summary>
+    public bool IsSecondaryReady => _secondaryOpened && !_disposed;
+
+    /// <summary>
+    /// Begins opening hardware sensors in two background phases without blocking startup:
+    /// Phase 1 opens CPU + GPU first so core temps/watts/VRAM stream rapidly; Phase 2 opens
+    /// Motherboard + Storage + Battery + Controller afterward. Safe to invoke repeatedly.
     /// </summary>
     public void StartBackgroundInitialize()
     {
-        if (_disposed || _opened) return;
+        if (_disposed || (_primaryOpened && _secondaryOpened)) return;
         if (Interlocked.CompareExchange(ref _bgInitStarted, 1, 0) != 0) return;
 
         _ = Task.Run(() =>
         {
-            bool newlyOpened = false;
+            // Phase 1: Fast core sensors (CPU + GPU)
+            bool primaryReady = false;
             lock (_sync)
             {
-                if (_disposed || _opened) return;
-                TryInitializeComputer();
-                newlyOpened = _opened;
+                if (_disposed) return;
+                if (!_primaryOpened)
+                {
+                    TryInitializePrimaryComputer();
+                }
+                primaryReady = _primaryOpened;
             }
 
-            if (newlyOpened && !_disposed)
+            if (_disposed)
+            {
+                CloseAllComputersSafe();
+                return;
+            }
+
+            if (primaryReady)
+            {
+                SensorsReady?.Invoke(this, EventArgs.Empty);
+            }
+
+            // Phase 2: Secondary board, storage SMART/NVMe, battery, and fan controllers
+            bool secondaryReady = false;
+            lock (_sync)
+            {
+                if (_disposed) return;
+                if (!_secondaryOpened)
+                {
+                    TryInitializeSecondaryComputer();
+                }
+                secondaryReady = _secondaryOpened;
+            }
+
+            if (_disposed)
+            {
+                CloseAllComputersSafe();
+                return;
+            }
+
+            if (secondaryReady)
             {
                 SensorsReady?.Invoke(this, EventArgs.Empty);
             }
@@ -97,7 +140,7 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
     }
 
     /// <summary>
-    /// Samples sensors immediately if already initialized; otherwise kicks off background
+    /// Samples sensors immediately if already initialized; otherwise kicks off two-phase background
     /// initialization and returns an empty snapshot so first paint and fast OS telemetry never block.
     /// </summary>
     public LibreHardwareSnapshot SampleNonBlocking()
@@ -107,13 +150,31 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
             return EmptySnapshot();
         }
 
-        if (!_opened)
+        if (!_primaryOpened)
         {
             StartBackgroundInitialize();
             return EmptySnapshot();
         }
 
-        return Sample();
+        // Non-blocking lock acquisition avoids stalling telemetry ticks while Phase 2 opens in the background
+        if (!Monitor.TryEnter(_sync, 0))
+        {
+            return EmptySnapshot();
+        }
+
+        try
+        {
+            if (_disposed)
+            {
+                return EmptySnapshot();
+            }
+
+            return RefreshAndExtractLocked();
+        }
+        finally
+        {
+            Monitor.Exit(_sync);
+        }
     }
 
     /// <summary>
@@ -129,68 +190,113 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
                 return EmptySnapshot();
             }
 
-            if (!_opened)
+            if (!_primaryOpened)
             {
-                TryInitializeComputer();
+                TryInitializePrimaryComputer();
             }
 
-            if (_computer is null || !_opened)
+            if (!_secondaryOpened)
             {
-                return EmptySnapshot();
+                TryInitializeSecondaryComputer();
             }
 
-            // Refresh all hardware nodes defensively so one restricted sensor does not block others
-            try
-            {
-                _computer.Accept(_visitor);
-            }
-            catch
-            {
-                // Partial updates may still hold valid sensor values
-            }
-
-            return ExtractSnapshot(_computer);
+            return RefreshAndExtractLocked();
         }
     }
 
+    /// <summary>
+    /// Signals disposal immediately without blocking the caller on an in-flight <c>Computer.Open()</c>.
+    /// </summary>
     public void Dispose()
     {
-        lock (_sync)
+        if (_disposed)
         {
-            if (_disposed)
+            return;
+        }
+
+        _disposed = true;
+        _primaryOpened = false;
+        _secondaryOpened = false;
+
+        // Close immediately if uncontended; otherwise the active background init task closes on exit
+        if (Monitor.TryEnter(_sync, 0))
+        {
+            try
             {
-                return;
+                CloseComputersLocked();
             }
-
-            _disposed = true;
-            _opened = false;
-
-            if (_computer is not null)
+            finally
             {
-                try
-                {
-                    _computer.Close();
-                }
-                catch
-                {
-                    // Ignore driver teardown errors during shutdown
-                }
-
-                _computer = null;
+                Monitor.Exit(_sync);
             }
         }
     }
 
-    private void TryInitializeComputer()
+    private LibreHardwareSnapshot RefreshAndExtractLocked()
+    {
+        if (_primaryComputer is null && _secondaryComputer is null)
+        {
+            return EmptySnapshot();
+        }
+
+        var combined = new List<IHardware>();
+
+        if (_primaryComputer is not null && _primaryOpened)
+        {
+            try { _primaryComputer.Accept(_visitor); } catch { /* partial reads remain valid */ }
+            try { combined.AddRange(_primaryComputer.Hardware); } catch { /* ignore */ }
+        }
+
+        if (_secondaryComputer is not null && _secondaryOpened)
+        {
+            try { _secondaryComputer.Accept(_visitor); } catch { /* partial reads remain valid */ }
+            try { combined.AddRange(_secondaryComputer.Hardware); } catch { /* ignore */ }
+        }
+
+        return combined.Count > 0 ? ExtractSnapshotFromHardware(combined) : EmptySnapshot();
+    }
+
+    private void TryInitializePrimaryComputer()
     {
         try
         {
-            // Only enable hardware groups actually extracted by ExtractSnapshotFromHardware
-            // (Memory and Network are sourced from native Win32/IPHelper APIs and ignored here)
             var computer = new Computer
             {
                 IsCpuEnabled = true,
                 IsGpuEnabled = true,
+                IsMemoryEnabled = false,
+                IsMotherboardEnabled = false,
+                IsControllerEnabled = false,
+                IsStorageEnabled = false,
+                IsNetworkEnabled = false,
+                IsBatteryEnabled = false
+            };
+
+            computer.Open();
+            if (_disposed)
+            {
+                try { computer.Close(); } catch { /* ignore */ }
+                return;
+            }
+
+            _primaryComputer = computer;
+            _primaryOpened = true;
+        }
+        catch
+        {
+            _primaryComputer = null;
+            _primaryOpened = false;
+        }
+    }
+
+    private void TryInitializeSecondaryComputer()
+    {
+        try
+        {
+            var computer = new Computer
+            {
+                IsCpuEnabled = false,
+                IsGpuEnabled = false,
                 IsMemoryEnabled = false,
                 IsMotherboardEnabled = true,
                 IsControllerEnabled = true,
@@ -200,29 +306,43 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
             };
 
             computer.Open();
-            _computer = computer;
-            _opened = true;
+            if (_disposed)
+            {
+                try { computer.Close(); } catch { /* ignore */ }
+                return;
+            }
+
+            _secondaryComputer = computer;
+            _secondaryOpened = true;
         }
         catch
         {
-            _computer = null;
-            _opened = false;
+            _secondaryComputer = null;
+            _secondaryOpened = false;
         }
     }
 
-    private static LibreHardwareSnapshot ExtractSnapshot(Computer computer)
+    private void CloseAllComputersSafe()
     {
-        IList<IHardware> hardwareList;
-        try
+        lock (_sync)
         {
-            hardwareList = computer.Hardware;
+            CloseComputersLocked();
         }
-        catch
+    }
+
+    private void CloseComputersLocked()
+    {
+        if (_primaryComputer is not null)
         {
-            return EmptySnapshot();
+            try { _primaryComputer.Close(); } catch { /* ignore teardown errors */ }
+            _primaryComputer = null;
         }
 
-        return ExtractSnapshotFromHardware(hardwareList);
+        if (_secondaryComputer is not null)
+        {
+            try { _secondaryComputer.Close(); } catch { /* ignore teardown errors */ }
+            _secondaryComputer = null;
+        }
     }
 
     /// <summary>
@@ -986,7 +1106,7 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private static LibreHardwareSnapshot EmptySnapshot() => new(
+    public static LibreHardwareSnapshot EmptySnapshot() => new(
         HasHardwareSensors: false,
         CpuName: null,
         CpuPackageTempC: null,

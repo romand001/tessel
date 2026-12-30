@@ -36,6 +36,786 @@
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Margin" Value="0,10,0,4" />
         </Style>
+
+        <!-- Lazily materialized per-tab templates (eliminates 140ms all-6-tabs construction hitch) -->
+
+        <!-- 1. GENERAL TAB -->
+        <DataTemplate x:Key="GeneralTabTemplate">
+            <StackPanel>
+                <TextBlock Text="General" Style="{StaticResource SettingsSectionHeadingStyle}" />
+
+                <TextBlock Text="SAMPLING CADENCE" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="0.5s (Fast)" Command="{Binding SetCadenceCommand}" CommandParameter="500">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFastCadence}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="1s (Default)" Command="{Binding SetCadenceCommand}" CommandParameter="1000">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDefaultCadence}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="2s (Slow)" Command="{Binding SetCadenceCommand}" CommandParameter="2000">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSlowCadence}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="WINDOW &amp; LIFECYCLE" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding AlwaysOnTop}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Always on Top" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Float window above other applications" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding RestoreWorkspaceLayout}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Restore workspace layout on launch" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Reopen multi-pane splits and remote tabs automatically" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding LaunchOnStartup}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Launch Tessel on system startup" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Register Tessel in your Windows user logon startup (zero UAC)" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <TextBlock Text="{Binding StartupStatusMessage}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="12,0,12,8"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding HasStartupStatusMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding MinimizeToTray}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Minimize to System Tray" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Clicking Close hides to tray; quit via Tray or TESSEL menu" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <!-- Windows Local Hardware Sensor Service Status & Actions -->
+                <StackPanel Visibility="{Binding ShowSensorServiceSection, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                    <TextBlock Text="HARDWARE SENSOR SERVICE" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                    <Border Style="{StaticResource SettingsGroupCardStyle}" Padding="12,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding SensorServiceStatusText}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource SeverityNominalBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="Tessel Sensor Service" Style="{StaticResource SettingTitleTextStyle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="Provides instant PawnIO CPU/GPU/SSD temperatures, wattage, and fan speeds without UAC prompts on launch."
+                                       Style="{StaticResource SettingDescriptionTextStyle}"
+                                       Margin="0,0,0,8" />
+                            <WrapPanel>
+                                <Button Content="{Binding InstallOrStartSensorServiceLabel}"
+                                        Command="{Binding InstallOrStartSensorServiceCommand}"
+                                        Visibility="{Binding CanInstallOrStartSensorService, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}"
+                                        Style="{StaticResource SettingsOptionButtonStyle}"
+                                        BorderBrush="{DynamicResource SeverityNominalBrush}"
+                                        Foreground="{DynamicResource SeverityNominalBrush}" />
+                                <Button Content="Restart as Administrator"
+                                        Command="{Binding RestartElevatedCommand}"
+                                        Visibility="{Binding CanRestartElevated, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}"
+                                        Style="{StaticResource SettingsOptionButtonStyle}" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding SensorServiceFeedback}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,2,0,0"
+                                       Visibility="{Binding HasSensorServiceFeedback, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <TextBlock Text="RESET" Style="{StaticResource SettingsLabelStyle}" Margin="0,18,0,6" />
+                <Button Content="Reset All Settings to Defaults"
+                        Command="{Binding ResetAllSettingsCommand}"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource SettingsOptionButtonStyle}"
+                        BorderBrush="{DynamicResource SeverityHotBrush}"
+                        Foreground="{DynamicResource SeverityHotBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 2. APPEARANCE TAB -->
+        <DataTemplate x:Key="AppearanceTabTemplate">
+            <StackPanel>
+                <TextBlock Text="Appearance" Style="{StaticResource SettingsSectionHeadingStyle}" />
+
+                <TextBlock Text="THEME PRESET" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Obsidian Dark" Command="{Binding SetThemeCommand}" CommandParameter="ObsidianDark">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsObsidianDark}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Midnight Slate" Command="{Binding SetThemeCommand}" CommandParameter="MidnightSlate">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsMidnightSlate}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Daylight Light" Command="{Binding SetThemeCommand}" CommandParameter="DaylightLight">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDaylightLight}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="High Contrast" Command="{Binding SetThemeCommand}" CommandParameter="HighContrast">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHighContrast}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="ACCENT COLOR" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Cyan" Command="{Binding SetAccentCommand}" CommandParameter="Cyan">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAccentCyan}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Indigo" Command="{Binding SetAccentCommand}" CommandParameter="Indigo">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAccentIndigo}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Emerald" Command="{Binding SetAccentCommand}" CommandParameter="Emerald">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAccentEmerald}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Amber" Command="{Binding SetAccentCommand}" CommandParameter="Amber">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAccentAmber}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Rose" Command="{Binding SetAccentCommand}" CommandParameter="Rose">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAccentRose}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="UI SCALE / DENSITY" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Compact (90%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Compact">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsScaleCompact}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Standard (100%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Standard">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsScaleStandard}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Comfortable (110%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Comfortable">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsScaleComfortable}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="VISUAL EFFECTS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding ShowSparklineFill}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Translucent sparkline area fill" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Shade the region beneath telemetry history curves" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding ShowHeatmapGlow}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Silicon Die peak luminance glow" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Highlight hot CPU cores with a luminous edge aura" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 3. TELEMETRY TAB -->
+        <DataTemplate x:Key="TelemetryTabTemplate">
+            <StackPanel>
+                <TextBlock Text="Telemetry &amp; Units" Style="{StaticResource SettingsSectionHeadingStyle}" />
+
+                <TextBlock Text="TEMPERATURE UNIT" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Celsius (°C)" Command="{Binding SetTempUnitCommand}" CommandParameter="Celsius">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCelsius}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Fahrenheit (°F)" Command="{Binding SetTempUnitCommand}" CommandParameter="Fahrenheit">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFahrenheit}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="NETWORK THROUGHPUT UNIT" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Bits/sec (Mbps)" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BitsPerSecond">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsNetworkBits}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Bytes/sec (MB/s)" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BytesPerSecond">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsNetworkBytes}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="SPARKLINE HISTORY WINDOW" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="30s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="30">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHistory30s}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="60s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="60">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHistory60s}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="120s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="120">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHistory120s}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="300s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="300">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsHistory300s}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="CPU CORE MATRIX DEFAULT" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Physical Cores" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Physical">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsPhysicalCores}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Logical Threads" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Logical">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLogicalThreads}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
+
+                <TextBlock Text="SEVERITY THRESHOLDS (WARM / HOT)" Style="{StaticResource SettingsLabelStyle}" />
+                <Grid Margin="0,2,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="70" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Temp Warm (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="Temp Hot (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="3" Text="{Binding HotTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
+                </Grid>
+                <Grid Margin="0,2,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="70" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Load Warm (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="Load Hot (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
+                </Grid>
+
+                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                <WrapPanel>
+                    <ToggleButton Content="CPU" IsChecked="{Binding ShowCpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="GPU" IsChecked="{Binding ShowGpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="Memory" IsChecked="{Binding ShowMemoryTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="Storage" IsChecked="{Binding ShowStorageTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="Network" IsChecked="{Binding ShowNetworkTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                    <ToggleButton Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding TileGuardMessage}"
+                           FontSize="11"
+                           Foreground="{DynamicResource SeverityWarmBrush}"
+                           Visibility="{Binding HasTileGuardMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 4. NOTIFICATIONS TAB -->
+        <DataTemplate x:Key="NotificationsTabTemplate">
+            <StackPanel>
+                <TextBlock Text="OS-Native Notifications" Style="{StaticResource SettingsSectionHeadingStyle}" />
+                <TextBlock Text="Alerts are delivered via native Windows system notifications so your telemetry grid stays uncluttered."
+                           FontSize="11.5"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                    <ToggleButton IsChecked="{Binding NotificationsEnabled}"
+                                  Style="{StaticResource ObsidianToggleSwitchStyle}">
+                        <StackPanel>
+                            <TextBlock Text="Enable OS-native notifications" Style="{StaticResource SettingTitleTextStyle}" />
+                            <TextBlock Text="Master switch for desktop alert delivery" Style="{StaticResource SettingDescriptionTextStyle}" />
+                        </StackPanel>
+                    </ToggleButton>
+                </Border>
+
+                <TextBlock Text="ALERT TRIGGERS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding NotifyOnThermalAlert}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Thermal threshold alert" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Notify when CPU or GPU temperature reaches the threshold below" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Grid Margin="12,0,12,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Thermal alert threshold (°C)" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                            <TextBox Grid.Column="1" Text="{Binding ThermalAlertTempC, UpdateSourceTrigger=LostFocus}" Width="68" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
+                        </Grid>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding NotifyOnRemoteDisconnect}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Remote device disconnect" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Notify when a connected remote agent drops offline" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding NotifyOnAppUpdate}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="App update available" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Notify when a newer verified Tessel release is found" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="COOLDOWN" Style="{StaticResource SettingsLabelStyle}" />
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
+                    <TextBlock Text="Minimum seconds between repeated alerts:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding NotificationCooldownSeconds, UpdateSourceTrigger=LostFocus}" Width="70" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
+                </StackPanel>
+
+                <Button Content="Send Test Notification"
+                        Command="{Binding SendTestNotificationCommand}"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource SettingsOptionButtonStyle}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 5. SHORTCUTS TAB -->
+        <DataTemplate x:Key="ShortcutsTabTemplate">
+            <StackPanel>
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Keyboard Shortcuts" Style="{StaticResource SettingsSectionHeadingStyle}" Margin="0" VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="Reset All Defaults"
+                            Command="{Binding ResetAllShortcutsCommand}"
+                            Style="{StaticResource SettingsOptionButtonStyle}"
+                            Margin="0" />
+                </Grid>
+
+                <TextBox Text="{Binding ShortcutSearchText, UpdateSourceTrigger=PropertyChanged}"
+                         Style="{StaticResource ObsidianTextBoxStyle}"
+                         FontSize="12"
+                         Padding="8,5"
+                         Margin="0,0,0,8" />
+
+                <TextBlock Text="Click any shortcut button to record a new keybinding. Press Esc to cancel recording, or Backspace/Delete to unbind."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,6" />
+
+                <Border Background="{DynamicResource HotFillBrush}"
+                        BorderBrush="{DynamicResource SeverityHotBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="8,5"
+                        Margin="0,0,0,8"
+                        Visibility="{Binding HasShortcutConflictWarning, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                    <TextBlock Text="{Binding ShortcutConflictWarning}"
+                               Foreground="{DynamicResource SeverityHotBrush}"
+                               FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding ShortcutRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type svm:ShortcutRowViewModel}">
+                            <Border BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="4,6">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}"
+                                                   Style="{StaticResource BaseTextStyle}"
+                                                   FontSize="12" />
+                                        <TextBlock Text="{Binding Category}"
+                                                   FontSize="10"
+                                                   Foreground="{DynamicResource MutedTextBrush}" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Command="{Binding DataContext.BeginRecordShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding CommandId}"
+                                            Margin="8,0,4,0"
+                                            Padding="8,3"
+                                            FontFamily="{StaticResource MonoFontFamily}"
+                                            FontSize="10.5">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                                <Setter Property="Content" Value="{Binding ChordDisplay}" />
+                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                                        <Setter Property="Content" Value="Press keys…" />
+                                                        <Setter Property="Background" Value="{DynamicResource NominalFillBrush}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+
+                                    <Button Grid.Column="2"
+                                            Content="↺"
+                                            ToolTip="Reset shortcut to default"
+                                            Command="{Binding DataContext.ResetShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding CommandId}"
+                                            Padding="6,3"
+                                            Style="{StaticResource PillToggleButtonStyle}"
+                                            Visibility="{Binding IsCustom, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 6. UPDATES & ABOUT TAB -->
+        <DataTemplate x:Key="UpdatesAboutTabTemplate">
+            <StackPanel>
+                <TextBlock Text="Updates &amp; About" Style="{StaticResource SettingsSectionHeadingStyle}" />
+
+                <Border Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12,10"
+                        Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock FontFamily="{StaticResource MonoFontFamily}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}">
+                            <Run Text="TESSEL v" /><Run Text="{Binding AppVersion, Mode=OneWay}" />
+                        </TextBlock>
+                        <TextBlock Text="{Binding PlatformSummary}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding AutoCheckUpdates}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Check for updates on launch" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Query GitHub Releases in the background when Tessel starts" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                        <ToggleButton IsChecked="{Binding IncludePrereleases}"
+                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                            <StackPanel>
+                                <TextBlock Text="Include prerelease builds" Style="{StaticResource SettingTitleTextStyle}" />
+                                <TextBlock Text="Opt in to beta and release-candidate builds" Style="{StaticResource SettingDescriptionTextStyle}" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding UpdateStatusText}"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,6" />
+
+                <ProgressBar Value="{Binding DownloadProgressFraction, Mode=OneWay}"
+                             Minimum="0"
+                             Maximum="1"
+                             Height="5"
+                             Margin="0,0,0,8"
+                             Foreground="{DynamicResource SeverityNominalBrush}"
+                             Background="{DynamicResource SecondarySurfaceBrush}"
+                             Visibility="{Binding IsDownloadingUpdate, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
+                <WrapPanel Margin="0,2,0,10">
+                    <Button Content="Check for Updates"
+                            Command="{Binding CheckForUpdatesCommand}"
+                            IsEnabled="{Binding IsCheckingUpdates, Converter={x:Static vm:InvertBoolConverter.Instance}}"
+                            Style="{StaticResource SettingsOptionButtonStyle}" />
+                    <Button Content="Download, Verify SHA-256 &amp; Install"
+                            Command="{Binding DownloadInstallUpdateCommand}"
+                            Visibility="{Binding CanDownloadUpdate, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}"
+                            Style="{StaticResource SettingsOptionButtonStyle}"
+                            BorderBrush="{DynamicResource SeverityNominalBrush}"
+                            Foreground="{DynamicResource SeverityNominalBrush}" />
+                    <Button Content="Open GitHub Releases"
+                            Command="{Binding OpenReleasePageCommand}"
+                            Style="{StaticResource SettingsOptionButtonStyle}" />
+                </WrapPanel>
+
+                <Border Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        Padding="10,8"
+                        Margin="0,0,0,12"
+                        MaxHeight="130"
+                        Visibility="{Binding HasReleaseNotes, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding ReleaseNotesPreview}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </Border>
+
+                <TextBlock Text="MAINTENANCE &amp; DIAGNOSTICS" Style="{StaticResource SettingsLabelStyle}" />
+                <WrapPanel>
+                    <Button Content="Restart Tessel" Command="{Binding RestartAppCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
+                    <Button Content="Open Settings Folder" Command="{Binding OpenSettingsFolderCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
+                    <Button Content="Copy Diagnostics" Command="{Binding CopyDiagnosticsCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
+                </WrapPanel>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid Background="{DynamicResource ModalScrimBrush}"
@@ -88,7 +868,7 @@
                     </Grid>
                 </Border>
 
-                <!-- Body: Vertical Left Tab Rail + Scrollable Content -->
+                <!-- Body: Vertical Left Tab Rail + Lazily Materialized Active Tab Content -->
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="170" />
@@ -207,738 +987,12 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Active Tab Panel -->
+                    <!-- Active Tab Panel (lazily materialized & cached per SettingsTabId) -->
                     <ScrollViewer Grid.Column="1"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Padding="18,14">
-                        <Grid>
-                            <!-- 1. GENERAL -->
-                            <StackPanel Visibility="{Binding IsGeneralTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <TextBlock Text="General" Style="{StaticResource SettingsSectionHeadingStyle}" />
-
-                                <TextBlock Text="SAMPLING CADENCE" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="0.5s (Fast)" Command="{Binding SetCadenceCommand}" CommandParameter="500">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsFastCadence}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="1s (Default)" Command="{Binding SetCadenceCommand}" CommandParameter="1000">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsDefaultCadence}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="2s (Slow)" Command="{Binding SetCadenceCommand}" CommandParameter="2000">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsSlowCadence}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="WINDOW &amp; LIFECYCLE" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
-                                <Border Style="{StaticResource SettingsGroupCardStyle}">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding AlwaysOnTop}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Always on Top" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Float window above other applications" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding RestoreWorkspaceLayout}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Restore workspace layout on launch" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Reopen multi-pane splits and remote tabs automatically" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding LaunchOnStartup}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Launch Tessel on system startup" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Register an elevated Windows logon scheduled task" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <TextBlock Text="{Binding StartupStatusMessage}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource MutedTextBrush}"
-                                                   Margin="12,0,12,8"
-                                                   TextWrapping="Wrap"
-                                                   Visibility="{Binding HasStartupStatusMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding MinimizeToTray}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Minimize to System Tray" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Clicking Close hides to tray; quit via Tray or TESSEL menu" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="RESET" Style="{StaticResource SettingsLabelStyle}" Margin="0,18,0,6" />
-                                <Button Content="Reset All Settings to Defaults"
-                                        Command="{Binding ResetAllSettingsCommand}"
-                                        HorizontalAlignment="Left"
-                                        Style="{StaticResource SettingsOptionButtonStyle}"
-                                        BorderBrush="{DynamicResource SeverityHotBrush}"
-                                        Foreground="{DynamicResource SeverityHotBrush}" />
-                            </StackPanel>
-
-                            <!-- 2. APPEARANCE -->
-                            <StackPanel Visibility="{Binding IsAppearanceTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <TextBlock Text="Appearance" Style="{StaticResource SettingsSectionHeadingStyle}" />
-
-                                <TextBlock Text="THEME PRESET" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Obsidian Dark" Command="{Binding SetThemeCommand}" CommandParameter="ObsidianDark">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsObsidianDark}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Midnight Slate" Command="{Binding SetThemeCommand}" CommandParameter="MidnightSlate">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsMidnightSlate}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Daylight Light" Command="{Binding SetThemeCommand}" CommandParameter="DaylightLight">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsDaylightLight}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="High Contrast" Command="{Binding SetThemeCommand}" CommandParameter="HighContrast">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsHighContrast}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="ACCENT COLOR" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Cyan" Command="{Binding SetAccentCommand}" CommandParameter="Cyan">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsAccentCyan}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Indigo" Command="{Binding SetAccentCommand}" CommandParameter="Indigo">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsAccentIndigo}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Emerald" Command="{Binding SetAccentCommand}" CommandParameter="Emerald">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsAccentEmerald}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Amber" Command="{Binding SetAccentCommand}" CommandParameter="Amber">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsAccentAmber}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Rose" Command="{Binding SetAccentCommand}" CommandParameter="Rose">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsAccentRose}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="UI SCALE / DENSITY" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Compact (90%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Compact">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsScaleCompact}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Standard (100%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Standard">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsScaleStandard}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Comfortable (110%)" Command="{Binding SetUiScaleCommand}" CommandParameter="Comfortable">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsScaleComfortable}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="VISUAL EFFECTS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
-                                <Border Style="{StaticResource SettingsGroupCardStyle}">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding ShowSparklineFill}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Translucent sparkline area fill" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Shade the region beneath telemetry history curves" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding ShowHeatmapGlow}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Silicon Die peak luminance glow" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Highlight hot CPU cores with a luminous edge aura" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-
-                            <!-- 3. TELEMETRY -->
-                            <StackPanel Visibility="{Binding IsTelemetryTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <TextBlock Text="Telemetry &amp; Units" Style="{StaticResource SettingsSectionHeadingStyle}" />
-
-                                <TextBlock Text="TEMPERATURE UNIT" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Celsius (°C)" Command="{Binding SetTempUnitCommand}" CommandParameter="Celsius">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsCelsius}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Fahrenheit (°F)" Command="{Binding SetTempUnitCommand}" CommandParameter="Fahrenheit">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsFahrenheit}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="NETWORK THROUGHPUT UNIT" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Bits/sec (Mbps)" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BitsPerSecond">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsNetworkBits}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Bytes/sec (MB/s)" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BytesPerSecond">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsNetworkBytes}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="SPARKLINE HISTORY WINDOW" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="30s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="30">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsHistory30s}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="60s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="60">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsHistory60s}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="120s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="120">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsHistory120s}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="300s" Command="{Binding SetHistoryWindowCommand}" CommandParameter="300">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsHistory300s}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="CPU CORE MATRIX DEFAULT" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Physical Cores" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Physical">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsPhysicalCores}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                    <Button Content="Logical Threads" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Logical">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SettingsOptionButtonStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsLogicalThreads}" Value="True">
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Button.Style>
-                                    </Button>
-                                </WrapPanel>
-
-                                <TextBlock Text="SEVERITY THRESHOLDS (WARM / HOT)" Style="{StaticResource SettingsLabelStyle}" />
-                                <Grid Margin="0,2,0,4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="70" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="70" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Temp Warm (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
-                                    <TextBlock Grid.Column="2" Text="Temp Hot (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
-                                </Grid>
-                                <Grid Margin="0,2,0,4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="70" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="70" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Load Warm (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
-                                    <TextBlock Grid.Column="2" Text="Load Hot (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
-                                </Grid>
-
-                                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
-                                <WrapPanel>
-                                    <ToggleButton Content="CPU" IsChecked="{Binding ShowCpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="GPU" IsChecked="{Binding ShowGpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="Memory" IsChecked="{Binding ShowMemoryTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="Storage" IsChecked="{Binding ShowStorageTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="Network" IsChecked="{Binding ShowNetworkTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                    <ToggleButton Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
-                                </WrapPanel>
-                                <TextBlock Text="{Binding TileGuardMessage}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource SeverityWarmBrush}"
-                                           Visibility="{Binding HasTileGuardMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                            </StackPanel>
-
-                            <!-- 4. NOTIFICATIONS -->
-                            <StackPanel Visibility="{Binding IsNotificationsTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <TextBlock Text="OS-Native Notifications" Style="{StaticResource SettingsSectionHeadingStyle}" />
-                                <TextBlock Text="Alerts are delivered via native Windows system notifications so your telemetry grid stays uncluttered."
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,0,0,10" />
-
-                                <Border Style="{StaticResource SettingsGroupCardStyle}">
-                                    <ToggleButton IsChecked="{Binding NotificationsEnabled}"
-                                                  Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                        <StackPanel>
-                                            <TextBlock Text="Enable OS-native notifications" Style="{StaticResource SettingTitleTextStyle}" />
-                                            <TextBlock Text="Master switch for desktop alert delivery" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                </Border>
-
-                                <TextBlock Text="ALERT TRIGGERS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
-                                <Border Style="{StaticResource SettingsGroupCardStyle}">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding NotifyOnThermalAlert}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Thermal threshold alert" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Notify when CPU or GPU temperature reaches the threshold below" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Grid Margin="12,0,12,9">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="Thermal alert threshold (°C)" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                            <TextBox Grid.Column="1" Text="{Binding ThermalAlertTempC, UpdateSourceTrigger=LostFocus}" Width="68" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
-                                        </Grid>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding NotifyOnRemoteDisconnect}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Remote device disconnect" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Notify when a connected remote agent drops offline" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding NotifyOnAppUpdate}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="App update available" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Notify when a newer verified Tessel release is found" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="COOLDOWN" Style="{StaticResource SettingsLabelStyle}" />
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
-                                    <TextBlock Text="Minimum seconds between repeated alerts:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                    <TextBox Text="{Binding NotificationCooldownSeconds, UpdateSourceTrigger=LostFocus}" Width="70" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
-                                </StackPanel>
-
-                                <Button Content="Send Test Notification"
-                                        Command="{Binding SendTestNotificationCommand}"
-                                        HorizontalAlignment="Left"
-                                        Style="{StaticResource SettingsOptionButtonStyle}" />
-                            </StackPanel>
-
-                            <!-- 5. SHORTCUTS -->
-                            <StackPanel Visibility="{Binding IsShortcutsTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <Grid Margin="0,0,0,10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="Keyboard Shortcuts" Style="{StaticResource SettingsSectionHeadingStyle}" Margin="0" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1"
-                                            Content="Reset All Defaults"
-                                            Command="{Binding ResetAllShortcutsCommand}"
-                                            Style="{StaticResource SettingsOptionButtonStyle}"
-                                            Margin="0" />
-                                </Grid>
-
-                                <TextBox Text="{Binding ShortcutSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                         Style="{StaticResource ObsidianTextBoxStyle}"
-                                         FontSize="12"
-                                         Padding="8,5"
-                                         Margin="0,0,0,8" />
-
-                                <TextBlock Text="Click any shortcut button to record a new keybinding. Press Esc to cancel recording, or Backspace/Delete to unbind."
-                                           FontSize="11"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,0,0,6" />
-
-                                <Border Background="{DynamicResource HotFillBrush}"
-                                        BorderBrush="{DynamicResource SeverityHotBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Padding="8,5"
-                                        Margin="0,0,0,8"
-                                        Visibility="{Binding HasShortcutConflictWarning, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                    <TextBlock Text="{Binding ShortcutConflictWarning}"
-                                               Foreground="{DynamicResource SeverityHotBrush}"
-                                               FontSize="11.5"
-                                               TextWrapping="Wrap" />
-                                </Border>
-
-                                <ItemsControl ItemsSource="{Binding ShortcutRows}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type svm:ShortcutRowViewModel}">
-                                            <Border BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                                    BorderThickness="0,0,0,1"
-                                                    Padding="4,6">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-
-                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Title}"
-                                                                   Style="{StaticResource BaseTextStyle}"
-                                                                   FontSize="12" />
-                                                        <TextBlock Text="{Binding Category}"
-                                                                   FontSize="10"
-                                                                   Foreground="{DynamicResource MutedTextBrush}" />
-                                                    </StackPanel>
-
-                                                    <Button Grid.Column="1"
-                                                            Command="{Binding DataContext.BeginRecordShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding CommandId}"
-                                                            Margin="8,0,4,0"
-                                                            Padding="8,3"
-                                                            FontFamily="{StaticResource MonoFontFamily}"
-                                                            FontSize="10.5">
-                                                        <Button.Style>
-                                                            <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                                                <Setter Property="Content" Value="{Binding ChordDisplay}" />
-                                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
-                                                                <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
-                                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
-                                                                        <Setter Property="Content" Value="Press keys…" />
-                                                                        <Setter Property="Background" Value="{DynamicResource NominalFillBrush}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Button.Style>
-                                                    </Button>
-
-                                                    <Button Grid.Column="2"
-                                                            Content="↺"
-                                                            ToolTip="Reset shortcut to default"
-                                                            Command="{Binding DataContext.ResetShortcutCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding CommandId}"
-                                                            Padding="6,3"
-                                                            Style="{StaticResource PillToggleButtonStyle}"
-                                                            Visibility="{Binding IsCustom, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-
-                            <!-- 6. UPDATES & ABOUT -->
-                            <StackPanel Visibility="{Binding IsUpdatesAboutTab, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                <TextBlock Text="Updates &amp; About" Style="{StaticResource SettingsSectionHeadingStyle}" />
-
-                                <Border Background="{DynamicResource SecondarySurfaceBrush}"
-                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="12,10"
-                                        Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <TextBlock FontFamily="{StaticResource MonoFontFamily}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}">
-                                            <Run Text="TESSEL v" /><Run Text="{Binding AppVersion, Mode=OneWay}" />
-                                        </TextBlock>
-                                        <TextBlock Text="{Binding PlatformSummary}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource MutedTextBrush}"
-                                                   Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource SettingsGroupCardStyle}">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding AutoCheckUpdates}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Check for updates on launch" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Query GitHub Releases in the background when Tessel starts" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
-                                        <ToggleButton IsChecked="{Binding IncludePrereleases}"
-                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
-                                            <StackPanel>
-                                                <TextBlock Text="Include prerelease builds" Style="{StaticResource SettingTitleTextStyle}" />
-                                                <TextBlock Text="Opt in to beta and release-candidate builds" Style="{StaticResource SettingDescriptionTextStyle}" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="{Binding UpdateStatusText}"
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,8,0,6" />
-
-                                <ProgressBar Value="{Binding DownloadProgressFraction, Mode=OneWay}"
-                                             Minimum="0"
-                                             Maximum="1"
-                                             Height="5"
-                                             Margin="0,0,0,8"
-                                             Foreground="{DynamicResource SeverityNominalBrush}"
-                                             Background="{DynamicResource SecondarySurfaceBrush}"
-                                             Visibility="{Binding IsDownloadingUpdate, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-
-                                <WrapPanel Margin="0,2,0,10">
-                                    <Button Content="Check for Updates"
-                                            Command="{Binding CheckForUpdatesCommand}"
-                                            IsEnabled="{Binding IsCheckingUpdates, Converter={x:Static vm:InvertBoolConverter.Instance}}"
-                                            Style="{StaticResource SettingsOptionButtonStyle}" />
-                                    <Button Content="Download, Verify SHA-256 &amp; Install"
-                                            Command="{Binding DownloadInstallUpdateCommand}"
-                                            Visibility="{Binding CanDownloadUpdate, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}"
-                                            Style="{StaticResource SettingsOptionButtonStyle}"
-                                            BorderBrush="{DynamicResource SeverityNominalBrush}"
-                                            Foreground="{DynamicResource SeverityNominalBrush}" />
-                                    <Button Content="Open GitHub Releases"
-                                            Command="{Binding OpenReleasePageCommand}"
-                                            Style="{StaticResource SettingsOptionButtonStyle}" />
-                                </WrapPanel>
-
-                                <Border Background="{DynamicResource CanvasBrush}"
-                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="5"
-                                        Padding="10,8"
-                                        Margin="0,0,0,12"
-                                        MaxHeight="130"
-                                        Visibility="{Binding HasReleaseNotes, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <TextBlock Text="{Binding ReleaseNotesPreview}"
-                                                   FontFamily="{StaticResource MonoFontFamily}"
-                                                   FontSize="10.5"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   TextWrapping="Wrap" />
-                                    </ScrollViewer>
-                                </Border>
-
-                                <TextBlock Text="MAINTENANCE &amp; DIAGNOSTICS" Style="{StaticResource SettingsLabelStyle}" />
-                                <WrapPanel>
-                                    <Button Content="Restart Tessel" Command="{Binding RestartAppCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
-                                    <Button Content="Open Settings Folder" Command="{Binding OpenSettingsFolderCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
-                                    <Button Content="Copy Diagnostics" Command="{Binding CopyDiagnosticsCommand}" Style="{StaticResource SettingsOptionButtonStyle}" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Grid>
+                        <ContentControl x:Name="ActiveTabHost" Focusable="False" />
                     </ScrollViewer>
                 </Grid>
             </Grid>

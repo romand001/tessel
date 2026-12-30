@@ -11,8 +11,8 @@
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <Product>Tessel</Product>
     <Title>Tessel</Title>
-    <Version>0.6.2</Version>
-    <FileVersion>0.6.2.0</FileVersion>
+    <Version>0.7.0</Version>
+    <FileVersion>0.7.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>

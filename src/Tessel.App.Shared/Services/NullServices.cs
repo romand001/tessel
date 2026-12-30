@@ -45,3 +45,13 @@ public sealed class NullAppLifecycleService : IAppLifecycleService
     public void OpenUrlInBrowser(string url) { }
     public void CopyTextToClipboard(string text) { }
 }
+
+public sealed class NullSensorServiceManager : ISensorServiceManager
+{
+    public bool IsSupported => false;
+    public SensorServiceState QueryState() => SensorServiceState.NotSupported;
+    public Task<(bool Succeeded, string Message)> InstallOrStartAsync(CancellationToken ct = default) =>
+        Task.FromResult((false, "Local Windows sensor service is not supported on this platform."));
+    public void RestartElevated() { }
+    public event EventHandler? StatusChanged { add { } remove { } }
+}

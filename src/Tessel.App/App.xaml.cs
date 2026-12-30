@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using Tessel.App.Services;
@@ -7,8 +8,8 @@ using Tessel.Core;
 namespace Tessel.App;
 
 /// <summary>
-/// Application entry point wiring live or <c>--mock-snapshot</c> telemetry services, settings store,
-/// credential store, LAN mDNS discovery, and the Obsidian multi-pane workspace window.
+/// Application entry point wiring live or <c>--mock-snapshot</c> telemetry services, preloaded settings,
+/// local elevated sensor service integration, single-instance wake, and the Obsidian multi-pane workspace window.
 /// </summary>
 public partial class App : Application
 {
@@ -16,6 +17,7 @@ public partial class App : Application
     private IProcessTelemetryProvider? _processProvider;
     private DashboardViewModel? _viewModel;
     private WorkspaceViewModel? _workspace;
+    private EventHandler? _wakeHandler;
 
     /// <summary>
     /// Resolves the running desktop application's semantic version from assembly metadata
@@ -73,18 +75,17 @@ public partial class App : Application
         return true;
     }
 
-    static App()
-    {
-        StartupProfiler.MarkProcessMain();
-    }
-
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         StartupProfiler.MarkAppInitialized();
 
         bool isBenchmark = StartupProfiler.TryParseBenchmarkArgument(e.Args, out bool waitForTelemetry);
-        var settingsStore = new SettingsStore();
+        SettingsStore rawSettingsStore = Program.PreloadedSettingsStore ?? new SettingsStore();
+        ISettingsStore settingsStore = Program.PreloadedSettingsTask is not null
+            ? new PreloadedSettingsStoreAdapter(rawSettingsStore, Program.PreloadedSettingsTask)
+            : rawSettingsStore;
+
         bool isMockMode;
         CompositeTelemetryProvider? liveComposite = null;
 
@@ -117,7 +118,10 @@ public partial class App : Application
         else
         {
             isMockMode = false;
-            liveComposite = new CompositeTelemetryProvider(progressiveHardwareInit: true);
+            liveComposite = new CompositeTelemetryProvider(progressiveHardwareInit: true, useLocalSensorPipe: true);
+            // Overlap fast CPU/network baseline & direct PhysicalDisk warmup with WPF window creation (~0 ms first-sample sleep)
+            liveComposite.PrePrimeFastBaselines();
+
             _telemetryProvider = liveComposite;
             _processProvider = new ProcessTelemetryProvider();
             _viewModel = new DashboardViewModel(
@@ -126,7 +130,12 @@ public partial class App : Application
                 settingsStore,
                 autoStartPolling: false);
 
+            Action releaseSingleInstance = static () => Program.ActiveSingleInstance?.ReleaseForRestart();
             var trayAndNotif = new WindowsTrayAndNotificationService();
+            var sensorServiceManager = new WindowsSensorServiceManager(
+                onServiceActivated: () => liveComposite.TriggerSensorServiceReconnect(),
+                beforeRestart: releaseSingleInstance);
+
             _workspace = new WorkspaceViewModel(
                 _viewModel,
                 _processProvider,
@@ -142,15 +151,23 @@ public partial class App : Application
                 startupService: new WindowsStartupRegistrationService(),
                 trayIconService: trayAndNotif,
                 updateService: new GitHubReleaseUpdateService(),
-                lifecycleService: new WindowsAppLifecycleService(),
-                settingsFilePath: settingsStore.FilePath,
+                lifecycleService: new WindowsAppLifecycleService(beforeRestart: releaseSingleInstance),
+                settingsFilePath: rawSettingsStore.FilePath,
                 checkUpdatesOnStart: false,
                 applyThemeOnConstruct: false,
-                deferRemoteConnect: true);
+                deferRemoteConnect: true,
+                sensorServiceManager: sensorServiceManager);
         }
 
         var mainWindow = new MainWindow(_workspace);
         StartupProfiler.MarkWindowCreated();
+
+        // Wire per-user single-instance wake to restore/unhide MainWindow in <= 50 ms
+        if (Program.ActiveSingleInstance is SingleInstanceCoordinator singleInstance)
+        {
+            _wakeHandler = (_, _) => Dispatcher.BeginInvoke(mainWindow.RestoreAndActivate);
+            singleInstance.WakeRequested += _wakeHandler;
+        }
 
         bool benchmarkFinished = false;
         void CompleteBenchmarkIfReady()
@@ -161,6 +178,17 @@ public partial class App : Application
             if (waitForTelemetry && !report.TimeToFirstTelemetryMs.HasValue) return;
 
             benchmarkFinished = true;
+            try
+            {
+                double wallMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+                StartupProfiler.RecordProcessWallMs(wallMs);
+                report = StartupProfiler.Snapshot();
+            }
+            catch
+            {
+                // Keep in-process report if OS process start time is unavailable
+            }
+
             Console.WriteLine(report.ToJson());
             Shutdown(0);
         }
@@ -213,11 +241,36 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (Program.ActiveSingleInstance is SingleInstanceCoordinator singleInstance && _wakeHandler is not null)
+        {
+            singleInstance.WakeRequested -= _wakeHandler;
+            _wakeHandler = null;
+        }
+
         _workspace?.Dispose();
         _viewModel?.Dispose();
         _processProvider?.Dispose();
         _telemetryProvider?.Dispose();
 
         base.OnExit(e);
+    }
+
+    private sealed class PreloadedSettingsStoreAdapter(SettingsStore inner, Task<AppSettings> preloaded) : IFileBackedSettingsStore
+    {
+        private AppSettings? _consumed;
+
+        public string FilePath => inner.FilePath;
+
+        public AppSettings Load()
+        {
+            if (_consumed is null)
+            {
+                _consumed = preloaded.GetAwaiter().GetResult();
+                return _consumed;
+            }
+            return inner.Load();
+        }
+
+        public void Save(AppSettings settings) => inner.Save(settings);
     }
 }

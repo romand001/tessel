@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Tessel.SensorService</AssemblyName>
+    <RootNamespace>Tessel.SensorService</RootNamespace>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Product>Tessel Hardware Sensor Service</Product>
+    <Title>Tessel Hardware Sensor Service</Title>
+    <Version>0.7.0</Version>
+    <FileVersion>0.7.0.0</FileVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Tessel.Core\Tessel.Core.csproj" />
+    <ProjectReference Include="..\Tessel.Windows.Telemetry\Tessel.Windows.Telemetry.csproj" />
+  </ItemGroup>
+
+</Project>

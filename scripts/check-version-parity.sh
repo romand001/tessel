@@ -34,6 +34,8 @@ checks = [
     ("src/Tessel.Linux.App/Tessel.Linux.App.csproj <FileVersion>", extract("src/Tessel.Linux.App/Tessel.Linux.App.csproj", r"<FileVersion>([^<]+)</FileVersion>"), expected_file_ver),
     ("src/Tessel.Agent/Tessel.Agent.csproj <Version>", extract("src/Tessel.Agent/Tessel.Agent.csproj", r"<Version>([^<]+)</Version>"), canonical),
     ("src/Tessel.Agent/Tessel.Agent.csproj <FileVersion>", extract("src/Tessel.Agent/Tessel.Agent.csproj", r"<FileVersion>([^<]+)</FileVersion>"), expected_file_ver),
+    ("src/Tessel.SensorService/Tessel.SensorService.csproj <Version>", extract("src/Tessel.SensorService/Tessel.SensorService.csproj", r"<Version>([^<]+)</Version>"), canonical),
+    ("src/Tessel.SensorService/Tessel.SensorService.csproj <FileVersion>", extract("src/Tessel.SensorService/Tessel.SensorService.csproj", r"<FileVersion>([^<]+)</FileVersion>"), expected_file_ver),
     ("src/Tessel.Core/RemoteAgentDeployer.cs", extract("src/Tessel.Core/RemoteAgentDeployer.cs", r'public const string DefaultAppVersion = "([^"]+)";'), canonical),
     ("macos/Sources/TesselCore/RemoteAgentDeployer.swift", extract("macos/Sources/TesselCore/RemoteAgentDeployer.swift", r'public static let defaultAppVersion = "([^"]+)"'), canonical),
     ("agent/linux/Cargo.toml", extract("agent/linux/Cargo.toml", r'^\[package\]\r?\nname = "tessel-agent"\r?\nversion = "([^"]+)"', re.MULTILINE), canonical),
@@ -59,5 +61,5 @@ if not re.search(r"^## \[Unreleased\]", changelog, re.MULTILINE):
 if not re.search(rf"^## \[{re.escape(canonical)}\]", changelog, re.MULTILINE):
     sys.exit(f"Version Parity Gate failed: CHANGELOG.md is missing a '## [{canonical}]' section.")
 
-print(f"==> Version Parity Gate passed (v{canonical} synchronized across all 13 manifests & CHANGELOG.md).")
+print(f"==> Version Parity Gate passed (v{canonical} synchronized across all 14 manifests & CHANGELOG.md).")
 PY

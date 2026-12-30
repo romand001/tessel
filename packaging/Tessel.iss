@@ -1,14 +1,14 @@
 #ifndef AppVersion
-  #define AppVersion "0.6.2"
+  #define AppVersion "0.7.0"
 #endif
 #ifndef PublishDir
-  #define PublishDir "..\dist\_staging\publish"
+  #define PublishDir "..\dist\_staging\publish-installer"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
 #endif
 #ifndef IsFrameworkDependent
-  #define IsFrameworkDependent 0
+  #define IsFrameworkDependent 1
 #endif
 
 #define MyAppId "{{8D4F6E2A-9B3C-4E1D-A7F5-2C8B6D1E9A04}"
@@ -38,6 +38,7 @@ PrivilegesRequiredOverridesAllowed=commandline
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
+Name: "sensorservice"; Description: "Install Tessel Hardware Sensor Service (instant PawnIO sensors without UAC prompts)"; GroupDescription: "Hardware Sensors:"; Check: IsAdminInstallMode
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -48,7 +49,7 @@ Name: "{autoprograms}\Tessel"; Filename: "{app}\Tessel.exe"; IconFilename: "{app
 Name: "{autodesktop}\Tessel"; Filename: "{app}\Tessel.exe"; IconFilename: "{app}\Tessel.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Tessel.exe"; Description: "{cm:LaunchProgram,Tessel}"; Flags: nowait postinstall skipifsilent shellexec
+Filename: "{app}\Tessel.exe"; Description: "{cm:LaunchProgram,Tessel}"; Flags: nowait postinstall skipifsilent shellexec runasoriginaluser
 
 [Code]
 function HasPawnIOUninstallDisplayName(RootKey: Integer): Boolean;
@@ -165,6 +166,83 @@ begin
       end;
     end;
   end;
+end;
+
+procedure StopSensorServiceIfRunning();
+var
+  ResultCode: Integer;
+begin
+  if IsAdminInstallMode then
+  begin
+    Log('Stopping existing TesselSensorService before file update/uninstall...');
+    Exec(ExpandConstant('{sys}\sc.exe'), 'stop TesselSensorService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(400);
+  end;
+end;
+
+procedure CleanupLegacyAutoStartTask();
+var
+  ResultCode: Integer;
+begin
+  if IsAdminInstallMode then
+  begin
+    Log('Cleaning up legacy elevated TesselAutoStart scheduled task if present...');
+    Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN TesselAutoStart /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
+procedure InstallAndStartSensorService();
+var
+  ServiceExe: String;
+  ResultCode: Integer;
+begin
+  if not IsAdminInstallMode then
+    Exit;
+
+  ServiceExe := ExpandConstant('{app}\Tessel.SensorService.exe');
+  if not FileExists(ServiceExe) then
+  begin
+    Log('Tessel.SensorService.exe not found; skipping service installation.');
+    Exit;
+  end;
+
+  Log('Installing and starting TesselSensorService: ' + ServiceExe);
+  if Exec(ServiceExe, '--install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Log('Tessel.SensorService.exe --install exited with code ' + IntToStr(ResultCode));
+  end
+  else
+  begin
+    Log('Failed to invoke Tessel.SensorService.exe --install.');
+  end;
+end;
+
+procedure UninstallSensorService();
+var
+  ServiceExe: String;
+  ResultCode: Integer;
+begin
+  if not IsAdminInstallMode then
+    Exit;
+
+  ServiceExe := ExpandConstant('{app}\Tessel.SensorService.exe');
+  if FileExists(ServiceExe) then
+  begin
+    Log('Uninstalling TesselSensorService via Tessel.SensorService.exe --uninstall...');
+    Exec(ServiceExe, '--uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end
+  else
+  begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'stop TesselSensorService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(300);
+    Exec(ExpandConstant('{sys}\sc.exe'), 'delete TesselSensorService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  StopSensorServiceIfRunning();
 end;
 
 procedure TryInstallPawnIO();
@@ -299,14 +377,79 @@ begin
     Exit;
   end;
 end;
+
+procedure TryInstallDotNet10DesktopRuntime();
+var
+  WingetPath: String;
+  ResultCode: Integer;
+  InstalledOk: Boolean;
+begin
+  InstalledOk := False;
+  WingetPath := FindWingetExecutable();
+
+  if WingetPath <> '' then
+  begin
+    Log('Attempting .NET 10 Desktop Runtime install via winget: ' + WingetPath);
+    if Exec(WingetPath, 'install --id Microsoft.DotNet.DesktopRuntime.10 --exact --accept-package-agreements --accept-source-agreements', '', SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+    begin
+      Log('winget install Microsoft.DotNet.DesktopRuntime.10 exited with code ' + IntToStr(ResultCode));
+      if (ResultCode = 0) or IsDotNet10DesktopInstalled() then
+        InstalledOk := True;
+    end;
+  end;
+
+  if not InstalledOk and (not WizardSilent) then
+  begin
+    MsgBox(
+      'Tessel requires the Microsoft .NET 10 Desktop Runtime (x64), which could not be installed automatically.' + #13#10 + #13#10 +
+      'Please download and install .NET 10 Desktop Runtime (x64) from:' + #13#10 +
+      'https://dotnet.microsoft.com/download/dotnet/10.0',
+      mbInformation,
+      MB_OK
+    );
+  end;
+end;
 #endif
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ShouldInstallPawnIO: Boolean;
+#if Int(IsFrameworkDependent) == 1
+  ShouldInstallDotNet: Boolean;
+#endif
 begin
   if CurStep = ssPostInstall then
   begin
+    CleanupLegacyAutoStartTask();
+
+#if Int(IsFrameworkDependent) == 1
+    if IsDotNet10DesktopInstalled() then
+    begin
+      Log('.NET 10 WindowsDesktop runtime check: installed');
+    end
+    else
+    begin
+      Log('.NET 10 WindowsDesktop runtime check: missing');
+      ShouldInstallDotNet := False;
+      if not WizardSilent then
+      begin
+        ShouldInstallDotNet := (MsgBox(
+          'Tessel uses the lightweight Microsoft .NET 10 Desktop Runtime (x64) for fast startup.' + #13#10 + #13#10 +
+          '.NET 10 Desktop Runtime was not detected on this PC. Would you like to install it now via winget?',
+          mbConfirmation,
+          MB_YESNO
+        ) = IDYES);
+      end
+      else if HasCommandLineFlag('/INSTALLDOTNET') then
+      begin
+        ShouldInstallDotNet := True;
+      end;
+
+      if ShouldInstallDotNet then
+        TryInstallDotNet10DesktopRuntime();
+    end;
+#endif
+
     if IsPawnIOInstalled() then
     begin
       Log('PawnIO check: installed');
@@ -334,25 +477,18 @@ begin
         TryInstallPawnIO();
     end;
 
-#if Int(IsFrameworkDependent) == 1
-    if IsDotNet10DesktopInstalled() then
+    if IsAdminInstallMode and WizardIsTaskSelected('sensorservice') then
     begin
-      Log('.NET 10 WindowsDesktop runtime check: installed');
-    end
-    else
-    begin
-      Log('.NET 10 WindowsDesktop runtime check: missing');
-      if not WizardSilent then
-      begin
-        MsgBox(
-          'This framework-dependent build of Tessel requires the .NET 10 Desktop Runtime (x64), which was not detected on this PC.' + #13#10 + #13#10 +
-          'If Tessel prompts on launch, please download and install .NET 10 Desktop Runtime (x64) from:' + #13#10 +
-          'https://dotnet.microsoft.com/download/dotnet/10.0',
-          mbInformation,
-          MB_OK
-        );
-      end;
+      InstallAndStartSensorService();
     end;
-#endif
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    UninstallSensorService();
+    CleanupLegacyAutoStartTask();
   end;
 end;

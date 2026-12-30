@@ -176,16 +176,81 @@ public sealed class StartupPerformanceTests
     }
 
     [Fact]
-    public void ReleasePackagingScripts_EnableCompositeReadyToRunForSelfContainedBuilds()
+    public void ReleasePackagingScripts_ConfigureReadyToRunAndStripDebugBloat()
     {
         string repoRoot = LocateRepoRoot();
         string linuxPkg = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package-linux.sh"));
         string winPkg = File.ReadAllText(Path.Combine(repoRoot, "scripts", "package.ps1"));
 
+        // Linux self-contained bundles keep Composite R2R
         Assert.Contains("PublishReadyToRun=true", linuxPkg, StringComparison.Ordinal);
         Assert.Contains("PublishReadyToRunComposite=true", linuxPkg, StringComparison.Ordinal);
+
+        // Windows bundles use Per-Assembly R2R (no monolithic composite image) and strip debugger bloat
         Assert.Contains("PublishReadyToRun=true", winPkg, StringComparison.Ordinal);
-        Assert.Contains("PublishReadyToRunComposite=true", winPkg, StringComparison.Ordinal);
+        Assert.DoesNotContain("PublishReadyToRunComposite=true", winPkg, StringComparison.Ordinal);
+        Assert.Contains("DebuggerSupport=false", winPkg, StringComparison.Ordinal);
+        Assert.Contains("DebugType=none", winPkg, StringComparison.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void SettingsModal_MaterializesTabsLazilyAndCachesVisitedTabs()
+    {
+        var settingsStore = new InMemorySettingsStore(new AppSettings());
+        using var dash = new DashboardViewModel(
+            new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot()),
+            new FakeProcessTelemetryProvider(),
+            settingsStore,
+            autoStartPolling: false);
+
+        using var ws = new WorkspaceViewModel(
+            dash,
+            dash.ProcessProvider,
+            settingsStore,
+            new InMemoryCredentialStore(),
+            new NullDeviceDiscoveryService(),
+            new FakeRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            applyThemeOnConstruct: false,
+            deferRemoteConnect: true);
+
+        var window = new MainWindow(ws);
+        window.Show();
+        try
+        {
+            ws.OpenSettings(SettingsTabId.General);
+            Dispatcher.UIThread.RunJobs();
+
+            // Initially only the active General tab is materialized
+            Assert.Equal(1, window.SettingsOverlay.MaterializedTabCount);
+            Assert.True(window.SettingsOverlay.IsTabMaterialized(SettingsTabId.General));
+            Assert.False(window.SettingsOverlay.IsTabMaterialized(SettingsTabId.Appearance));
+
+            // Visiting additional tabs materializes each tab once on demand
+            ws.SettingsModal.SelectTab(SettingsTabId.Appearance);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, window.SettingsOverlay.MaterializedTabCount);
+            Assert.True(window.SettingsOverlay.IsTabMaterialized(SettingsTabId.Appearance));
+
+            // Revisiting General reuses the cached view without rematerializing
+            ws.SettingsModal.SelectTab(SettingsTabId.General);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, window.SettingsOverlay.MaterializedTabCount);
+
+            foreach (SettingsTabId tab in Enum.GetValues<SettingsTabId>())
+            {
+                ws.SettingsModal.SelectTab(tab);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(window.SettingsOverlay.IsTabMaterialized(tab));
+            }
+
+            Assert.Equal(6, window.SettingsOverlay.MaterializedTabCount);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static string LocateRepoRoot()

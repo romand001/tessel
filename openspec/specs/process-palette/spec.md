@@ -7,11 +7,11 @@ Provides code-editor-style, keyboard-first live process inspection via a searcha
 ## Requirements
 
 ### Requirement: Process Picker Modal Activation and Live Filtering
-Pressing the platform Process Picker shortcut (`Ctrl+P` on Windows; `Cmd+P` on macOS) from anywhere in the application MUST open (or refocus) the Process Picker modal scoped to the **currently focused pane's device** (local or remote), immediately focus the search input, display the target device name when monitoring a remote device or multiple panes, and filter running processes in real time by name or PID while continuing to refresh live per-process telemetry on demand.
+Pressing `Ctrl+P` / `Cmd+P` MUST open (or refocus) the Process Picker scoped to the focused pane's device, focus search immediately, show the target device badge when remote/multi-pane, render the initial local process list progressively within `<= 50 ms` without prime-sleep or Perflib `Exists` stalls, update process rows in-place, and filter live while refreshing telemetry on demand.
 
 #### Scenario: User opens Process Picker and types a query
-- **WHEN** the user presses `Ctrl+P` (Windows) or `Cmd+P` (macOS) and types `"chrome"`
-- **THEN** the Process Picker overlay opens with focus in the search box, filters the list live to matching processes on the focused device, and updates CPU %, Memory, Disk I/O, and GPU % measurements on each tick
+- **WHEN** the user presses `Ctrl+P` (Windows/Linux) or `Cmd+P` (macOS) and types `"chrome"`
+- **THEN** the Process Picker overlay opens with focus in the search box, renders live running processes within `<= 50 ms` from a single non-blocking OS snapshot (with Name, PID, Memory, and Threads immediately searchable and without calling `PerformanceCounterCategory.Exists("GPU Engine")` or sleeping `180 ms`), filters the list live in-place without `Clear() + N × Add()` thrash, and fills in CPU %, Disk I/O, and asynchronous GPU % measurements automatically via a fast `~250 ms` follow-up tick and subsequent live refreshes
 
 #### Scenario: User presses Ctrl+P while Process Detail modal is open
 - **WHEN** the Process Detail modal is currently open and the user presses `Ctrl+P` (Windows) or `Cmd+P` (macOS)

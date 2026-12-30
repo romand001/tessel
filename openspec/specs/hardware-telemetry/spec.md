@@ -7,11 +7,15 @@ Collects real-time Windows hardware telemetry and sensor metrics (CPU aggregate 
 ## Requirements
 
 ### Requirement: Elevated Sensor Initialization
-On Windows, the application MUST request Administrator privileges at startup for PawnIO-backed hardware sensors while initializing PawnIO / LibreHardwareMonitor (actively consumed sensor groups only) and WMI/PDH discovery asynchronously off the UI thread so launch never blocks. On macOS, unprivileged hardware sensors MUST initialize lazily off `@MainActor` without root or KEXTs. Unsupported sensors MUST degrade safely to `null`/`nil` (`"—"`).
+On Windows, `Tessel.App` MUST launch unprivileged (`asInvoker`) and read PawnIO sensors from a zero-idle `TesselSensorService` over `\\.\pipe\TesselLocalSensors`, falling back to two-phase in-process LHM (non-blocking `Dispose()`) with auto-reconnect. Native Windows telemetry MUST pre-prime fast baselines and open PDH directly without `GetCategories()`/`Exists(...)`. macOS sensors MUST initialize lazily off `@MainActor`.
 
 #### Scenario: Application launches on Windows 11 with PawnIO available
-- **WHEN** the application starts under an elevated Windows session with PawnIO installed
-- **THEN** the telemetry provider keeps constructor execution non-blocking, publishes fast native OS telemetry (CPU load, cores, memory, uptime, network, storage) immediately while opening PawnIO/LibreHardwareMonitor CPU, GPU, motherboard/cooling, storage, and battery sensors in the background (omitting unused LHM memory/network groups), and streams live thermal, wattage, and fan readings immediately once background initialization finishes
+- **WHEN** the application starts unprivileged (`asInvoker`) on Windows 11 with `TesselSensorService` running and PawnIO installed
+- **THEN** zero UAC prompt is shown, `Tessel.App` streams fast native OS telemetry (with pre-primed CPU/network baselines, direct `PhysicalDisk` access without a 212-category Perflib scan, and skipped redundant `GPU Engine` PDH polling when hardware sensors supply GPU load) and retrieves pre-warmed PawnIO thermal, wattage, GPU, VRAM, and fan readings from `\\.\pipe\TesselLocalSensors` on the first telemetry tick (`< 15 ms` pipe read)
+
+#### Scenario: Windows application launches without TesselSensorService installed or running
+- **WHEN** `Tessel.exe` launches unprivileged (such as from Portable ZIP, `/CURRENTUSER` install, or development runs) while `TesselSensorService` is absent or stopped
+- **THEN** the window opens immediately without UAC, displays all native Windows OS metrics (CPU load/cores/clocks, memory, storage I/O, network, NPU, native battery), degrades unavailable PawnIO-only sensors cleanly to `"—"` (or uses two-phase in-process `LibreHardwareMonitorProvider` opening `CPU + GPU` first then `Motherboard + Storage + Battery + Controller` if launched as Administrator), and automatically connects to `\\.\pipe\TesselLocalSensors` without requiring a restart once the service starts
 
 #### Scenario: Application launches unprivileged on macOS
 - **WHEN** the application starts as a standard user on macOS
@@ -68,3 +72,10 @@ The telemetry engine MUST poll at a configurable interval supporting `0.5s`, `1s
 #### Scenario: Sampling interval changes at runtime
 - **WHEN** the user switches the sampling interval from `1s` to `0.5s` or `2s`
 - **THEN** the polling loop updates its cadence immediately and adjusts the rolling buffer capacity so the displayed sparkline window continues to represent `60s` of recent history
+
+### Requirement: Local Windows Sensor Service Security and Zero-Idle Contract (`TesselSensorService`)
+`TesselSensorService` (`src/Tessel.SensorService`, `LocalSystem`) MUST expose `\\.\pipe\TesselLocalSensors` locally with `PIPE_REJECT_REMOTE_CLIENTS` and an ACL limited to `LocalSystem`, `Administrators`, and Local `AuthenticatedUsers`, accept strictly read-only versioned commands (`ping`, `sample`) rejecting unknown/oversized frames, and run zero periodic polling when idle.
+
+#### Scenario: Local client samples sensors while remote or mutating requests are rejected
+- **WHEN** `TesselSensorService` is listening on `\\.\pipe\TesselLocalSensors` with zero active GUI clients, and later receives a `sample` request followed by an unknown, oversized (`> 4 KiB`), or mutating command (e.g., `kill` or `exec`)
+- **THEN** the service runs zero periodic polling loops while idle, serves a valid `LibreHardwareSnapshot` on `sample` via its pre-warmed PawnIO handle, rejects unknown/mutating commands with `UnsupportedCommand` and oversized/malformed frames with `InvalidFrame`, and is configured with `PIPE_REJECT_REMOTE_CLIENTS` so remote SMB/LAN clients cannot connect

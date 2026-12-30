@@ -4,13 +4,13 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>tessel-agent</AssemblyName>
     <RootNamespace>Tessel.Agent</RootNamespace>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Product>Tessel Agent</Product>
     <Title>Tessel Headless Agent</Title>
-    <Version>0.6.2</Version>
-    <FileVersion>0.6.2.0</FileVersion>
+    <Version>0.7.0</Version>
+    <FileVersion>0.7.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>

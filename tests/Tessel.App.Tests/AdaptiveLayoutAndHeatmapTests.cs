@@ -158,9 +158,10 @@ public sealed class AdaptiveLayoutAndHeatmapTests
                 Assert.False(vm.IsMiniStrip);
 
                 BentoGridView bento = Assert.Single(FindVisualChildren<BentoGridView>(window));
-                MiniStripView mini = Assert.Single(FindVisualChildren<MiniStripView>(window));
+                // MiniStripView stays unmaterialized outside MiniStrip (< 380px) widths
+                Assert.False(window.HasMaterializedMiniStrip);
+                Assert.Empty(FindVisualChildren<MiniStripView>(window));
                 Assert.Equal(Visibility.Visible, bento.Visibility);
-                Assert.Equal(Visibility.Collapsed, mini.Visibility);
                 Assert.Empty(FindVisualChildren<ScrollViewer>(bento));
 
                 BentoPackingPanel panel = Assert.Single(FindVisualChildren<BentoPackingPanel>(bento));
@@ -476,29 +477,33 @@ public sealed class AdaptiveLayoutAndHeatmapTests
             HostAndLayout(matrix, 480, 320);
 
             Assert.True(matrix.ComputedColumns * matrix.ComputedRows >= 12);
-            ItemsControl itemsControl = Assert.Single(FindVisualChildren<ItemsControl>(matrix));
-            List<Border> cells = GetItemBorders(itemsControl);
+            CoreHeatmapCanvas surface = matrix.HeatmapSurface;
+            Assert.NotNull(surface);
+            IReadOnlyList<CoreHeatmapCellLayout> cells = surface.RenderedCells;
             Assert.Equal(12, cells.Count);
 
             for (int i = 0; i < cells.Count; i++)
             {
-                Border cell = cells[i];
+                CoreHeatmapCellLayout cell = cells[i];
                 CoreTileViewModel tile = vm.CoreTiles[i];
-                Assert.True(cell.ActualWidth > 0.0 && cell.ActualHeight > 0.0);
+                Assert.True(cell.Bounds.Width > 0.0 && cell.Bounds.Height > 0.0);
 
                 HeatmapCellVisual expectedVisual = SiliconDieHeatmapMapper.Map(tile.LoadPercent);
-                SolidColorBrush actualFill = Assert.IsType<SolidColorBrush>(cell.Background);
                 Color expectedColor = ObsidianBrushes.ForRgb(expectedVisual.FillColor).Color;
-                Assert.Equal(expectedColor, actualFill.Color);
+                Color actualColor = ObsidianBrushes.ForRgb(cell.Visual.FillColor).Color;
+                Assert.Equal(expectedColor, actualColor);
 
-                string tooltip = Assert.IsType<string>(cell.ToolTip);
-                Assert.Contains(tile.Label, tooltip);
-                Assert.Contains("Clock:", tooltip);
-                Assert.Contains("Temp:", tooltip);
+                Assert.Equal(tile.Label, cell.Label);
+                Assert.Equal(tile.LoadText, cell.LoadText);
+                Assert.Contains(tile.Label, cell.TooltipText);
+                Assert.Contains("Clock:", cell.TooltipText);
+                Assert.Contains("Temp:", cell.TooltipText);
 
-                List<TextBlock> cellTexts = FindVisualChildren<TextBlock>(cell).ToList();
-                Assert.Contains(cellTexts, tb => tb.Text == tile.Label);
-                Assert.Contains(cellTexts, tb => tb.Text == tile.LoadText);
+                // Direct hit-testing must resolve the exact cell at its geometric center
+                var center = new Point(cell.Bounds.X + (cell.Bounds.Width * 0.5), cell.Bounds.Y + (cell.Bounds.Height * 0.5));
+                CoreHeatmapCellLayout? hit = surface.HitTestCell(center);
+                Assert.NotNull(hit);
+                Assert.Equal(tile.Label, hit!.Value.Label);
             }
 
             // Toggle to Logical Threads (24 cells) via SetDisplayModeCommand
@@ -506,12 +511,13 @@ public sealed class AdaptiveLayoutAndHeatmapTests
             matrix.CoreDisplayMode = vm.CoreDisplayMode;
             StaTestHelper.FlushDispatcher();
             matrix.UpdateLayout();
+            surface.RebuildLayout(surface.ActualWidth, surface.ActualHeight);
 
             Assert.Equal(24, vm.CoreTiles.Count);
             Assert.True(matrix.ComputedColumns * matrix.ComputedRows >= 24);
-            List<Border> logicalCells = GetItemBorders(itemsControl);
+            IReadOnlyList<CoreHeatmapCellLayout> logicalCells = surface.RenderedCells;
             Assert.Equal(24, logicalCells.Count);
-            Assert.All(logicalCells, c => Assert.True(c.ActualWidth > 0.0 && c.ActualHeight > 0.0));
+            Assert.All(logicalCells, c => Assert.True(c.Bounds.Width > 0.0 && c.Bounds.Height > 0.0));
         });
     }
 

@@ -109,6 +109,8 @@ try {
         @("src/Tessel.Linux.App/Tessel.Linux.App.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.Linux.App/Tessel.Linux.App.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
         @("src/Tessel.Agent/Tessel.Agent.csproj <Version>", (Get-VersionMatch "src/Tessel.Agent/Tessel.Agent.csproj" '<Version>([^<]+)</Version>'), $canonicalVer),
         @("src/Tessel.Agent/Tessel.Agent.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.Agent/Tessel.Agent.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
+        @("src/Tessel.SensorService/Tessel.SensorService.csproj <Version>", (Get-VersionMatch "src/Tessel.SensorService/Tessel.SensorService.csproj" '<Version>([^<]+)</Version>'), $canonicalVer),
+        @("src/Tessel.SensorService/Tessel.SensorService.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.SensorService/Tessel.SensorService.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
         @("src/Tessel.Core/RemoteAgentDeployer.cs", (Get-VersionMatch "src/Tessel.Core/RemoteAgentDeployer.cs" 'public const string DefaultAppVersion = "([^"]+)";'), $canonicalVer),
         @("macos/Sources/TesselCore/RemoteAgentDeployer.swift", (Get-VersionMatch "macos/Sources/TesselCore/RemoteAgentDeployer.swift" 'public static let defaultAppVersion = "([^"]+)"'), $canonicalVer),
         @("agent/linux/Cargo.toml", (Get-VersionMatch "agent/linux/Cargo.toml" '(?m)^\[package\]\r?\nname = "tessel-agent"\r?\nversion = "([^"]+)"'), $canonicalVer),
@@ -141,7 +143,7 @@ try {
         Write-Error "Version Parity Gate failed: CHANGELOG.md is missing a '## [$canonicalVer]' section."
         exit 1
     }
-    Write-Host "==> Version Parity Gate passed (v$canonicalVer synchronized across all 13 manifests & CHANGELOG.md)." -ForegroundColor Green
+    Write-Host "==> Version Parity Gate passed (v$canonicalVer synchronized across all 14 manifests & CHANGELOG.md)." -ForegroundColor Green
 
     Write-Host "==> All verification checks passed." -ForegroundColor Green
 }

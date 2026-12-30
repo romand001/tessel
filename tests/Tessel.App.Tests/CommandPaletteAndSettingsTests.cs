@@ -147,7 +147,7 @@ public sealed class CommandPaletteAndSettingsTests
                 ws.SettingsModal.ShowSparklineFill = false;
                 ws.SettingsModal.ShowHeatmapGlow = false;
 
-                var canvasBrush = Assert.IsType<SolidColorBrush>(window.Resources["CanvasBrush"]);
+                var canvasBrush = Assert.IsType<SolidColorBrush>(window.TryFindResource("CanvasBrush"));
                 Assert.Equal(Color.FromRgb(0xF3, 0xF5, 0xF8), canvasBrush.Color);
                 Assert.Equal(1.10, ws.UiScaleFactor, 3);
                 Assert.False(dash.ShowSparklineFill);
@@ -253,28 +253,50 @@ public sealed class CommandPaletteAndSettingsTests
                 SettingsModal? settingsModal = FindLogicalChildren<SettingsModal>(window).FirstOrDefault();
                 Assert.NotNull(settingsModal);
 
-                // Assert zero legacy CheckBox controls exist anywhere in SettingsModal
-                Assert.Empty(FindLogicalChildren<CheckBox>(settingsModal!));
+                // Initially only the active General tab is materialized (lazy per-tab templates)
+                Assert.Equal(1, settingsModal!.MaterializedTabCount);
+                Assert.True(settingsModal.IsTabMaterialized(SettingsTabId.General));
+                Assert.False(settingsModal.IsTabMaterialized(SettingsTabId.Appearance));
 
                 var switchStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianToggleSwitchStyle"));
                 var chipStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianToggleChipStyle"));
                 var inputStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianTextBoxStyle"));
 
-                List<ToggleButton> toggles = FindLogicalChildren<ToggleButton>(settingsModal!).ToList();
-                List<ToggleButton> switches = toggles.Where(tb => ReferenceEquals(tb.Style, switchStyle)).ToList();
-                List<ToggleButton> chips = toggles.Where(tb => ReferenceEquals(tb.Style, chipStyle)).ToList();
-
-                Assert.Equal(12, switches.Count);
-                Assert.Equal(7, chips.Count);
-
-                // Verify all inline Settings TextBox inputs use ObsidianTextBoxStyle
-                List<TextBox> inputs = FindLogicalChildren<TextBox>(settingsModal!).ToList();
-                Assert.Equal(7, inputs.Count);
-                Assert.All(inputs, tb => Assert.Same(inputStyle, tb.Style));
-
-                // Toggle the first switch (Always on Top) and verify live ViewModel sync
-                switches[0].IsChecked = true;
+                // Toggle the first switch on General tab (Always on Top) and verify live ViewModel sync
+                List<ToggleButton> generalSwitches = FindLogicalChildren<ToggleButton>(settingsModal)
+                    .Where(tb => ReferenceEquals(tb.Style, switchStyle))
+                    .ToList();
+                Assert.Equal(4, generalSwitches.Count);
+                generalSwitches[0].IsChecked = true;
                 Assert.True(ws.SettingsModal.AlwaysOnTop);
+
+                // Step through all 6 tabs and verify modern Obsidian controls with zero legacy CheckBoxes
+                int totalSwitches = 0;
+                int totalChips = 0;
+                int totalInputs = 0;
+
+                foreach (SettingsTabId tab in Enum.GetValues<SettingsTabId>())
+                {
+                    ws.SettingsModal.SelectTab(tab);
+                    window.UpdateLayout();
+                    StaTestHelper.FlushDispatcher();
+
+                    Assert.True(settingsModal.IsTabMaterialized(tab));
+                    Assert.Empty(FindLogicalChildren<CheckBox>(settingsModal));
+
+                    List<ToggleButton> tabToggles = FindLogicalChildren<ToggleButton>(settingsModal).ToList();
+                    totalSwitches += tabToggles.Count(tb => ReferenceEquals(tb.Style, switchStyle));
+                    totalChips += tabToggles.Count(tb => ReferenceEquals(tb.Style, chipStyle));
+
+                    List<TextBox> tabInputs = FindLogicalChildren<TextBox>(settingsModal).ToList();
+                    Assert.All(tabInputs, tb => Assert.Same(inputStyle, tb.Style));
+                    totalInputs += tabInputs.Count;
+                }
+
+                Assert.Equal(6, settingsModal.MaterializedTabCount);
+                Assert.Equal(12, totalSwitches);
+                Assert.Equal(7, totalChips);
+                Assert.Equal(7, totalInputs);
             }
             finally
             {

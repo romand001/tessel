@@ -46,6 +46,140 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Lazily instantiated TESSEL dropdown menu content (zero popup buttons constructed at startup) -->
+        <DataTemplate x:Key="TesselMenuPopupTemplate">
+            <Border Width="244"
+                    Background="{DynamicResource CardSurfaceBrush}"
+                    BorderBrush="{DynamicResource ActiveBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="4">
+                <StackPanel>
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuCommandPaletteClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding CommandPaletteShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Command Palette" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuSettingsClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SettingsShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+
+                    <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuDevicesClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding DevicesShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Devices" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuProcessesClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding ProcessesShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Processes" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuAlwaysOnTopClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding AlwaysOnTopShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Always on Top" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock Text=" ●"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource SeverityNominalBrush}"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding AlwaysOnTop, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Button>
+
+                    <!-- Inline Sampling Cadence Selector -->
+                    <Border Padding="10,5">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left" Text="Cadence" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="0.5s" Click="OnMenuCadenceClick" Tag="500" Padding="6,2" FontSize="10" Margin="0,0,2,0">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsFastCadence}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="1s" Click="OnMenuCadenceClick" Tag="1000" Padding="6,2" FontSize="10" Margin="0,0,2,0">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDefaultCadence}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="2s" Click="OnMenuCadenceClick" Tag="2000" Padding="6,2" FontSize="10">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSlowCadence}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Conditional subtle entry shown only when Windows hardware sensors are unavailable -->
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}"
+                            Click="OnMenuEnableSensorsClick"
+                            Visibility="{Binding ShowEnableSensorsMenuItem, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                        <TextBlock Text="Enable Hardware Sensors…" FontSize="12" Foreground="{DynamicResource SeverityWarmBrush}" VerticalAlignment="Center" />
+                    </Button>
+
+                    <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuCheckUpdatesClick">
+                        <TextBlock Text="Check for Updates…" FontSize="12" VerticalAlignment="Center" />
+                    </Button>
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuRestartClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding RestartShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Restart Tessel" FontSize="12" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuQuitClick">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding QuitShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="Quit Tessel" FontSize="12" Foreground="{DynamicResource SeverityHotBrush}" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
     </Window.Resources>
 
     <shell:WindowChrome.WindowChrome>
@@ -86,7 +220,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
-                    <!-- Left: Pressable TESSEL Brand Menu Button (collapses wordmark text in MiniStrip while logo remains clickable) -->
+                    <!-- Left: Pressable TESSEL Brand Menu Button -->
                     <Button x:Name="TesselMenuButton"
                             Grid.Column="0"
                             Click="OnTesselMenuButtonClick"
@@ -146,139 +280,15 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- TESSEL App Dropdown Menu Popup -->
+                    <!-- Lazily populated TESSEL App Dropdown Menu Popup -->
                     <Popup x:Name="TesselMenuPopup"
                            PlacementTarget="{Binding ElementName=TesselMenuButton}"
                            Placement="Bottom"
                            VerticalOffset="2"
                            StaysOpen="False"
-                           AllowsTransparency="True">
-                        <Border Width="244"
-                                Background="{DynamicResource CardSurfaceBrush}"
-                                BorderBrush="{DynamicResource ActiveBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="4">
-                            <StackPanel>
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuCommandPaletteClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CommandPaletteShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Command Palette" FontSize="12" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
+                           AllowsTransparency="True" />
 
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuSettingsClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SettingsShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
-
-                                <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuDevicesClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DevicesShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Devices" FontSize="12" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuProcessesClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ProcessesShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Processes" FontSize="12" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuAlwaysOnTopClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding AlwaysOnTopShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="Always on Top" FontSize="12" VerticalAlignment="Center" />
-                                            <TextBlock Text=" ●"
-                                                       FontSize="10"
-                                                       Foreground="{DynamicResource SeverityNominalBrush}"
-                                                       VerticalAlignment="Center"
-                                                       Visibility="{Binding AlwaysOnTop, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Button>
-
-                                <!-- Inline Sampling Cadence Selector -->
-                                <Border Padding="10,5">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Left" Text="Cadence" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Content="0.5s" Click="OnMenuCadenceClick" Tag="500" Padding="6,2" FontSize="10" Margin="0,0,2,0">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                                        <Setter Property="Background" Value="Transparent" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsFastCadence}" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
-                                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button Content="1s" Click="OnMenuCadenceClick" Tag="1000" Padding="6,2" FontSize="10" Margin="0,0,2,0">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                                        <Setter Property="Background" Value="Transparent" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsDefaultCadence}" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
-                                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                            <Button Content="2s" Click="OnMenuCadenceClick" Tag="2000" Padding="6,2" FontSize="10">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource PillToggleButtonStyle}">
-                                                        <Setter Property="Background" Value="Transparent" />
-                                                        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsSlowCadence}" Value="True">
-                                                                <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
-                                                                <Setter Property="Foreground" Value="{DynamicResource SeverityNominalBrush}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                            </Button>
-                                        </StackPanel>
-                                    </DockPanel>
-                                </Border>
-
-                                <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuCheckUpdatesClick">
-                                    <TextBlock Text="Check for Updates…" FontSize="12" VerticalAlignment="Center" />
-                                </Button>
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuRestartClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RestartShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Restart Tessel" FontSize="12" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
-
-                                <Button Style="{StaticResource TesselMenuItemButtonStyle}" Click="OnMenuQuitClick">
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="{Binding QuitShortcutText}" FontFamily="{StaticResource MonoFontFamily}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
-                                        <TextBlock Text="Quit Tessel" FontSize="12" Foreground="{DynamicResource SeverityHotBrush}" VerticalAlignment="Center" />
-                                    </DockPanel>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                    </Popup>
-
-                    <!-- Right: Window Caption Buttons (always reserved on the right, never clipped) -->
+                    <!-- Right: Window Caption Buttons -->
                     <StackPanel x:Name="TitlebarRightGroup"
                                 Grid.Column="2"
                                 Orientation="Horizontal"
@@ -306,21 +316,18 @@
                 </Grid>
             </Border>
 
-            <!-- Main Telemetry Surface (Single Local Pane Invariant OR Multi-Pane Split Tree) + Modal Overlays -->
+            <!-- Main Telemetry Surface (Single Local Pane OR Multi-Pane Split Tree) + Lazy Modal Overlays -->
             <Grid Grid.Row="1">
-                <!-- Scaled Telemetry Content Surface (applies UI Scale consistently to both single- and multi-pane modes) -->
                 <Grid>
                     <Grid.LayoutTransform>
                         <ScaleTransform ScaleX="{Binding UiScaleFactor}"
                                         ScaleY="{Binding UiScaleFactor}" />
                     </Grid.LayoutTransform>
 
-                    <!-- Single Local Pane Surface (zero pane header chrome, preserves 100% single-device layout) -->
-                    <Grid DataContext="{Binding LocalDashboard}"
-                          Visibility="{Binding DataContext.IsSingleLocalPane, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                        <views:BentoGridView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}, ConverterParameter=Invert}" />
-                        <views:MiniStripView Visibility="{Binding IsMiniStrip, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                    </Grid>
+                    <!-- Single Local Pane Surface (defers MiniStripView until width enters MiniStrip) -->
+                    <Grid x:Name="SingleLocalPaneHost"
+                          DataContext="{Binding LocalDashboard}"
+                          Visibility="{Binding DataContext.IsSingleLocalPane, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
 
                     <!-- Multi-Pane / Remote Split-Tree Workspace Surface -->
                     <views:WorkspacePaneHost x:Name="WorkspaceHost"

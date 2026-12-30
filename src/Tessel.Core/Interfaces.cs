@@ -274,3 +274,27 @@ public interface IAppLifecycleService
     void OpenUrlInBrowser(string url);
     void CopyTextToClipboard(string text);
 }
+
+/// <summary>
+/// Live availability state of the Windows local elevated hardware sensor service.
+/// </summary>
+public enum SensorServiceState
+{
+    NotSupported,
+    Running,
+    NotInstalled,
+    Stopped,
+    ElevatedInProcess
+}
+
+/// <summary>
+/// Queries and manages the optional local elevated Windows hardware sensor service behind a testable seam.
+/// </summary>
+public interface ISensorServiceManager
+{
+    bool IsSupported { get; }
+    SensorServiceState QueryState();
+    Task<(bool Succeeded, string Message)> InstallOrStartAsync(CancellationToken ct = default);
+    void RestartElevated();
+    event EventHandler? StatusChanged;
+}

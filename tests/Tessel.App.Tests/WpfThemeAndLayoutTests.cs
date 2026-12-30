@@ -144,8 +144,14 @@ public sealed class WpfThemeAndLayoutTests
                     (800, DashboardLayoutMode.Medium, 2, false)
                 ];
 
+                bool miniStripReached = false;
                 foreach ((double width, DashboardLayoutMode expectedMode, int expectedCols, bool expectedMini) in steps)
                 {
+                    if (expectedMini)
+                    {
+                        miniStripReached = true;
+                    }
+
                     window.Width = width;
                     window.Height = 720;
                     window.UpdateLayout();
@@ -180,7 +186,6 @@ public sealed class WpfThemeAndLayoutTests
                     Assert.Equal("Tessel", window.Title);
                     Assert.NotNull(window.Icon);
                     Assert.NotNull(bento);
-                    Assert.NotNull(mini);
                     Assert.NotNull(tesselMenuButton);
                     Assert.NotNull(logoMark);
                     Assert.NotNull(wordmarkText);
@@ -192,8 +197,20 @@ public sealed class WpfThemeAndLayoutTests
                     Assert.Equal(16.0, logoMark.Width);
                     Assert.Equal(16.0, logoMark.Height);
                     Assert.Equal(expectedMini ? Visibility.Collapsed : Visibility.Visible, bento.Visibility);
-                    Assert.Equal(expectedMini ? Visibility.Visible : Visibility.Collapsed, mini.Visibility);
                     Assert.Equal(expectedMini ? Visibility.Collapsed : Visibility.Visible, wordmarkText.Visibility);
+
+                    // MiniStripView is lazily deferred until the window first narrows below 380px
+                    if (!miniStripReached)
+                    {
+                        Assert.False(window.HasMaterializedMiniStrip);
+                        Assert.Null(mini);
+                    }
+                    else
+                    {
+                        Assert.True(window.HasMaterializedMiniStrip);
+                        Assert.NotNull(mini);
+                        Assert.Equal(expectedMini ? Visibility.Visible : Visibility.Collapsed, mini!.Visibility);
+                    }
 
                     // Window caption buttons must always remain visible and unclipped inside window bounds
                     AssertCaptionButtonsUnclipped(window, minimizeButton, maximizeButton, closeButton, width);

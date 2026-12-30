@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
+### Added
+- **Local Windows Hardware Sensor Service (`TesselSensorService`):** Persistent zero-idle `LocalSystem` Windows Service exposing a strictly local, read-only Named Pipe (`\\.\pipe\TesselLocalSensors` with `PIPE_REJECT_REMOTE_CLIENTS` and explicit local ACL) so Tessel launches unprivileged (`asInvoker`, zero UAC prompts) with instant PawnIO hardware temperatures, wattage, and fan speeds, graceful unprivileged fallback, live auto-reconnect, and contextual status/install controls in `Settings → General` and the `TESSEL` menu.
+- **Per-User Single-Instance Instant Wake:** Re-opening Tessel (or clicking the desktop/Start shortcut while minimized to tray) now focuses and unhides the running window before WPF initializes (`<= 50 ms`), while `--benchmark-startup`, `--mock-snapshot`, and `--new-instance` bypass single-instance coordination cleanly.
+
+### Changed
+- **Instant Startup & Windows Binary Diet:** Retargeted Windows projects to `net10.0-windows`, replaced WinForms `NotifyIcon` with native Win32 `Shell_NotifyIconW`, moved Windows logon startup to unprivileged `HKCU\...\Run` (cleaning up legacy `TesselAutoStart` tasks), defaulted `Tessel-Setup.exe` to a lean framework-dependent Per-Assembly ReadyToRun bundle (~6–15 MB with `winget` `.NET 10 Desktop Runtime` fallback) while keeping `Tessel-Portable.zip` self-contained without WinRT/WinForms/debugger bloat.
+- **WPF First-Frame, Direct Heatmap & Interactive UI Speedups:** Froze all `ObsidianTheme.xaml` brushes, switched live theme switching to a single detached `ResourceDictionary` swap, deferred `MiniStripView` and `TESSEL` menu popup content, lazily materialized `SettingsModal` tabs on Windows and Linux, replaced `CoreMatrixControl`'s nested grid with a direct `DrawingContext` heatmap renderer, eliminated `PerformanceCounterCategory.GetCategories()`/`Exists("GPU Engine")` stalls, enabled two-phase PawnIO/LHM initialization, and introduced progressive `<= 50 ms` `Ctrl+P`/`Cmd+P` process listing with fast ~250 ms delta follow-up and in-place collection updates across Windows, Linux, and macOS.
+
 ## [0.6.2] - 2026-12-30
 
 ### Fixed

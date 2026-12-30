@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Windows.Input;
+using Tessel.App.Services;
 using Tessel.Core;
 
 namespace Tessel.App.ViewModels;
@@ -62,6 +63,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly INotificationService _notificationService;
     private readonly IAppUpdateService _updateService;
     private readonly IAppLifecycleService _lifecycleService;
+    private readonly ISensorServiceManager _sensorServiceManager;
     private readonly Func<string> _diagnosticsBuilder;
     private readonly string _settingsFilePath;
 
@@ -72,6 +74,11 @@ public sealed class SettingsViewModel : ObservableObject
     private string _shortcutConflictWarning = string.Empty;
     private string _startupStatusMessage = string.Empty;
     private string _tileGuardMessage = string.Empty;
+
+    // Windows Sensor Service status
+    private SensorServiceState _sensorServiceState = SensorServiceState.NotSupported;
+    private bool _isManagingSensorService;
+    private string _sensorServiceFeedback = string.Empty;
 
     // Updates & About state
     private bool _isCheckingUpdates;
@@ -95,7 +102,8 @@ public sealed class SettingsViewModel : ObservableObject
         Action<bool> onAlwaysOnTopChanged,
         Action<bool> onMinimizeToTrayChanged,
         Action<ShortcutMap> onShortcutsChanged,
-        Action onResetAllSettings)
+        Action onResetAllSettings,
+        ISensorServiceManager? sensorServiceManager = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _shortcutMap = initialShortcutMap ?? ShortcutMap.CreateDefaults();
@@ -105,6 +113,7 @@ public sealed class SettingsViewModel : ObservableObject
         _notificationService = notificationService ?? throw new ArgumentNullException(nameof(notificationService));
         _updateService = updateService ?? throw new ArgumentNullException(nameof(updateService));
         _lifecycleService = lifecycleService ?? throw new ArgumentNullException(nameof(lifecycleService));
+        _sensorServiceManager = sensorServiceManager ?? new NullSensorServiceManager();
         _diagnosticsBuilder = diagnosticsBuilder ?? (() => $"Tessel v{AppVersion}");
         _onPreferencesChanged = onPreferencesChanged ?? throw new ArgumentNullException(nameof(onPreferencesChanged));
         _onCadenceChanged = onCadenceChanged ?? throw new ArgumentNullException(nameof(onCadenceChanged));
@@ -112,6 +121,8 @@ public sealed class SettingsViewModel : ObservableObject
         _onMinimizeToTrayChanged = onMinimizeToTrayChanged ?? throw new ArgumentNullException(nameof(onMinimizeToTrayChanged));
         _onShortcutsChanged = onShortcutsChanged ?? throw new ArgumentNullException(nameof(onShortcutsChanged));
         _onResetAllSettings = onResetAllSettings ?? throw new ArgumentNullException(nameof(onResetAllSettings));
+
+        _sensorServiceManager.StatusChanged += (_, _) => RefreshSensorServiceStatus();
 
         SelectTabCommand = new RelayCommand(param =>
         {
@@ -171,8 +182,8 @@ public sealed class SettingsViewModel : ObservableObject
         RestartAppCommand = new RelayCommand(() => _lifecycleService.RestartApplication());
         OpenSettingsFolderCommand = new RelayCommand(() => _lifecycleService.OpenFolderInFileManager(_settingsFilePath));
         CopyDiagnosticsCommand = new RelayCommand(() => _lifecycleService.CopyTextToClipboard(_diagnosticsBuilder()));
-
-        RebuildShortcutRows();
+        InstallOrStartSensorServiceCommand = new AsyncRelayCommand(() => InstallOrStartSensorServiceAsync());
+        RestartElevatedCommand = new RelayCommand(() => _sensorServiceManager.RestartElevated());
     }
 
     public string AppVersion { get; }
@@ -205,6 +216,103 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand RestartAppCommand { get; }
     public ICommand OpenSettingsFolderCommand { get; }
     public ICommand CopyDiagnosticsCommand { get; }
+    public ICommand InstallOrStartSensorServiceCommand { get; }
+    public ICommand RestartElevatedCommand { get; }
+
+    // ---- Windows Local Hardware Sensor Service ----
+    public bool ShowSensorServiceSection => _sensorServiceManager.IsSupported;
+
+    public SensorServiceState SensorServiceState
+    {
+        get => _sensorServiceState;
+        private set
+        {
+            if (SetProperty(ref _sensorServiceState, value))
+            {
+                OnPropertyChanged(nameof(SensorServiceStatusText));
+                OnPropertyChanged(nameof(CanInstallOrStartSensorService));
+                OnPropertyChanged(nameof(InstallOrStartSensorServiceLabel));
+                OnPropertyChanged(nameof(CanRestartElevated));
+            }
+        }
+    }
+
+    public bool IsManagingSensorService
+    {
+        get => _isManagingSensorService;
+        private set
+        {
+            if (SetProperty(ref _isManagingSensorService, value))
+            {
+                OnPropertyChanged(nameof(CanInstallOrStartSensorService));
+            }
+        }
+    }
+
+    public string SensorServiceFeedback
+    {
+        get => _sensorServiceFeedback;
+        private set
+        {
+            if (SetProperty(ref _sensorServiceFeedback, value))
+            {
+                OnPropertyChanged(nameof(HasSensorServiceFeedback));
+            }
+        }
+    }
+
+    public bool HasSensorServiceFeedback => !string.IsNullOrWhiteSpace(_sensorServiceFeedback);
+
+    public string SensorServiceStatusText => _sensorServiceState switch
+    {
+        SensorServiceState.Running => "Running (Zero-UAC PawnIO)",
+        SensorServiceState.ElevatedInProcess => "Elevated In-Process",
+        SensorServiceState.Stopped => "Stopped",
+        SensorServiceState.NotInstalled => "Not Installed",
+        _ => "Unavailable"
+    };
+
+    public bool CanInstallOrStartSensorService =>
+        _sensorServiceManager.IsSupported &&
+        !_isManagingSensorService &&
+        _sensorServiceState is SensorServiceState.NotInstalled or SensorServiceState.Stopped;
+
+    public string InstallOrStartSensorServiceLabel =>
+        _sensorServiceState == SensorServiceState.Stopped
+            ? "Start Sensor Service"
+            : "Install Sensor Service";
+
+    public bool CanRestartElevated =>
+        _sensorServiceManager.IsSupported &&
+        _sensorServiceState is SensorServiceState.NotInstalled or SensorServiceState.Stopped;
+
+    public void RefreshSensorServiceStatus()
+    {
+        if (!_sensorServiceManager.IsSupported)
+        {
+            SensorServiceState = SensorServiceState.NotSupported;
+            return;
+        }
+
+        SensorServiceState = _sensorServiceManager.QueryState();
+    }
+
+    public async Task InstallOrStartSensorServiceAsync(CancellationToken ct = default)
+    {
+        if (!_sensorServiceManager.IsSupported || _isManagingSensorService) return;
+        IsManagingSensorService = true;
+        SensorServiceFeedback = "Configuring Tessel Sensor Service…";
+        try
+        {
+            (bool ok, string msg) = await _sensorServiceManager.InstallOrStartAsync(ct);
+            SensorServiceFeedback = msg;
+            RefreshSensorServiceStatus();
+        }
+        finally
+        {
+            IsManagingSensorService = false;
+        }
+    }
 
     // ---- Tab Selection ----
     public SettingsTabId ActiveTab
@@ -215,6 +323,10 @@ public sealed class SettingsViewModel : ObservableObject
             if (SetProperty(ref _activeTab, value))
             {
                 CancelRecording();
+                if (value == SettingsTabId.Shortcuts && ShortcutRows.Count == 0)
+                {
+                    RebuildShortcutRows();
+                }
                 RaiseTabFlags();
             }
         }
@@ -293,7 +405,7 @@ public sealed class SettingsViewModel : ObservableObject
                     ? (value ? "XDG autostart entry enabled." : "XDG autostart entry removed.")
                     : OperatingSystem.IsMacOS()
                         ? (value ? "LaunchAgent startup enabled." : "LaunchAgent startup removed.")
-                        : (value ? "Scheduled elevated logon task enabled." : "Startup task removed.");
+                        : (value ? "Windows logon startup enabled." : "Windows logon startup removed.");
                 _onPreferencesChanged();
             }
             else
@@ -981,6 +1093,7 @@ public sealed class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(NotifyOnAppUpdate));
         OnPropertyChanged(nameof(AutoCheckUpdates));
         OnPropertyChanged(nameof(IncludePrereleases));
+        RefreshSensorServiceStatus();
         RebuildShortcutRows();
     }
 

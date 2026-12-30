@@ -117,15 +117,43 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
     private volatile PerformanceCounterCategory? _gpuAdapterMemoryCategory;
     private volatile PerformanceCounterCategory? _dedicatedNpuCategory;
     private volatile string? _dedicatedNpuCounterName;
+    private volatile bool _externalGpuUtilAvailable;
+    private int _prePrimeStarted;
 
     private bool _disposed;
 
     public NativeWindowsTelemetryProvider()
     {
-        // Keep construction sub-millisecond: defer slow WMI (Win32_DiskDrive) and PDH Perflib queries to background warmup
+        // Keep construction sub-millisecond: defer WMI (Win32_DiskDrive) and direct PDH warmup off constructor
         _isElevated = CheckIsElevated();
         _cpuName = ReadCpuName();
         _physicalCoreCount = ReadPhysicalCoreCount();
+    }
+
+    /// <summary>
+    /// Hints whether an external hardware sensor backend (such as <c>TesselSensorService</c> or LHM)
+    /// already provides GPU utilization so redundant <c>GPU Engine</c> PDH reads can be skipped.
+    /// </summary>
+    public void SetExternalGpuUtilizationAvailable(bool available) => _externalGpuUtilAvailable = available;
+
+    /// <summary>
+    /// Starts fast zero-dependency CPU &amp; network baseline priming asynchronously during app startup
+    /// so the 80 ms CPU delta window elapses while WPF paints the first window frame (0 ms first-sample sleep),
+    /// while keeping heavier WMI (<c>System.Management</c>) and PDH assemblies deferred until post-paint.
+    /// </summary>
+    public void PrePrimeFastBaselines()
+    {
+        if (_disposed) return;
+        if (Interlocked.CompareExchange(ref _prePrimeStarted, 1, 0) != 0) return;
+
+        _ = Task.Run(() =>
+        {
+            lock (_sync)
+            {
+                if (_disposed || _prevCpuTimes is not null) return;
+                PrimeFastBaselinesLocked();
+            }
+        });
     }
 
     /// <summary>
@@ -267,30 +295,17 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
 
     private void PrimeCounterCategoryBaselines()
     {
-        PerformanceCounterCategory? diskCat = _physicalDiskCategory;
-        PerformanceCounterCategory? gpuCat = _gpuEngineCategory;
+        // PhysicalDisk is already seeded inside TryInitializeCategories(); only seed NPU if present.
+        // GPU Engine PDH is lazily read on demand when needed (skipped when LHM/service supplies GPU load and no NPU LUIDs exist).
         PerformanceCounterCategory? npuCat = _dedicatedNpuCategory;
         string? npuCounter = _dedicatedNpuCounterName;
 
-        InstanceDataCollectionCollection? diskData = null;
-        InstanceDataCollectionCollection? gpuData = null;
         InstanceDataCollectionCollection? npuData = null;
-
-        try { if (diskCat is not null) diskData = diskCat.ReadCategory(); } catch { }
-        try { if (gpuCat is not null) gpuData = gpuCat.ReadCategory(); } catch { }
         try { if (npuCat is not null && npuCounter is not null) npuData = npuCat.ReadCategory(); } catch { }
 
         lock (_sync)
         {
             if (_disposed) return;
-            if (diskData is not null && _prevDiskSamples.Count == 0)
-            {
-                SeedCounterSamples(diskData, _prevDiskSamples, ["Disk Read Bytes/sec", "Disk Write Bytes/sec", "% Disk Time"]);
-            }
-            if (gpuData is not null && _prevGpuEngineSamples.Count == 0)
-            {
-                SeedCounterSamples(gpuData, _prevGpuEngineSamples, ["Utilization Percentage"]);
-            }
             if (npuData is not null && npuCounter is not null && _prevNpuSamples.Count == 0)
             {
                 SeedCounterSamples(npuData, _prevNpuSamples, [npuCounter]);
@@ -300,30 +315,34 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
 
     private void TryInitializeCategories()
     {
-        // Enumerate all PerformanceCounterCategory objects once instead of 5 separate Exists() Perflib scans
-        Dictionary<string, PerformanceCounterCategory> byName = new(StringComparer.OrdinalIgnoreCase);
+        // Open performance counter categories directly without calling GetCategories() or Exists()
+        // (avoids scanning all 212+ Windows Perflib categories for 600-965 ms at startup).
         try
         {
-            foreach (PerformanceCounterCategory cat in PerformanceCounterCategory.GetCategories())
+            var disk = new PerformanceCounterCategory("PhysicalDisk");
+            InstanceDataCollectionCollection diskData = disk.ReadCategory();
+            lock (_sync)
             {
-                byName.TryAdd(cat.CategoryName, cat);
+                if (!_disposed && _prevDiskSamples.Count == 0)
+                {
+                    SeedCounterSamples(diskData, _prevDiskSamples, ["Disk Read Bytes/sec", "Disk Write Bytes/sec", "% Disk Time"]);
+                }
             }
+            _physicalDiskCategory = disk;
         }
         catch
         {
-            return;
+            _physicalDiskCategory = null;
         }
 
-        _physicalDiskCategory = byName.TryGetValue("PhysicalDisk", out var disk) ? disk : null;
-        _gpuEngineCategory = byName.TryGetValue("GPU Engine", out var gpuEng) ? gpuEng : null;
-        _gpuAdapterMemoryCategory = byName.TryGetValue("GPU Adapter Memory", out var gpuMem) ? gpuMem : null;
-
+        // Probe dedicated NPU categories directly without full Perflib enumeration
         try
         {
             foreach (string categoryName in new[] { "NPU Engine", "NPU" })
             {
-                if (byName.TryGetValue(categoryName, out PerformanceCounterCategory? cat))
+                try
                 {
+                    var cat = new PerformanceCounterCategory(categoryName);
                     string? counterName = FindUtilizationCounterName(cat);
                     if (counterName is not null)
                     {
@@ -332,6 +351,10 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
                         break;
                     }
                 }
+                catch
+                {
+                    // Category absent on hosts without dedicated NPU counters
+                }
             }
         }
         catch
@@ -339,6 +362,10 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
             _dedicatedNpuCategory = null;
             _dedicatedNpuCounterName = null;
         }
+
+        // Assign GPU fallback categories directly; ReadCategory handles missing categories defensively
+        _gpuAdapterMemoryCategory = new PerformanceCounterCategory("GPU Adapter Memory");
+        _gpuEngineCategory = new PerformanceCounterCategory("GPU Engine");
     }
 
     private (double TotalLoad, IReadOnlyList<CoreSample> LogicalThreads, double? AvgClockMHz) SampleCpu()
@@ -749,11 +776,14 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
         bool foundLiveNpuCounterInstance = false;
         string? activeNpuName = null;
 
-        if (_gpuEngineCategory is not null)
+        // Skip expensive GPU Engine PDH reads (~92 ms/tick) when LHM/service already supplies GPU utilization
+        // and no DXCore NPU LUIDs rely on GPU Engine counters.
+        bool needGpuEnginePdh = _gpuEngineCategory is not null && (!_externalGpuUtilAvailable || npuLuids.Count > 0);
+        if (needGpuEnginePdh)
         {
             try
             {
-                InstanceDataCollectionCollection data = _gpuEngineCategory.ReadCategory();
+                InstanceDataCollectionCollection data = _gpuEngineCategory!.ReadCategory();
                 Dictionary<string, double> rates = CalculateRates(data, "Utilization Percentage", _prevGpuEngineSamples, pruneCounterStale: true);
 
                 double gpuSum = 0.0;

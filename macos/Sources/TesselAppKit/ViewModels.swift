@@ -513,6 +513,8 @@ public final class DashboardViewModel: ObservableObject {
     public func stopPolling() {
         pollingTask?.cancel()
         pollingTask = nil
+        pickerFollowUpTask?.cancel()
+        pickerFollowUpTask = nil
     }
 
     public func sampleOnce() async {
@@ -568,13 +570,30 @@ public final class DashboardViewModel: ObservableObject {
         }
     }
 
+    private var pickerFollowUpTask: Task<Void, Never>?
+
     public func openProcessPicker() async {
+        pickerFollowUpTask?.cancel()
+        pickerFollowUpTask = nil
         isDetailOpen = false
         isPickerOpen = true
         await processPicker.refresh()
+
+        // If progressive first snapshot returned baseline zeroes, schedule a fast ~250ms delta follow-up
+        let allZero = !processPicker.filteredProcesses.isEmpty &&
+            processPicker.filteredProcesses.allSatisfy { $0.snapshot.cpuPercent <= 0.0 && $0.snapshot.diskBytesPerSec <= 0.0 }
+        if allZero && isPickerOpen {
+            pickerFollowUpTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard let self, !Task.isCancelled, self.isPickerOpen else { return }
+                await self.processPicker.refresh()
+            }
+        }
     }
 
     public func openProcessDetail(pid: Int) async {
+        pickerFollowUpTask?.cancel()
+        pickerFollowUpTask = nil
         let known = processPicker.snapshot(for: pid)
         isPickerOpen = false
         isDetailOpen = true
@@ -582,6 +601,8 @@ public final class DashboardViewModel: ObservableObject {
     }
 
     public func closeActiveModal() {
+        pickerFollowUpTask?.cancel()
+        pickerFollowUpTask = nil
         if isDetailOpen {
             isDetailOpen = false
         } else if isPickerOpen {

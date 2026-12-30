@@ -138,72 +138,112 @@ public sealed class CoreTileViewModel : ObservableObject
 }
 
 /// <summary>
-/// Read-only display item for the Temperatures card.
+/// Live display item for the Temperatures card supporting in-place updates without ItemsControl container churn.
 /// </summary>
-public sealed class TemperatureItemViewModel
+public sealed class TemperatureItemViewModel : ObservableObject
 {
+    private string _source = string.Empty;
+    private string _label = string.Empty;
+    private double _temperatureC;
+    private string _tempText = TelemetryFormatter.Unavailable;
+    private MetricSeverity _severity = MetricSeverity.Unknown;
+    private double _thermalBarRatio;
+
     public TemperatureItemViewModel(
         TemperatureReading reading,
         TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
         double warmTempC = ThermalThresholdClassifier.WarmTempC,
         double hotTempC = ThermalThresholdClassifier.HotTempC)
     {
-        Source = reading.Source;
-        Label = reading.Label;
-        TemperatureC = reading.TemperatureC;
-        TempText = TelemetryFormatter.Temperature(reading.TemperatureC, temperatureUnit);
-        Severity = ThermalThresholdClassifier.ClassifyTemperature(reading.TemperatureC, warmTempC, hotTempC);
-        ThermalBarRatio = ThermalThresholdClassifier.ComputeThermalBarRatio(reading.TemperatureC);
+        Update(reading, temperatureUnit, warmTempC, hotTempC);
     }
 
-    public string Source { get; }
-    public string Label { get; }
-    public double TemperatureC { get; }
-    public string TempText { get; }
-    public MetricSeverity Severity { get; }
-    public double ThermalBarRatio { get; }
+    public string Source => _source;
+    public string Label => _label;
+    public double TemperatureC => _temperatureC;
+    public string TempText => _tempText;
+    public MetricSeverity Severity => _severity;
+    public double ThermalBarRatio => _thermalBarRatio;
+
+    public void Update(
+        TemperatureReading reading,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
+        double warmTempC = ThermalThresholdClassifier.WarmTempC,
+        double hotTempC = ThermalThresholdClassifier.HotTempC)
+    {
+        SetProperty(ref _source, reading.Source, nameof(Source));
+        SetProperty(ref _label, reading.Label, nameof(Label));
+        SetProperty(ref _temperatureC, reading.TemperatureC, nameof(TemperatureC));
+        SetProperty(ref _tempText, TelemetryFormatter.Temperature(reading.TemperatureC, temperatureUnit), nameof(TempText));
+        SetProperty(ref _severity, ThermalThresholdClassifier.ClassifyTemperature(reading.TemperatureC, warmTempC, hotTempC), nameof(Severity));
+        SetProperty(ref _thermalBarRatio, ThermalThresholdClassifier.ComputeThermalBarRatio(reading.TemperatureC), nameof(ThermalBarRatio));
+    }
 }
 
 /// <summary>
-/// Read-only display item for a physical storage drive.
+/// Live display item for a physical storage drive supporting in-place updates without container churn.
 /// </summary>
-public sealed class StorageDriveItemViewModel
+public sealed class StorageDriveItemViewModel : ObservableObject
 {
+    private string _name = string.Empty;
+    private string _readText = TelemetryFormatter.Unavailable;
+    private string _writeText = TelemetryFormatter.Unavailable;
+    private string _activeText = TelemetryFormatter.Unavailable;
+    private string _tempText = TelemetryFormatter.Unavailable;
+    private MetricSeverity _tempSeverity = MetricSeverity.Unknown;
+
     public StorageDriveItemViewModel(
         StorageDriveTelemetry drive,
         TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
         double warmTempC = ThermalThresholdClassifier.WarmTempC,
         double hotTempC = ThermalThresholdClassifier.HotTempC)
     {
-        Name = drive.Name;
-        ReadText = TelemetryFormatter.BytesPerSec(drive.ReadBytesPerSec);
-        WriteText = TelemetryFormatter.BytesPerSec(drive.WriteBytesPerSec);
-        ActiveText = TelemetryFormatter.Percent(drive.ActivePercent);
-        TempText = TelemetryFormatter.Temperature(drive.TemperatureC, temperatureUnit);
-        TempSeverity = ThermalThresholdClassifier.ClassifyTemperature(drive.TemperatureC, warmTempC, hotTempC);
+        Update(drive, temperatureUnit, warmTempC, hotTempC);
     }
 
-    public string Name { get; }
-    public string ReadText { get; }
-    public string WriteText { get; }
-    public string ActiveText { get; }
-    public string TempText { get; }
-    public MetricSeverity TempSeverity { get; }
+    public string Name => _name;
+    public string ReadText => _readText;
+    public string WriteText => _writeText;
+    public string ActiveText => _activeText;
+    public string TempText => _tempText;
+    public MetricSeverity TempSeverity => _tempSeverity;
+
+    public void Update(
+        StorageDriveTelemetry drive,
+        TemperatureUnit temperatureUnit = TemperatureUnit.Celsius,
+        double warmTempC = ThermalThresholdClassifier.WarmTempC,
+        double hotTempC = ThermalThresholdClassifier.HotTempC)
+    {
+        SetProperty(ref _name, drive.Name, nameof(Name));
+        SetProperty(ref _readText, TelemetryFormatter.BytesPerSec(drive.ReadBytesPerSec), nameof(ReadText));
+        SetProperty(ref _writeText, TelemetryFormatter.BytesPerSec(drive.WriteBytesPerSec), nameof(WriteText));
+        SetProperty(ref _activeText, TelemetryFormatter.Percent(drive.ActivePercent), nameof(ActiveText));
+        SetProperty(ref _tempText, TelemetryFormatter.Temperature(drive.TemperatureC, temperatureUnit), nameof(TempText));
+        SetProperty(ref _tempSeverity, ThermalThresholdClassifier.ClassifyTemperature(drive.TemperatureC, warmTempC, hotTempC), nameof(TempSeverity));
+    }
 }
 
 /// <summary>
-/// Read-only display item for a cooling fan tachometer.
+/// Live display item for a cooling fan tachometer supporting in-place updates.
 /// </summary>
-public sealed class FanItemViewModel
+public sealed class FanItemViewModel : ObservableObject
 {
+    private string _name = string.Empty;
+    private string _rpmText = TelemetryFormatter.Unavailable;
+
     public FanItemViewModel(FanReading fan)
     {
-        Name = fan.Name;
-        RpmText = TelemetryFormatter.Rpm(fan.Rpm);
+        Update(fan);
     }
 
-    public string Name { get; }
-    public string RpmText { get; }
+    public string Name => _name;
+    public string RpmText => _rpmText;
+
+    public void Update(FanReading fan)
+    {
+        SetProperty(ref _name, fan.Name, nameof(Name));
+        SetProperty(ref _rpmText, TelemetryFormatter.Rpm(fan.Rpm), nameof(RpmText));
+    }
 }
 
 /// <summary>
@@ -219,6 +259,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     private readonly SemaphoreSlim _processGate = new(1, 1);
 
     private CancellationTokenSource? _pollingCts;
+    private CancellationTokenSource? _pickerFollowUpCts;
     private Task? _pollingTask;
     private bool _disposed;
 
@@ -960,7 +1001,8 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Opens the Ctrl+P Process Picker modal and performs an immediate live process refresh.
+    /// Opens the Ctrl+P Process Picker modal, performs an immediate progressive snapshot (&lt;= 50 ms),
+    /// and schedules a fast ~250 ms follow-up delta tick so CPU % and Disk I/O populate rapidly.
     /// </summary>
     public async Task OpenProcessPickerAsync(CancellationToken ct = default)
     {
@@ -969,6 +1011,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             return;
         }
 
+        CancelPickerFollowUp();
         IsDetailOpen = false;
         IsPickerOpen = true;
 
@@ -977,11 +1020,16 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             return;
         }
 
+        bool needsFastDeltaFollowUp = false;
         try
         {
             if (!_disposed && _isPickerOpen)
             {
                 await ProcessPicker.RefreshAsync(ct);
+                // If initial progressive snapshot returned baseline zeroes, schedule a fast ~250 ms delta pass
+                needsFastDeltaFollowUp = _isPickerOpen &&
+                    ProcessPicker.FilteredProcesses.Count > 0 &&
+                    ProcessPicker.FilteredProcesses.All(r => r.CpuPercent <= 0.0 && r.DiskBytesPerSec <= 0.0);
             }
         }
         catch (OperationCanceledException)
@@ -995,6 +1043,69 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         finally
         {
             SafeReleaseGate(_processGate);
+        }
+
+        if (needsFastDeltaFollowUp && !_disposed && _isPickerOpen)
+        {
+            SchedulePickerFastFollowUp();
+        }
+    }
+
+    private void SchedulePickerFastFollowUp()
+    {
+        CancelPickerFollowUp();
+        var cts = new CancellationTokenSource();
+        _pickerFollowUpCts = cts;
+        CancellationToken followCt = cts.Token;
+
+        _ = RunPickerFastFollowUpAsync(followCt);
+    }
+
+    private async Task RunPickerFastFollowUpAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(250, ct);
+            if (_disposed || !_isPickerOpen || ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (!await TryEnterGateAsync(_processGate, ct))
+            {
+                return;
+            }
+
+            try
+            {
+                if (!_disposed && _isPickerOpen)
+                {
+                    await ProcessPicker.RefreshAsync(ct);
+                }
+            }
+            finally
+            {
+                SafeReleaseGate(_processGate);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Modal closed before follow-up tick elapsed
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed before follow-up tick elapsed
+        }
+    }
+
+    private void CancelPickerFollowUp()
+    {
+        CancellationTokenSource? cts = _pickerFollowUpCts;
+        _pickerFollowUpCts = null;
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch { /* ignore */ }
+            cts.Dispose();
         }
     }
 
@@ -1045,6 +1156,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     /// </summary>
     public void CloseActiveModal()
     {
+        CancelPickerFollowUp();
         if (IsDetailOpen)
         {
             IsDetailOpen = false;
@@ -1117,6 +1229,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        CancelPickerFollowUp();
         StopPolling();
         _sampleGate.Dispose();
         _processGate.Dispose();
@@ -1251,16 +1364,31 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             ? string.Create(CultureInfo.InvariantCulture, $"{cached:0.0} GB")
             : TelemetryFormatter.Unavailable;
 
-        // Temperatures
-        Temperatures.Clear();
+        // Temperatures (update in-place to prevent per-second ItemsControl visual container rebuilds)
         double? maxTemp = cpu.PackageTempC;
-        foreach (TemperatureReading reading in snapshot.Temperatures)
+        int tempCount = snapshot.Temperatures.Count;
+        int commonTemps = Math.Min(Temperatures.Count, tempCount);
+        for (int i = 0; i < commonTemps; i++)
         {
+            TemperatureReading reading = snapshot.Temperatures[i];
+            Temperatures[i].Update(reading, tempUnit, warmTemp, hotTemp);
+            if (double.IsFinite(reading.TemperatureC))
+            {
+                maxTemp = maxTemp is null ? reading.TemperatureC : Math.Max(maxTemp.Value, reading.TemperatureC);
+            }
+        }
+        for (int i = commonTemps; i < tempCount; i++)
+        {
+            TemperatureReading reading = snapshot.Temperatures[i];
             Temperatures.Add(new TemperatureItemViewModel(reading, tempUnit, warmTemp, hotTemp));
             if (double.IsFinite(reading.TemperatureC))
             {
                 maxTemp = maxTemp is null ? reading.TemperatureC : Math.Max(maxTemp.Value, reading.TemperatureC);
             }
+        }
+        for (int i = Temperatures.Count - 1; i >= tempCount; i--)
+        {
+            Temperatures.RemoveAt(i);
         }
 
         if (gpu.TemperatureC is double gpuT && double.IsFinite(gpuT))
@@ -1282,10 +1410,19 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
         StorageActiveText = TelemetryFormatter.Percent(storage.MaxActivePercent);
         StorageSeverity = ThermalThresholdClassifier.ClassifyLoad(storage.MaxActivePercent, warmLoad, hotLoad);
 
-        StorageDrives.Clear();
-        foreach (StorageDriveTelemetry drive in storage.Drives)
+        int driveCount = storage.Drives.Count;
+        int commonDrives = Math.Min(StorageDrives.Count, driveCount);
+        for (int i = 0; i < commonDrives; i++)
         {
-            StorageDrives.Add(new StorageDriveItemViewModel(drive, tempUnit, warmTemp, hotTemp));
+            StorageDrives[i].Update(storage.Drives[i], tempUnit, warmTemp, hotTemp);
+        }
+        for (int i = commonDrives; i < driveCount; i++)
+        {
+            StorageDrives.Add(new StorageDriveItemViewModel(storage.Drives[i], tempUnit, warmTemp, hotTemp));
+        }
+        for (int i = StorageDrives.Count - 1; i >= driveCount; i--)
+        {
+            StorageDrives.RemoveAt(i);
         }
 
         // Network
@@ -1310,10 +1447,19 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
             ? PowerTotalText
             : PowerCpuText;
 
-        Fans.Clear();
-        foreach (FanReading fan in power.Fans)
+        int fanCount = power.Fans.Count;
+        int commonFans = Math.Min(Fans.Count, fanCount);
+        for (int i = 0; i < commonFans; i++)
         {
-            Fans.Add(new FanItemViewModel(fan));
+            Fans[i].Update(power.Fans[i]);
+        }
+        for (int i = commonFans; i < fanCount; i++)
+        {
+            Fans.Add(new FanItemViewModel(power.Fans[i]));
+        }
+        for (int i = Fans.Count - 1; i >= fanCount; i--)
+        {
+            Fans.RemoveAt(i);
         }
 
         OnPropertyChanged(nameof(HasFans));

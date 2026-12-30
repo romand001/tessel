@@ -6,6 +6,419 @@
              x:Class="Tessel.Linux.App.Views.SettingsModal"
              x:Name="SettingsRoot">
 
+    <UserControl.Resources>
+        <!-- Lazily materialized per-tab templates (eliminates eager 6-tab construction overhead) -->
+
+        <!-- 1. GENERAL -->
+        <DataTemplate x:Key="GeneralTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <TextBlock Text="General" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                <TextBlock Text="SAMPLING CADENCE" Classes="muted" Margin="0,6,0,4" />
+                <WrapPanel>
+                    <Button Content="0.5s (Fast)" Classes="settingsOpt" Classes.active="{Binding IsFastCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="500" />
+                    <Button Content="1s (Default)" Classes="settingsOpt" Classes.active="{Binding IsDefaultCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="1000" />
+                    <Button Content="2s (Slow)" Classes="settingsOpt" Classes.active="{Binding IsSlowCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="2000" />
+                </WrapPanel>
+
+                <TextBlock Text="WINDOW &amp; LIFECYCLE" Classes="muted" Margin="0,12,0,6" />
+                <Border Classes="settingsGroup">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding AlwaysOnTop}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Always on Top" Classes="settingTitle" />
+                                <TextBlock Text="Float window above other applications" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding RestoreWorkspaceLayout}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Restore workspace layout on launch" Classes="settingTitle" />
+                                <TextBlock Text="Reopen multi-pane splits and remote tabs automatically" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding LaunchOnStartup}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Launch Tessel on system startup" Classes="settingTitle" />
+                                <TextBlock Text="Register an XDG autostart desktop entry on login" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <TextBlock Text="{Binding StartupStatusMessage}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="12,0,12,8"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding HasStartupStatusMessage}" />
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding MinimizeToTray}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Minimize to System Tray" Classes="settingTitle" />
+                                <TextBlock Text="Clicking Close hides to tray; quit via Tray or TESSEL menu" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="RESET" Classes="muted" Margin="0,16,0,6" />
+                <Button Content="Reset All Settings to Defaults"
+                        Command="{Binding ResetAllSettingsCommand}"
+                        HorizontalAlignment="Left"
+                        Classes="settingsOpt"
+                        BorderBrush="{DynamicResource SeverityHotBrush}"
+                        Foreground="{DynamicResource SeverityHotBrush}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 2. APPEARANCE -->
+        <DataTemplate x:Key="AppearanceTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <TextBlock Text="Appearance" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                <TextBlock Text="THEME PRESET" Classes="muted" Margin="0,6,0,4" />
+                <WrapPanel>
+                    <Button Content="Obsidian Dark" Classes="settingsOpt" Classes.active="{Binding IsObsidianDark}" Command="{Binding SetThemeCommand}" CommandParameter="ObsidianDark" />
+                    <Button Content="Midnight Slate" Classes="settingsOpt" Classes.active="{Binding IsMidnightSlate}" Command="{Binding SetThemeCommand}" CommandParameter="MidnightSlate" />
+                    <Button Content="Daylight Light" Classes="settingsOpt" Classes.active="{Binding IsDaylightLight}" Command="{Binding SetThemeCommand}" CommandParameter="DaylightLight" />
+                    <Button Content="High Contrast" Classes="settingsOpt" Classes.active="{Binding IsHighContrast}" Command="{Binding SetThemeCommand}" CommandParameter="HighContrast" />
+                </WrapPanel>
+
+                <TextBlock Text="ACCENT COLOR" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="Cyan" Classes="settingsOpt" Classes.active="{Binding IsAccentCyan}" Command="{Binding SetAccentCommand}" CommandParameter="Cyan" />
+                    <Button Content="Indigo" Classes="settingsOpt" Classes.active="{Binding IsAccentIndigo}" Command="{Binding SetAccentCommand}" CommandParameter="Indigo" />
+                    <Button Content="Emerald" Classes="settingsOpt" Classes.active="{Binding IsAccentEmerald}" Command="{Binding SetAccentCommand}" CommandParameter="Emerald" />
+                    <Button Content="Amber" Classes="settingsOpt" Classes.active="{Binding IsAccentAmber}" Command="{Binding SetAccentCommand}" CommandParameter="Amber" />
+                    <Button Content="Rose" Classes="settingsOpt" Classes.active="{Binding IsAccentRose}" Command="{Binding SetAccentCommand}" CommandParameter="Rose" />
+                </WrapPanel>
+
+                <TextBlock Text="UI SCALE / DENSITY" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="Compact (90%)" Classes="settingsOpt" Classes.active="{Binding IsScaleCompact}" Command="{Binding SetUiScaleCommand}" CommandParameter="Compact" />
+                    <Button Content="Standard (100%)" Classes="settingsOpt" Classes.active="{Binding IsScaleStandard}" Command="{Binding SetUiScaleCommand}" CommandParameter="Standard" />
+                    <Button Content="Comfortable (110%)" Classes="settingsOpt" Classes.active="{Binding IsScaleComfortable}" Command="{Binding SetUiScaleCommand}" CommandParameter="Comfortable" />
+                </WrapPanel>
+
+                <TextBlock Text="VISUAL EFFECTS" Classes="muted" Margin="0,12,0,6" />
+                <Border Classes="settingsGroup">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding ShowSparklineFill}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Translucent sparkline area fill" Classes="settingTitle" />
+                                <TextBlock Text="Shade the region beneath telemetry history curves" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding ShowHeatmapGlow}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Silicon Die peak luminance glow" Classes="settingTitle" />
+                                <TextBlock Text="Highlight hot CPU cores with a luminous edge aura" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 3. TELEMETRY -->
+        <DataTemplate x:Key="TelemetryTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <TextBlock Text="Telemetry &amp; Units" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                <TextBlock Text="TEMPERATURE UNIT" Classes="muted" Margin="0,6,0,4" />
+                <WrapPanel>
+                    <Button Content="Celsius (°C)" Classes="settingsOpt" Classes.active="{Binding IsCelsius}" Command="{Binding SetTempUnitCommand}" CommandParameter="Celsius" />
+                    <Button Content="Fahrenheit (°F)" Classes="settingsOpt" Classes.active="{Binding IsFahrenheit}" Command="{Binding SetTempUnitCommand}" CommandParameter="Fahrenheit" />
+                </WrapPanel>
+
+                <TextBlock Text="NETWORK THROUGHPUT UNIT" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="Bits/sec (Mbps)" Classes="settingsOpt" Classes.active="{Binding IsNetworkBits}" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BitsPerSecond" />
+                    <Button Content="Bytes/sec (MB/s)" Classes="settingsOpt" Classes.active="{Binding IsNetworkBytes}" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BytesPerSecond" />
+                </WrapPanel>
+
+                <TextBlock Text="SPARKLINE HISTORY WINDOW" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="30s" Classes="settingsOpt" Classes.active="{Binding IsHistory30s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="30" />
+                    <Button Content="60s" Classes="settingsOpt" Classes.active="{Binding IsHistory60s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="60" />
+                    <Button Content="120s" Classes="settingsOpt" Classes.active="{Binding IsHistory120s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="120" />
+                    <Button Content="300s" Classes="settingsOpt" Classes.active="{Binding IsHistory300s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="300" />
+                </WrapPanel>
+
+                <TextBlock Text="CPU CORE MATRIX DEFAULT" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="Physical Cores" Classes="settingsOpt" Classes.active="{Binding IsPhysicalCores}" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Physical" />
+                    <Button Content="Logical Threads" Classes="settingsOpt" Classes.active="{Binding IsLogicalThreads}" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Logical" />
+                </WrapPanel>
+
+                <TextBlock Text="SEVERITY THRESHOLDS (WARM / HOT)" Classes="muted" Margin="0,10,0,4" />
+                <Grid ColumnDefinitions="Auto,70,Auto,70" Margin="0,2,0,4">
+                    <TextBlock Grid.Column="0" Text="Temp Warm (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="Temp Hot (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="3" Text="{Binding HotTempC, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
+                </Grid>
+                <Grid ColumnDefinitions="Auto,70,Auto,70" Margin="0,2,0,4">
+                    <TextBlock Grid.Column="0" Text="Load Warm (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="Load Hot (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
+                </Grid>
+
+                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Classes="muted" Margin="0,12,0,6" />
+                <WrapPanel>
+                    <ToggleButton Content="CPU" IsChecked="{Binding ShowCpuTile}" Tag="{x:Static core:DashboardTileId.Cpu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="GPU" IsChecked="{Binding ShowGpuTile}" Tag="{x:Static core:DashboardTileId.Gpu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="Memory" IsChecked="{Binding ShowMemoryTile}" Tag="{x:Static core:DashboardTileId.Memory}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Tag="{x:Static core:DashboardTileId.ThermalsPower}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="Storage" IsChecked="{Binding ShowStorageTile}" Tag="{x:Static core:DashboardTileId.Storage}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="Network" IsChecked="{Binding ShowNetworkTile}" Tag="{x:Static core:DashboardTileId.Network}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                    <ToggleButton Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Tag="{x:Static core:DashboardTileId.Npu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
+                </WrapPanel>
+                <TextBlock Text="{Binding TileGuardMessage}"
+                           FontSize="11"
+                           Foreground="{DynamicResource SeverityWarmBrush}"
+                           IsVisible="{Binding HasTileGuardMessage}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 4. NOTIFICATIONS -->
+        <DataTemplate x:Key="NotificationsTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <TextBlock Text="OS-Native Notifications" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <TextBlock Text="Alerts are delivered via native Linux desktop notifications so your telemetry grid stays uncluttered."
+                           FontSize="11.5"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <Border Classes="settingsGroup">
+                    <ToggleButton IsChecked="{Binding NotificationsEnabled}" Classes="obsidianSwitch">
+                        <StackPanel>
+                            <TextBlock Text="Enable OS-native notifications" Classes="settingTitle" />
+                            <TextBlock Text="Master switch for desktop alert delivery" Classes="settingDesc" />
+                        </StackPanel>
+                    </ToggleButton>
+                </Border>
+
+                <TextBlock Text="ALERT TRIGGERS" Classes="muted" Margin="0,12,0,6" />
+                <Border Classes="settingsGroup">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding NotifyOnThermalAlert}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Thermal threshold alert" Classes="settingTitle" />
+                                <TextBlock Text="Notify when CPU or GPU temperature reaches the threshold below" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Grid ColumnDefinitions="*,Auto" Margin="12,0,12,9">
+                            <TextBlock Grid.Column="0" Text="Thermal alert threshold (°C)" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                            <TextBox Grid.Column="1" Text="{Binding ThermalAlertTempC, Mode=TwoWay}" Width="68" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
+                        </Grid>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding NotifyOnRemoteDisconnect}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Remote device disconnect" Classes="settingTitle" />
+                                <TextBlock Text="Notify when a connected remote agent drops offline" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding NotifyOnAppUpdate}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="App update available" Classes="settingTitle" />
+                                <TextBlock Text="Notify when a newer verified Tessel release is found" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="COOLDOWN" Classes="muted" Margin="0,10,0,4" />
+                <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
+                    <TextBlock Text="Minimum seconds between repeated alerts:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
+                    <TextBox Text="{Binding NotificationCooldownSeconds, Mode=TwoWay}" Width="70" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
+                </StackPanel>
+
+                <Button Content="Send Test Notification"
+                        Command="{Binding SendTestNotificationCommand}"
+                        HorizontalAlignment="Left"
+                        Classes="settingsOpt" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 5. SHORTCUTS -->
+        <DataTemplate x:Key="ShortcutsTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                    <TextBlock Grid.Column="0" Text="Keyboard Shortcuts" Classes="base" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="Reset All Defaults" Command="{Binding ResetAllShortcutsCommand}" Classes="settingsOpt" Margin="0" />
+                </Grid>
+
+                <TextBox Text="{Binding ShortcutSearchText, Mode=TwoWay}"
+                         Watermark="Filter shortcuts..."
+                         Classes="obsidianInput"
+                         Padding="8,5"
+                         Margin="0,0,0,8" />
+
+                <TextBlock Text="Click any shortcut button to record a new keybinding. Press Esc to cancel recording, or Backspace/Delete to unbind."
+                           FontSize="11"
+                           Foreground="{DynamicResource MutedTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,6" />
+
+                <Border Background="{DynamicResource HotFillBrush}"
+                        BorderBrush="{DynamicResource SeverityHotBrush}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="8,5"
+                        Margin="0,0,0,8"
+                        IsVisible="{Binding HasShortcutConflictWarning}">
+                    <TextBlock Text="{Binding ShortcutConflictWarning}"
+                               Foreground="{DynamicResource SeverityHotBrush}"
+                               FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding ShortcutRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ShortcutRowViewModel">
+                            <Border BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="4,6">
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" Classes="base" FontSize="12" />
+                                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
+                                    </StackPanel>
+
+                                    <Button Grid.Column="1"
+                                            Command="{Binding $parent[UserControl].DataContext.BeginRecordShortcutCommand}"
+                                            CommandParameter="{Binding CommandId}"
+                                            Classes="pillToggle"
+                                            Classes.primary="{Binding IsRecording}"
+                                            Background="{DynamicResource SecondarySurfaceBrush}"
+                                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                            Foreground="{DynamicResource SeverityNominalBrush}"
+                                            Margin="8,0,4,0"
+                                            Padding="8,3"
+                                            FontSize="10.5">
+                                        <Panel>
+                                            <TextBlock Text="{Binding ChordDisplay}" IsVisible="{Binding !IsRecording}" />
+                                            <TextBlock Text="Press keys…" IsVisible="{Binding IsRecording}" />
+                                        </Panel>
+                                    </Button>
+
+                                    <Button Grid.Column="2"
+                                            Content="↺"
+                                            ToolTip.Tip="Reset shortcut to default"
+                                            Command="{Binding $parent[UserControl].DataContext.ResetShortcutCommand}"
+                                            CommandParameter="{Binding CommandId}"
+                                            Padding="6,3"
+                                            Classes="pillToggle"
+                                            IsVisible="{Binding IsCustom}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- 6. UPDATES & ABOUT -->
+        <DataTemplate x:Key="UpdatesAboutTabTemplate" x:DataType="vm:SettingsViewModel">
+            <StackPanel>
+                <TextBlock Text="Updates &amp; About" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
+
+                <Border Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="6"
+                        Padding="12,10"
+                        Margin="0,0,0,10">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="TESSEL v" Classes="mono" FontSize="13" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding AppVersion}" Classes="mono" FontSize="13" FontWeight="SemiBold" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding PlatformSummary}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource MutedTextBrush}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="settingsGroup">
+                    <StackPanel>
+                        <ToggleButton IsChecked="{Binding AutoCheckUpdates}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Check for updates on launch" Classes="settingTitle" />
+                                <TextBlock Text="Query GitHub Releases in the background when Tessel starts" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Border Classes="settingsDivider" />
+                        <ToggleButton IsChecked="{Binding IncludePrereleases}" Classes="obsidianSwitch">
+                            <StackPanel>
+                                <TextBlock Text="Include prerelease builds" Classes="settingTitle" />
+                                <TextBlock Text="Opt in to beta and release-candidate builds" Classes="settingDesc" />
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding UpdateStatusText}"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,8,0,6" />
+
+                <ProgressBar Value="{Binding DownloadProgressFraction, Mode=OneWay}"
+                             Minimum="0"
+                             Maximum="1"
+                             Height="5"
+                             Margin="0,0,0,8"
+                             Foreground="{DynamicResource SeverityNominalBrush}"
+                             Background="{DynamicResource SecondarySurfaceBrush}"
+                             IsVisible="{Binding IsDownloadingUpdate}" />
+
+                <WrapPanel Margin="0,2,0,10">
+                    <Button Content="Check for Updates"
+                            Command="{Binding CheckForUpdatesCommand}"
+                            IsEnabled="{Binding !IsCheckingUpdates}"
+                            Classes="settingsOpt" />
+                    <Button Content="Download, Verify SHA-256 &amp; Launch AppImage"
+                            Command="{Binding DownloadInstallUpdateCommand}"
+                            IsVisible="{Binding CanDownloadUpdate}"
+                            Classes="settingsOpt"
+                            BorderBrush="{DynamicResource SeverityNominalBrush}"
+                            Foreground="{DynamicResource SeverityNominalBrush}" />
+                    <Button Content="Open GitHub Releases"
+                            Command="{Binding OpenReleasePageCommand}"
+                            Classes="settingsOpt" />
+                </WrapPanel>
+
+                <Border Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        Padding="10,8"
+                        Margin="0,0,0,12"
+                        MaxHeight="130"
+                        IsVisible="{Binding HasReleaseNotes}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding ReleaseNotesPreview}"
+                                   Classes="mono"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextWrapping="Wrap" />
+                    </ScrollViewer>
+                </Border>
+
+                <TextBlock Text="MAINTENANCE &amp; DIAGNOSTICS" Classes="muted" Margin="0,10,0,4" />
+                <WrapPanel>
+                    <Button Content="Restart Tessel" Command="{Binding RestartAppCommand}" Classes="settingsOpt" />
+                    <Button Content="Open Settings Folder" Command="{Binding OpenSettingsFolderCommand}" Classes="settingsOpt" />
+                    <Button Content="Copy Diagnostics" Command="{Binding CopyDiagnosticsCommand}" Classes="settingsOpt" />
+                </WrapPanel>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
     <Grid Background="{DynamicResource ModalScrimBrush}"
           PointerPressed="OnBackdropPointerPressed">
         <Border MaxWidth="780"
@@ -44,9 +457,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Body: Vertical Left Tab Rail + Scrollable Content -->
+                <!-- Body: Vertical Left Tab Rail + Lazily Materialized Active Tab Content -->
                 <Grid Grid.Row="1" ColumnDefinitions="170,*">
-                    <!-- Vertical Tabs on the Left -->
                     <Border Grid.Column="0"
                             Background="{DynamicResource CanvasBrush}"
                             BorderBrush="{DynamicResource HairlineBorderBrush}"
@@ -93,409 +505,12 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Active Tab Content -->
+                    <!-- Lazily materialized active tab host -->
                     <ScrollViewer Grid.Column="1"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled"
                                   Padding="18,14">
-                        <Grid>
-                            <!-- 1. GENERAL -->
-                            <StackPanel IsVisible="{Binding IsGeneralTab}">
-                                <TextBlock Text="General" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-
-                                <TextBlock Text="SAMPLING CADENCE" Classes="muted" Margin="0,6,0,4" />
-                                <WrapPanel>
-                                    <Button Content="0.5s (Fast)" Classes="settingsOpt" Classes.active="{Binding IsFastCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="500" />
-                                    <Button Content="1s (Default)" Classes="settingsOpt" Classes.active="{Binding IsDefaultCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="1000" />
-                                    <Button Content="2s (Slow)" Classes="settingsOpt" Classes.active="{Binding IsSlowCadence}" Command="{Binding SetCadenceCommand}" CommandParameter="2000" />
-                                </WrapPanel>
-
-                                <TextBlock Text="WINDOW &amp; LIFECYCLE" Classes="muted" Margin="0,12,0,6" />
-                                <Border Classes="settingsGroup">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding AlwaysOnTop}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Always on Top" Classes="settingTitle" />
-                                                <TextBlock Text="Float window above other applications" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding RestoreWorkspaceLayout}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Restore workspace layout on launch" Classes="settingTitle" />
-                                                <TextBlock Text="Reopen multi-pane splits and remote tabs automatically" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding LaunchOnStartup}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Launch Tessel on system startup" Classes="settingTitle" />
-                                                <TextBlock Text="Register an XDG autostart desktop entry on login" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <TextBlock Text="{Binding StartupStatusMessage}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource MutedTextBrush}"
-                                                   Margin="12,0,12,8"
-                                                   TextWrapping="Wrap"
-                                                   IsVisible="{Binding HasStartupStatusMessage}" />
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding MinimizeToTray}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Minimize to System Tray" Classes="settingTitle" />
-                                                <TextBlock Text="Clicking Close hides to tray; quit via Tray or TESSEL menu" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="RESET" Classes="muted" Margin="0,16,0,6" />
-                                <Button Content="Reset All Settings to Defaults"
-                                        Command="{Binding ResetAllSettingsCommand}"
-                                        HorizontalAlignment="Left"
-                                        Classes="settingsOpt"
-                                        BorderBrush="{DynamicResource SeverityHotBrush}"
-                                        Foreground="{DynamicResource SeverityHotBrush}" />
-                            </StackPanel>
-
-                            <!-- 2. APPEARANCE -->
-                            <StackPanel IsVisible="{Binding IsAppearanceTab}">
-                                <TextBlock Text="Appearance" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-
-                                <TextBlock Text="THEME PRESET" Classes="muted" Margin="0,6,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Obsidian Dark" Classes="settingsOpt" Classes.active="{Binding IsObsidianDark}" Command="{Binding SetThemeCommand}" CommandParameter="ObsidianDark" />
-                                    <Button Content="Midnight Slate" Classes="settingsOpt" Classes.active="{Binding IsMidnightSlate}" Command="{Binding SetThemeCommand}" CommandParameter="MidnightSlate" />
-                                    <Button Content="Daylight Light" Classes="settingsOpt" Classes.active="{Binding IsDaylightLight}" Command="{Binding SetThemeCommand}" CommandParameter="DaylightLight" />
-                                    <Button Content="High Contrast" Classes="settingsOpt" Classes.active="{Binding IsHighContrast}" Command="{Binding SetThemeCommand}" CommandParameter="HighContrast" />
-                                </WrapPanel>
-
-                                <TextBlock Text="ACCENT COLOR" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Cyan" Classes="settingsOpt" Classes.active="{Binding IsAccentCyan}" Command="{Binding SetAccentCommand}" CommandParameter="Cyan" />
-                                    <Button Content="Indigo" Classes="settingsOpt" Classes.active="{Binding IsAccentIndigo}" Command="{Binding SetAccentCommand}" CommandParameter="Indigo" />
-                                    <Button Content="Emerald" Classes="settingsOpt" Classes.active="{Binding IsAccentEmerald}" Command="{Binding SetAccentCommand}" CommandParameter="Emerald" />
-                                    <Button Content="Amber" Classes="settingsOpt" Classes.active="{Binding IsAccentAmber}" Command="{Binding SetAccentCommand}" CommandParameter="Amber" />
-                                    <Button Content="Rose" Classes="settingsOpt" Classes.active="{Binding IsAccentRose}" Command="{Binding SetAccentCommand}" CommandParameter="Rose" />
-                                </WrapPanel>
-
-                                <TextBlock Text="UI SCALE / DENSITY" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Compact (90%)" Classes="settingsOpt" Classes.active="{Binding IsScaleCompact}" Command="{Binding SetUiScaleCommand}" CommandParameter="Compact" />
-                                    <Button Content="Standard (100%)" Classes="settingsOpt" Classes.active="{Binding IsScaleStandard}" Command="{Binding SetUiScaleCommand}" CommandParameter="Standard" />
-                                    <Button Content="Comfortable (110%)" Classes="settingsOpt" Classes.active="{Binding IsScaleComfortable}" Command="{Binding SetUiScaleCommand}" CommandParameter="Comfortable" />
-                                </WrapPanel>
-
-                                <TextBlock Text="VISUAL EFFECTS" Classes="muted" Margin="0,12,0,6" />
-                                <Border Classes="settingsGroup">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding ShowSparklineFill}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Translucent sparkline area fill" Classes="settingTitle" />
-                                                <TextBlock Text="Shade the region beneath telemetry history curves" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding ShowHeatmapGlow}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Silicon Die peak luminance glow" Classes="settingTitle" />
-                                                <TextBlock Text="Highlight hot CPU cores with a luminous edge aura" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-
-                            <!-- 3. TELEMETRY -->
-                            <StackPanel IsVisible="{Binding IsTelemetryTab}">
-                                <TextBlock Text="Telemetry &amp; Units" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-
-                                <TextBlock Text="TEMPERATURE UNIT" Classes="muted" Margin="0,6,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Celsius (°C)" Classes="settingsOpt" Classes.active="{Binding IsCelsius}" Command="{Binding SetTempUnitCommand}" CommandParameter="Celsius" />
-                                    <Button Content="Fahrenheit (°F)" Classes="settingsOpt" Classes.active="{Binding IsFahrenheit}" Command="{Binding SetTempUnitCommand}" CommandParameter="Fahrenheit" />
-                                </WrapPanel>
-
-                                <TextBlock Text="NETWORK THROUGHPUT UNIT" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Bits/sec (Mbps)" Classes="settingsOpt" Classes.active="{Binding IsNetworkBits}" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BitsPerSecond" />
-                                    <Button Content="Bytes/sec (MB/s)" Classes="settingsOpt" Classes.active="{Binding IsNetworkBytes}" Command="{Binding SetNetworkUnitCommand}" CommandParameter="BytesPerSecond" />
-                                </WrapPanel>
-
-                                <TextBlock Text="SPARKLINE HISTORY WINDOW" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="30s" Classes="settingsOpt" Classes.active="{Binding IsHistory30s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="30" />
-                                    <Button Content="60s" Classes="settingsOpt" Classes.active="{Binding IsHistory60s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="60" />
-                                    <Button Content="120s" Classes="settingsOpt" Classes.active="{Binding IsHistory120s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="120" />
-                                    <Button Content="300s" Classes="settingsOpt" Classes.active="{Binding IsHistory300s}" Command="{Binding SetHistoryWindowCommand}" CommandParameter="300" />
-                                </WrapPanel>
-
-                                <TextBlock Text="CPU CORE MATRIX DEFAULT" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Physical Cores" Classes="settingsOpt" Classes.active="{Binding IsPhysicalCores}" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Physical" />
-                                    <Button Content="Logical Threads" Classes="settingsOpt" Classes.active="{Binding IsLogicalThreads}" Command="{Binding SetCoreDisplayModeCommand}" CommandParameter="Logical" />
-                                </WrapPanel>
-
-                                <TextBlock Text="SEVERITY THRESHOLDS (WARM / HOT)" Classes="muted" Margin="0,10,0,4" />
-                                <Grid ColumnDefinitions="Auto,70,Auto,70" Margin="0,2,0,4">
-                                    <TextBlock Grid.Column="0" Text="Temp Warm (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" Margin="0,0,12,0" />
-                                    <TextBlock Grid.Column="2" Text="Temp Hot (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotTempC, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
-                                </Grid>
-                                <Grid ColumnDefinitions="Auto,70,Auto,70" Margin="0,2,0,4">
-                                    <TextBlock Grid.Column="0" Text="Load Warm (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" Margin="0,0,12,0" />
-                                    <TextBlock Grid.Column="2" Text="Load Hot (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, Mode=TwoWay}" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
-                                </Grid>
-
-                                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Classes="muted" Margin="0,12,0,6" />
-                                <WrapPanel>
-                                    <ToggleButton Content="CPU" IsChecked="{Binding ShowCpuTile}" Tag="{x:Static core:DashboardTileId.Cpu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="GPU" IsChecked="{Binding ShowGpuTile}" Tag="{x:Static core:DashboardTileId.Gpu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="Memory" IsChecked="{Binding ShowMemoryTile}" Tag="{x:Static core:DashboardTileId.Memory}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Tag="{x:Static core:DashboardTileId.ThermalsPower}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="Storage" IsChecked="{Binding ShowStorageTile}" Tag="{x:Static core:DashboardTileId.Storage}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="Network" IsChecked="{Binding ShowNetworkTile}" Tag="{x:Static core:DashboardTileId.Network}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                    <ToggleButton Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Tag="{x:Static core:DashboardTileId.Npu}" IsCheckedChanged="OnTileChipIsCheckedChanged" Classes="obsidianChip" />
-                                </WrapPanel>
-                                <TextBlock Text="{Binding TileGuardMessage}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource SeverityWarmBrush}"
-                                           IsVisible="{Binding HasTileGuardMessage}" />
-                            </StackPanel>
-
-                            <!-- 4. NOTIFICATIONS -->
-                            <StackPanel IsVisible="{Binding IsNotificationsTab}">
-                                <TextBlock Text="OS-Native Notifications" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-                                <TextBlock Text="Alerts are delivered via native Linux desktop notifications so your telemetry grid stays uncluttered."
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,0,0,10" />
-
-                                <Border Classes="settingsGroup">
-                                    <ToggleButton IsChecked="{Binding NotificationsEnabled}" Classes="obsidianSwitch">
-                                        <StackPanel>
-                                            <TextBlock Text="Enable OS-native notifications" Classes="settingTitle" />
-                                            <TextBlock Text="Master switch for desktop alert delivery" Classes="settingDesc" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                </Border>
-
-                                <TextBlock Text="ALERT TRIGGERS" Classes="muted" Margin="0,12,0,6" />
-                                <Border Classes="settingsGroup">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding NotifyOnThermalAlert}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Thermal threshold alert" Classes="settingTitle" />
-                                                <TextBlock Text="Notify when CPU or GPU temperature reaches the threshold below" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Grid ColumnDefinitions="*,Auto" Margin="12,0,12,9">
-                                            <TextBlock Grid.Column="0" Text="Thermal alert threshold (°C)" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                            <TextBox Grid.Column="1" Text="{Binding ThermalAlertTempC, Mode=TwoWay}" Width="68" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
-                                        </Grid>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding NotifyOnRemoteDisconnect}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Remote device disconnect" Classes="settingTitle" />
-                                                <TextBlock Text="Notify when a connected remote agent drops offline" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding NotifyOnAppUpdate}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="App update available" Classes="settingTitle" />
-                                                <TextBlock Text="Notify when a newer verified Tessel release is found" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="COOLDOWN" Classes="muted" Margin="0,10,0,4" />
-                                <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
-                                    <TextBlock Text="Minimum seconds between repeated alerts:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                    <TextBox Text="{Binding NotificationCooldownSeconds, Mode=TwoWay}" Width="70" Classes="obsidianInput" Padding="6,3" MinHeight="26" />
-                                </StackPanel>
-
-                                <Button Content="Send Test Notification"
-                                        Command="{Binding SendTestNotificationCommand}"
-                                        HorizontalAlignment="Left"
-                                        Classes="settingsOpt" />
-                            </StackPanel>
-
-                            <!-- 5. SHORTCUTS -->
-                            <StackPanel IsVisible="{Binding IsShortcutsTab}">
-                                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
-                                    <TextBlock Grid.Column="0" Text="Keyboard Shortcuts" Classes="base" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1" Content="Reset All Defaults" Command="{Binding ResetAllShortcutsCommand}" Classes="settingsOpt" Margin="0" />
-                                </Grid>
-
-                                <TextBox Text="{Binding ShortcutSearchText, Mode=TwoWay}"
-                                         Watermark="Filter shortcuts..."
-                                         Classes="obsidianInput"
-                                         Padding="8,5"
-                                         Margin="0,0,0,8" />
-
-                                <TextBlock Text="Click any shortcut button to record a new keybinding. Press Esc to cancel recording, or Backspace/Delete to unbind."
-                                           FontSize="11"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,0,0,6" />
-
-                                <Border Background="{DynamicResource HotFillBrush}"
-                                        BorderBrush="{DynamicResource SeverityHotBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="4"
-                                        Padding="8,5"
-                                        Margin="0,0,0,8"
-                                        IsVisible="{Binding HasShortcutConflictWarning}">
-                                    <TextBlock Text="{Binding ShortcutConflictWarning}"
-                                               Foreground="{DynamicResource SeverityHotBrush}"
-                                               FontSize="11.5"
-                                               TextWrapping="Wrap" />
-                                </Border>
-
-                                <ItemsControl ItemsSource="{Binding ShortcutRows}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="vm:ShortcutRowViewModel">
-                                            <Border BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="4,6">
-                                                <Grid ColumnDefinitions="*,Auto,Auto">
-                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Title}" Classes="base" FontSize="12" />
-                                                        <TextBlock Text="{Binding Category}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" />
-                                                    </StackPanel>
-
-                                                    <Button Grid.Column="1"
-                                                            Command="{Binding #SettingsRoot.DataContext.BeginRecordShortcutCommand}"
-                                                            CommandParameter="{Binding CommandId}"
-                                                            Classes="pillToggle"
-                                                            Classes.primary="{Binding IsRecording}"
-                                                            Background="{DynamicResource SecondarySurfaceBrush}"
-                                                            BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                                            Foreground="{DynamicResource SeverityNominalBrush}"
-                                                            Margin="8,0,4,0"
-                                                            Padding="8,3"
-                                                            FontSize="10.5">
-                                                        <Panel>
-                                                            <TextBlock Text="{Binding ChordDisplay}" IsVisible="{Binding !IsRecording}" />
-                                                            <TextBlock Text="Press keys…" IsVisible="{Binding IsRecording}" />
-                                                        </Panel>
-                                                    </Button>
-
-                                                    <Button Grid.Column="2"
-                                                            Content="↺"
-                                                            ToolTip.Tip="Reset shortcut to default"
-                                                            Command="{Binding #SettingsRoot.DataContext.ResetShortcutCommand}"
-                                                            CommandParameter="{Binding CommandId}"
-                                                            Padding="6,3"
-                                                            Classes="pillToggle"
-                                                            IsVisible="{Binding IsCustom}" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-
-                            <!-- 6. UPDATES & ABOUT -->
-                            <StackPanel IsVisible="{Binding IsUpdatesAboutTab}">
-                                <TextBlock Text="Updates &amp; About" Classes="base" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10" />
-
-                                <Border Background="{DynamicResource SecondarySurfaceBrush}"
-                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Padding="12,10"
-                                        Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="TESSEL v" Classes="mono" FontSize="13" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding AppVersion}" Classes="mono" FontSize="13" FontWeight="SemiBold" />
-                                        </StackPanel>
-                                        <TextBlock Text="{Binding PlatformSummary}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource MutedTextBrush}"
-                                                   Margin="0,2,0,0" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Classes="settingsGroup">
-                                    <StackPanel>
-                                        <ToggleButton IsChecked="{Binding AutoCheckUpdates}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Check for updates on launch" Classes="settingTitle" />
-                                                <TextBlock Text="Query GitHub Releases in the background when Tessel starts" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                        <Border Classes="settingsDivider" />
-                                        <ToggleButton IsChecked="{Binding IncludePrereleases}" Classes="obsidianSwitch">
-                                            <StackPanel>
-                                                <TextBlock Text="Include prerelease builds" Classes="settingTitle" />
-                                                <TextBlock Text="Opt in to beta and release-candidate builds" Classes="settingDesc" />
-                                            </StackPanel>
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
-
-                                <TextBlock Text="{Binding UpdateStatusText}"
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           TextWrapping="Wrap"
-                                           Margin="0,8,0,6" />
-
-                                <ProgressBar Value="{Binding DownloadProgressFraction, Mode=OneWay}"
-                                             Minimum="0"
-                                             Maximum="1"
-                                             Height="5"
-                                             Margin="0,0,0,8"
-                                             Foreground="{DynamicResource SeverityNominalBrush}"
-                                             Background="{DynamicResource SecondarySurfaceBrush}"
-                                             IsVisible="{Binding IsDownloadingUpdate}" />
-
-                                <WrapPanel Margin="0,2,0,10">
-                                    <Button Content="Check for Updates"
-                                            Command="{Binding CheckForUpdatesCommand}"
-                                            IsEnabled="{Binding !IsCheckingUpdates}"
-                                            Classes="settingsOpt" />
-                                    <Button Content="Download, Verify SHA-256 &amp; Launch AppImage"
-                                            Command="{Binding DownloadInstallUpdateCommand}"
-                                            IsVisible="{Binding CanDownloadUpdate}"
-                                            Classes="settingsOpt"
-                                            BorderBrush="{DynamicResource SeverityNominalBrush}"
-                                            Foreground="{DynamicResource SeverityNominalBrush}" />
-                                    <Button Content="Open GitHub Releases"
-                                            Command="{Binding OpenReleasePageCommand}"
-                                            Classes="settingsOpt" />
-                                </WrapPanel>
-
-                                <Border Background="{DynamicResource CanvasBrush}"
-                                        BorderBrush="{DynamicResource HairlineBorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="5"
-                                        Padding="10,8"
-                                        Margin="0,0,0,12"
-                                        MaxHeight="130"
-                                        IsVisible="{Binding HasReleaseNotes}">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <TextBlock Text="{Binding ReleaseNotesPreview}"
-                                                   Classes="mono"
-                                                   FontSize="10.5"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   TextWrapping="Wrap" />
-                                    </ScrollViewer>
-                                </Border>
-
-                                <TextBlock Text="MAINTENANCE &amp; DIAGNOSTICS" Classes="muted" Margin="0,10,0,4" />
-                                <WrapPanel>
-                                    <Button Content="Restart Tessel" Command="{Binding RestartAppCommand}" Classes="settingsOpt" />
-                                    <Button Content="Open Settings Folder" Command="{Binding OpenSettingsFolderCommand}" Classes="settingsOpt" />
-                                    <Button Content="Copy Diagnostics" Command="{Binding CopyDiagnosticsCommand}" Classes="settingsOpt" />
-                                </WrapPanel>
-                            </StackPanel>
-                        </Grid>
+                        <ContentControl x:Name="ActiveTabHost" Focusable="False" />
                     </ScrollViewer>
                 </Grid>
             </Grid>

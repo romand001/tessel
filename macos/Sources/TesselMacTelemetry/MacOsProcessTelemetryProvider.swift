@@ -16,7 +16,6 @@ public final class MacOsProcessTelemetryProvider: ProcessTelemetryProviding, @un
 
     private let lock = NSLock()
     private var baselines: [Int: Baseline] = [:]
-    private var lastSampleDate: Date?
     private let logicalCpuCount: Int
 
     public init() {
@@ -26,16 +25,9 @@ public final class MacOsProcessTelemetryProvider: ProcessTelemetryProviding, @un
     }
 
     public func sampleProcesses() async throws -> [ProcessMetricsSnapshot] {
-        let needsPrime: Bool = lock.withLock {
-            guard let last = lastSampleDate else { return true }
-            return Date().timeIntervalSince(last) > 15.0 || baselines.isEmpty
-        }
-
-        if needsPrime {
-            primeBaselinesSync()
-            try await Task.sleep(nanoseconds: 150_000_000)
-        }
-
+        // Progressive first-frame sampling: return immediately from a single libproc snapshot
+        // (zero blocking 150ms prime sleep) so Cmd+P renders in <= 50ms while CPU/Disk/GPU deltas
+        // populate on the immediate ~250ms follow-up tick.
         return await Task.detached(priority: .utility) { [self] in
             self.sampleAllSync()
         }.value
@@ -45,32 +37,6 @@ public final class MacOsProcessTelemetryProvider: ProcessTelemetryProviding, @un
         await Task.detached(priority: .utility) { [self] in
             self.sampleSingleSync(pid: pid, lastKnown: lastKnown)
         }.value
-    }
-
-    private func primeBaselinesSync() {
-        lock.lock()
-        defer { lock.unlock() }
-
-        let now = Date()
-        let gpuMap = readGpuTimeByPid()
-        var pids = [Int32](repeating: 0, count: 4096)
-        let count = Int(tessel_list_pids(&pids, Int32(pids.count)))
-
-        baselines.removeAll(keepingCapacity: true)
-        for i in 0..<count {
-            let pid = Int(pids[i])
-            if pid <= 0 { continue }
-            var raw = tessel_proc_raw()
-            guard tessel_read_process(Int32(pid), &raw) else { continue }
-            baselines[pid] = Baseline(
-                createTimeEpoch: raw.has_create_time ? raw.create_time_epoch_sec : nil,
-                cpuTimeNs: raw.cpu_time_ns,
-                diskIoBytes: raw.disk_io_bytes,
-                gpuTimeNs: gpuMap[pid],
-                timestamp: now
-            )
-        }
-        lastSampleDate = now
     }
 
     private func sampleAllSync() -> [ProcessMetricsSnapshot] {
@@ -97,7 +63,6 @@ public final class MacOsProcessTelemetryProvider: ProcessTelemetryProviding, @un
 
         // Prune exited PIDs from baseline cache
         baselines = baselines.filter { seen.contains($0.key) }
-        lastSampleDate = now
         return snapshots
     }
 

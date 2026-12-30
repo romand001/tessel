@@ -6,36 +6,106 @@ using Tessel.Core;
 namespace Tessel.App.ViewModels;
 
 /// <summary>
-/// Read-only display wrapper around a live <see cref="ProcessMetricsSnapshot"/> row in the Process Picker.
+/// Live display wrapper around a <see cref="ProcessMetricsSnapshot"/> row in the Process Picker.
+/// Supports in-place updates so virtualized lists refresh with zero collection-clear visual thrash.
 /// </summary>
-public sealed class ProcessRowViewModel
+public sealed class ProcessRowViewModel : ObservableObject
 {
+    private ProcessMetricsSnapshot _snapshot;
+    private string _pidText;
+    private string _cpuText;
+    private string _memoryText;
+    private string _diskText;
+    private string _gpuText;
+    private MetricSeverity _cpuSeverity;
+
     public ProcessRowViewModel(ProcessMetricsSnapshot snapshot)
     {
-        Snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
-        PidText = snapshot.Pid.ToString(CultureInfo.InvariantCulture);
-        CpuText = TelemetryFormatter.Percent(snapshot.CpuPercent, 1);
-        MemoryText = TelemetryFormatter.Bytes(snapshot.WorkingSetBytes);
-        DiskText = TelemetryFormatter.BytesPerSec(snapshot.DiskBytesPerSec);
-        GpuText = TelemetryFormatter.Percent(snapshot.GpuPercent, 1);
-        CpuSeverity = ThermalThresholdClassifier.ClassifyLoad(snapshot.CpuPercent);
+        _snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+        _pidText = snapshot.Pid.ToString(CultureInfo.InvariantCulture);
+        _cpuText = TelemetryFormatter.Percent(snapshot.CpuPercent, 1);
+        _memoryText = TelemetryFormatter.Bytes(snapshot.WorkingSetBytes);
+        _diskText = TelemetryFormatter.BytesPerSec(snapshot.DiskBytesPerSec);
+        _gpuText = TelemetryFormatter.Percent(snapshot.GpuPercent, 1);
+        _cpuSeverity = ThermalThresholdClassifier.ClassifyLoad(snapshot.CpuPercent);
     }
 
-    public ProcessMetricsSnapshot Snapshot { get; }
+    public ProcessMetricsSnapshot Snapshot => _snapshot;
 
-    public int Pid => Snapshot.Pid;
-    public string Name => Snapshot.Name;
-    public double CpuPercent => Snapshot.CpuPercent;
-    public long WorkingSetBytes => Snapshot.WorkingSetBytes;
-    public double DiskBytesPerSec => Snapshot.DiskBytesPerSec;
-    public double? GpuPercent => Snapshot.GpuPercent;
+    public int Pid => _snapshot.Pid;
+    public string Name => _snapshot.Name;
+    public double CpuPercent => _snapshot.CpuPercent;
+    public long WorkingSetBytes => _snapshot.WorkingSetBytes;
+    public double DiskBytesPerSec => _snapshot.DiskBytesPerSec;
+    public double? GpuPercent => _snapshot.GpuPercent;
 
-    public string PidText { get; }
-    public string CpuText { get; }
-    public string MemoryText { get; }
-    public string DiskText { get; }
-    public string GpuText { get; }
-    public MetricSeverity CpuSeverity { get; }
+    public string PidText => _pidText;
+    public string CpuText => _cpuText;
+    public string MemoryText => _memoryText;
+    public string DiskText => _diskText;
+    public string GpuText => _gpuText;
+    public MetricSeverity CpuSeverity => _cpuSeverity;
+
+    /// <summary>
+    /// Updates row display values in-place, raising notifications only for fields that changed.
+    /// </summary>
+    public void Update(ProcessMetricsSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ProcessMetricsSnapshot prev = _snapshot;
+        _snapshot = snapshot;
+
+        if (prev.Pid != snapshot.Pid)
+        {
+            _pidText = snapshot.Pid.ToString(CultureInfo.InvariantCulture);
+            OnPropertyChanged(nameof(Pid));
+            OnPropertyChanged(nameof(PidText));
+        }
+
+        if (!string.Equals(prev.Name, snapshot.Name, StringComparison.Ordinal))
+        {
+            OnPropertyChanged(nameof(Name));
+        }
+
+        string nextCpu = TelemetryFormatter.Percent(snapshot.CpuPercent, 1);
+        if (!string.Equals(_cpuText, nextCpu, StringComparison.Ordinal))
+        {
+            _cpuText = nextCpu;
+            OnPropertyChanged(nameof(CpuPercent));
+            OnPropertyChanged(nameof(CpuText));
+        }
+
+        MetricSeverity nextSev = ThermalThresholdClassifier.ClassifyLoad(snapshot.CpuPercent);
+        if (_cpuSeverity != nextSev)
+        {
+            _cpuSeverity = nextSev;
+            OnPropertyChanged(nameof(CpuSeverity));
+        }
+
+        string nextMem = TelemetryFormatter.Bytes(snapshot.WorkingSetBytes);
+        if (!string.Equals(_memoryText, nextMem, StringComparison.Ordinal))
+        {
+            _memoryText = nextMem;
+            OnPropertyChanged(nameof(WorkingSetBytes));
+            OnPropertyChanged(nameof(MemoryText));
+        }
+
+        string nextDisk = TelemetryFormatter.BytesPerSec(snapshot.DiskBytesPerSec);
+        if (!string.Equals(_diskText, nextDisk, StringComparison.Ordinal))
+        {
+            _diskText = nextDisk;
+            OnPropertyChanged(nameof(DiskBytesPerSec));
+            OnPropertyChanged(nameof(DiskText));
+        }
+
+        string nextGpu = TelemetryFormatter.Percent(snapshot.GpuPercent, 1);
+        if (!string.Equals(_gpuText, nextGpu, StringComparison.Ordinal))
+        {
+            _gpuText = nextGpu;
+            OnPropertyChanged(nameof(GpuPercent));
+            OnPropertyChanged(nameof(GpuText));
+        }
+    }
 }
 
 /// <summary>
@@ -135,10 +205,9 @@ public sealed class ProcessPickerViewModel : ObservableObject
         get => _selectedProcess;
         set
         {
-            if (SetProperty(ref _selectedProcess, value))
-            {
-                SelectedPid = value?.Pid;
-            }
+            SetProperty(ref _selectedProcess, value);
+            // Always synchronize SelectedPid because in-place row updates can change PID on the same instance
+            SelectedPid = value?.Pid;
         }
     }
 
@@ -191,7 +260,7 @@ public sealed class ProcessPickerViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Samples live processes from the provider and updates the filtered list while preserving <see cref="SelectedPid"/>.
+    /// Samples live processes from the provider and updates the filtered list in-place while preserving <see cref="SelectedPid"/>.
     /// </summary>
     public async Task RefreshAsync(CancellationToken ct = default)
     {
@@ -292,19 +361,33 @@ public sealed class ProcessPickerViewModel : ObservableObject
             _sortColumn);
 
         int? targetPid = _selectedPid;
-
-        FilteredProcesses.Clear();
         ProcessRowViewModel? preserved = null;
 
-        foreach (ProcessMetricsSnapshot item in sorted)
+        // Update existing row ViewModels in-place to avoid Clear() + 330x Add() container churn
+        int commonCount = Math.Min(FilteredProcesses.Count, sorted.Count);
+        for (int i = 0; i < commonCount; i++)
         {
-            var row = new ProcessRowViewModel(item);
-            FilteredProcesses.Add(row);
+            ProcessRowViewModel existing = FilteredProcesses[i];
+            existing.Update(sorted[i]);
+            if (targetPid is int pid && sorted[i].Pid == pid)
+            {
+                preserved = existing;
+            }
+        }
 
-            if (targetPid is int pid && item.Pid == pid)
+        for (int i = commonCount; i < sorted.Count; i++)
+        {
+            var row = new ProcessRowViewModel(sorted[i]);
+            FilteredProcesses.Add(row);
+            if (targetPid is int pid && sorted[i].Pid == pid)
             {
                 preserved = row;
             }
+        }
+
+        for (int i = FilteredProcesses.Count - 1; i >= sorted.Count; i--)
+        {
+            FilteredProcesses.RemoveAt(i);
         }
 
         FilteredCount = FilteredProcesses.Count;

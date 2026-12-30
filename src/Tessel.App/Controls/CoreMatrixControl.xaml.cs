@@ -8,8 +8,9 @@ using Tessel.Core;
 namespace Tessel.App.Controls;
 
 /// <summary>
-/// Silicon Die Luminous Intensity Heatmap matrix rendering per-core/thread cells with continuous
-/// luminance encoding, hover telemetry tooltips, and Physical/Logical toggle, or a compact bar spectrum in Mini Strip mode.
+/// Silicon Die Luminous Intensity Heatmap matrix rendering per-core/thread cells directly via
+/// <see cref="CoreHeatmapCanvas"/> with hover telemetry tooltips and Physical/Logical toggle,
+/// or a compact bar spectrum in Mini Strip mode.
 /// </summary>
 public partial class CoreMatrixControl : UserControl
 {
@@ -119,9 +120,13 @@ public partial class CoreMatrixControl : UserControl
         set => SetValue(SummaryTextProperty, value);
     }
 
+    /// <summary>
+    /// Exposes the underlying direct-rendered heatmap canvas for hit-testing and test verification.
+    /// </summary>
+    internal CoreHeatmapCanvas HeatmapSurface => HeatmapCanvas;
+
     protected override Size MeasureOverride(Size constraint)
     {
-        // Recompute Silicon Die dimensions against incoming constraint so UniformGrid measures with exact rows/columns
         double gridW = double.IsFinite(constraint.Width) && constraint.Width > 0.0
             ? constraint.Width
             : (double.IsFinite(ActualWidth) && ActualWidth > 0.0 ? ActualWidth : 0.0);
@@ -159,7 +164,7 @@ public partial class CoreMatrixControl : UserControl
         UpdateGridDimensionsFromActualBounds();
     }
 
-    private void OnMatrixItemsSizeChanged(object sender, SizeChangedEventArgs e)
+    private void OnHeatmapCanvasSizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateGridDimensions(e.NewSize.Width, e.NewSize.Height);
     }
@@ -191,12 +196,12 @@ public partial class CoreMatrixControl : UserControl
 
     private void UpdateGridDimensionsFromActualBounds()
     {
-        double gridW = MatrixItemsControl is not null && MatrixItemsControl.ActualWidth > 0.0
-            ? MatrixItemsControl.ActualWidth
+        double gridW = HeatmapCanvas is not null && HeatmapCanvas.ActualWidth > 0.0
+            ? HeatmapCanvas.ActualWidth
             : (ActualWidth > 0.0 ? ActualWidth : 0.0);
 
-        double gridH = MatrixItemsControl is not null && MatrixItemsControl.ActualHeight > 0.0
-            ? MatrixItemsControl.ActualHeight
+        double gridH = HeatmapCanvas is not null && HeatmapCanvas.ActualHeight > 0.0
+            ? HeatmapCanvas.ActualHeight
             : (ActualHeight > 28.0 ? ActualHeight - 28.0 : 0.0);
 
         UpdateGridDimensions(gridW, gridH);
@@ -219,22 +224,11 @@ public partial class CoreMatrixControl : UserControl
 
     private static int CountCores(IEnumerable? cores)
     {
-        if (cores is null)
-        {
-            return 0;
-        }
-
-        if (cores is ICollection collection)
-        {
-            return collection.Count;
-        }
+        if (cores is null) return 0;
+        if (cores is ICollection collection) return collection.Count;
 
         int count = 0;
-        foreach (object? _ in cores)
-        {
-            count++;
-        }
-
+        foreach (object? _ in cores) count++;
         return count;
     }
 }

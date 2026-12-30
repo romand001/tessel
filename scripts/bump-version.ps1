@@ -69,7 +69,8 @@ try {
     foreach ($csproj in @(
         "src/Tessel.App/Tessel.App.csproj",
         "src/Tessel.Linux.App/Tessel.Linux.App.csproj",
-        "src/Tessel.Agent/Tessel.Agent.csproj"
+        "src/Tessel.Agent/Tessel.Agent.csproj",
+        "src/Tessel.SensorService/Tessel.SensorService.csproj"
     )) {
         Update-VersionFile $csproj '<Version>[^<]+</Version>' "<Version>$newVersion</Version>"
         Update-VersionFile $csproj '<FileVersion>[^<]+</FileVersion>' "<FileVersion>$fileVersion</FileVersion>"

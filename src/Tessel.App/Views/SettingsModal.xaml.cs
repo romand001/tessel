@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -7,16 +8,89 @@ using Tessel.Core;
 namespace Tessel.App.Views;
 
 /// <summary>
-/// Six-tab left-rail Settings modal overlay with live-apply controls and click-to-record shortcut capture.
+/// Six-tab left-rail Settings modal overlay with live-apply controls, lazy per-tab visual materialization,
+/// and click-to-record shortcut capture.
 /// </summary>
 public partial class SettingsModal : UserControl
 {
+    private readonly Dictionary<SettingsTabId, FrameworkElement> _materializedTabs = new();
+    private SettingsViewModel? _boundVm;
+
     public SettingsModal()
     {
         InitializeComponent();
+        DataContextChanged += OnDataContextChanged;
+        Unloaded += OnUnloaded;
     }
 
     public event EventHandler? CloseRequested;
+
+    /// <summary>
+    /// Number of Settings tab views materialized so far (1 upon initial open; grows lazily as tabs are visited).
+    /// </summary>
+    internal int MaterializedTabCount => _materializedTabs.Count;
+
+    internal bool IsTabMaterialized(SettingsTabId tab) => _materializedTabs.ContainsKey(tab);
+
+    private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
+        _boundVm = DataContext as SettingsViewModel;
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged += OnViewModelPropertyChanged;
+            ShowActiveTab(_boundVm.ActiveTab);
+        }
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (_boundVm is not null)
+        {
+            _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_boundVm is not null && e.PropertyName == nameof(SettingsViewModel.ActiveTab))
+        {
+            ShowActiveTab(_boundVm.ActiveTab);
+        }
+    }
+
+    private void ShowActiveTab(SettingsTabId tab)
+    {
+        if (!_materializedTabs.TryGetValue(tab, out FrameworkElement? view))
+        {
+            string key = tab switch
+            {
+                SettingsTabId.General => "GeneralTabTemplate",
+                SettingsTabId.Appearance => "AppearanceTabTemplate",
+                SettingsTabId.Telemetry => "TelemetryTabTemplate",
+                SettingsTabId.Notifications => "NotificationsTabTemplate",
+                SettingsTabId.Shortcuts => "ShortcutsTabTemplate",
+                SettingsTabId.UpdatesAbout => "UpdatesAboutTabTemplate",
+                _ => "GeneralTabTemplate"
+            };
+
+            if (Resources[key] is DataTemplate template && template.LoadContent() is FrameworkElement loaded)
+            {
+                view = loaded;
+                _materializedTabs[tab] = view;
+            }
+        }
+
+        if (view is not null)
+        {
+            view.DataContext = _boundVm;
+            ActiveTabHost.Content = view;
+        }
+    }
 
     private void OnModalPreviewKeyDown(object sender, KeyEventArgs e)
     {

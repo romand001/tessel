@@ -965,6 +965,14 @@ final class TesselAppTests: XCTestCase {
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertNotEqual(localDash.cpuLoadText, TelemetryFormatter.unavailable)
         XCTAssertEqual(localDash.cpuName, fixture.snapshot.cpu.name)
+
+        // 4. Progressive Cmd+P process picker populates immediately without blocking and cancels follow-up cleanly
+        await workspace.openProcessPicker()
+        XCTAssertTrue(workspace.isPickerOpen)
+        XCTAssertFalse(workspace.processPicker.filteredProcesses.isEmpty)
+        workspace.closeActiveModal()
+        XCTAssertFalse(workspace.isPickerOpen)
+
         workspace.stopAll()
     }
 }

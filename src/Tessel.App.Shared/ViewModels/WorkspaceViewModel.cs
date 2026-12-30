@@ -540,6 +540,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly ITrayIconService _trayIconService;
     private readonly IAppUpdateService _updateService;
     private readonly IAppLifecycleService _lifecycleService;
+    private readonly ISensorServiceManager _sensorServiceManager;
     private readonly NotificationEvaluator _notificationEvaluator = new();
     private readonly string _appVersion;
     private readonly string _settingsFilePath;
@@ -585,7 +586,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         string? settingsFilePath = null,
         bool checkUpdatesOnStart = false,
         bool applyThemeOnConstruct = true,
-        bool deferRemoteConnect = false)
+        bool deferRemoteConnect = false,
+        ISensorServiceManager? sensorServiceManager = null)
     {
         LocalDashboard = localDashboard ?? throw new ArgumentNullException(nameof(localDashboard));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
@@ -598,6 +600,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _trayIconService = trayIconService ?? new NullTrayIconService();
         _updateService = updateService ?? new NullAppUpdateService();
         _lifecycleService = lifecycleService ?? new NullAppLifecycleService();
+        _sensorServiceManager = sensorServiceManager ?? new NullSensorServiceManager();
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion.Trim();
         _settingsFilePath = !string.IsNullOrWhiteSpace(settingsFilePath)
             ? settingsFilePath
@@ -633,7 +636,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 CommandPalette.UpdateContext(_shortcutMap, Settings.RecentCommandIds);
                 RaiseShortcutLabelsChanged();
             },
-            ResetAllSettingsToDefaults);
+            ResetAllSettingsToDefaults,
+            _sensorServiceManager);
+
+        _sensorServiceManager.StatusChanged += (_, _) => _dispatchToUi(() => OnPropertyChanged(nameof(ShowEnableSensorsMenuItem)));
 
         var localPane = new DevicePaneViewModel(
             PaneWorkspaceEngine.LocalDeviceId,
@@ -694,7 +700,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             WorkspaceRuntimeHooks.ApplyTheme(Settings.ThemeId, Settings.AccentId);
         }
         UpdateWindowViewportSize(Settings.WindowWidth, Math.Max(1.0, Settings.WindowHeight - 34.0));
-        RefreshDeviceSelectorInventory();
+        if (!deferRemoteConnect)
+        {
+            RefreshDeviceSelectorInventory();
+        }
 
         if (startDiscovery)
         {
@@ -729,6 +738,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         {
             LocalDashboard.StartPolling();
         }
+
+        // Populate Device Selector inventory once the window is already painted
+        RefreshDeviceSelectorInventory();
 
         // Start any restored remote pane reconnect loops
         foreach (DevicePaneViewModel pane in _panesByDeviceId.Values)
@@ -795,6 +807,28 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
     public double UiScaleFactor => ThemeCatalog.GetScaleFactor(Settings.UiScale);
     public bool IsExplicitQuitRequested => _isExplicitQuitRequested;
+
+    /// <summary>
+    /// True only on Windows when the local sensor service is supported and hardware sensors are currently unavailable.
+    /// Drives the subtle conditional "Enable Hardware Sensors…" entry in the TESSEL dropdown menu.
+    /// </summary>
+    public bool ShowEnableSensorsMenuItem =>
+        _sensorServiceManager.IsSupported &&
+        !LocalDashboard.HasHardwareSensors &&
+        !LocalDashboard.IsElevated;
+
+    public async Task EnableHardwareSensorsAsync(CancellationToken ct = default)
+    {
+        await SettingsModal.InstallOrStartSensorServiceAsync(ct);
+        OnPropertyChanged(nameof(ShowEnableSensorsMenuItem));
+        if (!_disposed && !LocalDashboard.IsPollingPaused)
+        {
+            await LocalDashboard.SampleOnceAsync(ct);
+            OnPropertyChanged(nameof(ShowEnableSensorsMenuItem));
+        }
+    }
+
+    public void RestartElevated() => _sensorServiceManager.RestartElevated();
 
     // Live formatted shortcut badges for the TESSEL dropdown menu
     public string CommandPaletteShortcutText => _shortcutMap.GetChord(CommandIds.OpenCommandPalette).FormatForWindows();
@@ -2147,6 +2181,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     {
         switch (e.PropertyName)
         {
+            case nameof(DashboardViewModel.HasHardwareSensors):
+            case nameof(DashboardViewModel.IsElevated):
+                OnPropertyChanged(nameof(ShowEnableSensorsMenuItem));
+                break;
             case nameof(DashboardViewModel.AlwaysOnTop):
                 OnPropertyChanged(nameof(AlwaysOnTop));
                 break;

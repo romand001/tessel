@@ -137,4 +137,130 @@ public sealed class StartupOptimizationTests
         Assert.Equal(expectedFound, found);
         Assert.Equal(expectedWaitTelemetry, waitTelemetry);
     }
+
+    [Theory]
+    [InlineData(new string[0], false)]
+    [InlineData(new[] { "--minimized" }, false)]
+    [InlineData(new[] { "--benchmark-startup" }, true)]
+    [InlineData(new[] { "--benchmark-startup=telemetry" }, true)]
+    [InlineData(new[] { "--mock-snapshot", "peak-npu-load" }, true)]
+    [InlineData(new[] { "--new-instance" }, true)]
+    public void StartupProfiler_EvaluatesSingleInstanceBypassAndProcessWallMs(string[] args, bool expectedBypass)
+    {
+        Assert.Equal(expectedBypass, StartupProfiler.ShouldBypassSingleInstance(args));
+
+        StartupProfiler.MarkProcessMain();
+        StartupProfiler.RecordProcessWallMs(42.5);
+        StartupProfiler.MarkFirstFrameRendered();
+        StartupTimingReport report = StartupProfiler.Snapshot();
+
+        Assert.Equal(42.5, report.ProcessWallMs);
+        using JsonDocument doc = JsonDocument.Parse(report.ToJson());
+        Assert.True(doc.RootElement.TryGetProperty("processWallMs", out JsonElement wall));
+        Assert.Equal(42.5, wall.GetDouble(), 2);
+    }
+
+    [Fact]
+    public async Task SensorPipeProtocol_AcceptsReadOnlyCommandsAndRoundTripsLengthPrefixedFrames()
+    {
+        byte[] pingBytes = SensorPipeProtocol.SerializeRequest(new SensorPipeRequest(SensorPipeConstants.ProtocolVersion, SensorPipeConstants.OpPing));
+        Assert.True(SensorPipeProtocol.TryValidateRequest(pingBytes, out SensorPipeRequest? pingReq, out string pingErr));
+        Assert.Equal(string.Empty, pingErr);
+        Assert.Equal(SensorPipeConstants.OpPing, pingReq!.Op);
+
+        byte[] sampleBytes = SensorPipeProtocol.SerializeRequest(new SensorPipeRequest(SensorPipeConstants.ProtocolVersion, SensorPipeConstants.OpSample));
+        Assert.True(SensorPipeProtocol.TryValidateRequest(sampleBytes, out SensorPipeRequest? sampleReq, out _));
+        Assert.Equal(SensorPipeConstants.OpSample, sampleReq!.Op);
+
+        // Length-prefixed stream round-trip for a full sensor response
+        var dto = new SensorPipeSnapshotDto(
+            HasHardwareSensors: true,
+            CpuName: "AMD Ryzen AI 9 HX PRO 370",
+            CpuPackageTempC: 58.5,
+            CpuPackagePowerWatts: 28.4,
+            CpuClockMHz: 4150.0,
+            CpuLoadPercent: 21.3,
+            CpuCoreClocksMHz: [4200.0, 4100.0],
+            CpuCoreTempsC: [56.0, 58.0],
+            CpuCorePowersWatts: [3.1, 2.9],
+            GpuName: "AMD Radeon 890M",
+            GpuUtilizationPercent: 14.0,
+            GpuCoreClockMHz: 1800.0,
+            GpuTempC: 49.0,
+            GpuHotspotTempC: 53.0,
+            GpuPowerWatts: 9.5,
+            GpuVramUsedMB: 1024.0,
+            GpuVramTotalMB: 4096.0,
+            GpuSharedMemoryUsedMB: 512.0,
+            StorageTemperatures: [new SensorPipeStorageTempDto("NVMe0", "/nvme/0", 41.0)],
+            Fans: [new FanReading("CPU Fan", 1650.0)],
+            Temperatures: [new TemperatureReading("CPU", "CPU Package", 58.5)],
+            Battery: new BatteryTelemetry(true, 82.0, 15.0, true, "Charging"));
+
+        var response = new SensorPipeResponse(
+            SensorPipeConstants.ProtocolVersion,
+            Ok: true,
+            Ready: true,
+            ServiceVersion: "0.7.0",
+            Snapshot: dto);
+
+        byte[] serializedResp = SensorPipeProtocol.SerializeResponse(response);
+        using var ms = new MemoryStream();
+        await SensorPipeProtocol.WriteFrameAsync(ms, serializedResp, SensorPipeConstants.MaxResponseBytes, CancellationToken.None);
+        ms.Position = 0;
+
+        (byte[]? readPayload, bool oversized) = await SensorPipeProtocol.ReadFrameAsync(ms, SensorPipeConstants.MaxResponseBytes, CancellationToken.None);
+        Assert.False(oversized);
+        Assert.NotNull(readPayload);
+
+        SensorPipeResponse? parsed = SensorPipeProtocol.DeserializeResponse(readPayload!);
+        Assert.NotNull(parsed);
+        Assert.True(parsed!.Ok);
+        Assert.True(parsed.Ready);
+        Assert.Equal("AMD Ryzen AI 9 HX PRO 370", parsed.Snapshot!.CpuName);
+        Assert.Equal(58.5, parsed.Snapshot.CpuPackageTempC);
+        Assert.Single(parsed.Snapshot.Fans);
+        Assert.Equal(1650.0, parsed.Snapshot.Fans[0].Rpm);
+    }
+
+    [Theory]
+    [InlineData("{\"v\":1,\"op\":\"kill\"}", SensorPipeConstants.ErrorUnsupportedCommand)]
+    [InlineData("{\"v\":1,\"op\":\"exec\"}", SensorPipeConstants.ErrorUnsupportedCommand)]
+    [InlineData("{\"v\":1,\"op\":\"write\"}", SensorPipeConstants.ErrorUnsupportedCommand)]
+    [InlineData("{\"v\":1,\"op\":\"set_fan\"}", SensorPipeConstants.ErrorUnsupportedCommand)]
+    [InlineData("{\"v\":1,\"op\":\"\"}", SensorPipeConstants.ErrorUnsupportedCommand)]
+    [InlineData("{\"v\":2,\"op\":\"sample\"}", SensorPipeConstants.ErrorUnsupportedVersion)]
+    [InlineData("{\"v\":0,\"op\":\"ping\"}", SensorPipeConstants.ErrorUnsupportedVersion)]
+    [InlineData("{not-json", SensorPipeConstants.ErrorInvalidFrame)]
+    public void SensorPipeProtocol_RejectsMutatingCommandsAndInvalidPayloads(string rawJson, string expectedError)
+    {
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(rawJson);
+        bool valid = SensorPipeProtocol.TryValidateRequest(bytes, out SensorPipeRequest? req, out string errorCode);
+
+        Assert.False(valid);
+        Assert.Null(req);
+        Assert.Equal(expectedError, errorCode);
+    }
+
+    [Fact]
+    public async Task SensorPipeProtocol_RejectsOversizedRequestFramesAbove4KiB()
+    {
+        byte[] oversizedPayload = new byte[SensorPipeConstants.MaxRequestBytes + 1];
+        Array.Fill(oversizedPayload, (byte)'A');
+
+        // Direct validation rejects > 4 KiB
+        Assert.False(SensorPipeProtocol.TryValidateRequest(oversizedPayload, out _, out string err));
+        Assert.Equal(SensorPipeConstants.ErrorInvalidFrame, err);
+
+        // Stream framing rejects length header > MaxRequestBytes without reading unbounded payload
+        using var ms = new MemoryStream();
+        byte[] header = new byte[4];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header, SensorPipeConstants.MaxRequestBytes + 64);
+        ms.Write(header, 0, header.Length);
+        ms.Position = 0;
+
+        (byte[]? payload, bool oversized) = await SensorPipeProtocol.ReadFrameAsync(ms, SensorPipeConstants.MaxRequestBytes, CancellationToken.None);
+        Assert.True(oversized);
+        Assert.Null(payload);
+    }
 }

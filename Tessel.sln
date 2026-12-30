@@ -27,6 +27,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tessel.Linux.App", "src\Tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tessel.Linux.Tests", "tests\Tessel.Linux.Tests\Tessel.Linux.Tests.csproj", "{EB0CC036-CE5A-4A7B-9055-75B646B1131D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Tessel.SensorService", "src\Tessel.SensorService\Tessel.SensorService.csproj", "{455AA386-E430-414B-8ACE-DDEF16A6C09E}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -157,6 +159,18 @@ Global
 		{EB0CC036-CE5A-4A7B-9055-75B646B1131D}.Release|x64.Build.0 = Release|Any CPU
 		{EB0CC036-CE5A-4A7B-9055-75B646B1131D}.Release|x86.ActiveCfg = Release|Any CPU
 		{EB0CC036-CE5A-4A7B-9055-75B646B1131D}.Release|x86.Build.0 = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|x64.Build.0 = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Debug|x86.Build.0 = Debug|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|x64.ActiveCfg = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|x64.Build.0 = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|x86.ActiveCfg = Release|Any CPU
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -172,5 +186,6 @@ Global
 		{540D2CA0-F5D5-4F3B-96FA-90EA295F031D} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{FDEF5B5F-C70F-4942-A1FC-7DE8DA765805} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{EB0CC036-CE5A-4A7B-9055-75B646B1131D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{455AA386-E430-414B-8ACE-DDEF16A6C09E} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

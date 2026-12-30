@@ -122,6 +122,14 @@ public sealed class BentoPackingPanel : Panel
         element.SetValue(DispositionProperty, value);
     }
 
+    private double _lastSolvedWidth = -1.0;
+    private double _lastSolvedHeight = -1.0;
+    private bool _lastSolvedIncludeNpu;
+    private bool _lastSolvedAllowMiniStrip;
+    private IReadOnlyCollection<DashboardTileId>? _lastSolvedVisibleTiles;
+    private BentoPackingPlan _lastSolvedPlan;
+    private bool _hasLastSolvedPlan;
+
     protected override Size MeasureOverride(Size availableSize)
     {
         (double w, double h) = ResolveMeasureBounds(availableSize);
@@ -129,27 +137,27 @@ public sealed class BentoPackingPanel : Panel
         {
             // Collapse cleanly when constrained to zero width or height rather than expanding to fallback bounds
             BentoPackingPlan collapsedPlan = BentoGridPackingSolver.Solve(1.0, 1.0, IncludeNpu, AllowMiniStrip);
-            SetDisposition(this, collapsedPlan.Disposition);
+            SetDispositionIfChanged(this, collapsedPlan.Disposition);
             foreach (UIElement child in InternalChildren)
             {
                 DashboardTileId tileId = GetTileId(child);
                 if (tileId == DashboardTileId.Npu && !IncludeNpu)
                 {
-                    child.Visibility = Visibility.Collapsed;
+                    if (child.Visibility != Visibility.Collapsed) child.Visibility = Visibility.Collapsed;
                     continue;
                 }
 
-                child.Visibility = Visibility.Visible;
-                SetDisposition(child, collapsedPlan.Disposition);
-                SetDensityTier(child, TileDensityTier.Micro);
+                if (child.Visibility != Visibility.Visible) child.Visibility = Visibility.Visible;
+                SetDispositionIfChanged(child, collapsedPlan.Disposition);
+                SetDensityTierIfChanged(child, TileDensityTier.Micro);
                 child.Measure(new Size(0.0, 0.0));
             }
 
             return new Size(w, h);
         }
 
-        BentoPackingPlan plan = SolvePlan(w, h);
-        SetDisposition(this, plan.Disposition);
+        BentoPackingPlan plan = SolvePlanCached(w, h);
+        SetDispositionIfChanged(this, plan.Disposition);
 
         // Index resolved placements by tile ID for O(1) child lookup
         var lookup = BuildPlacementLookup(plan.Placements);
@@ -159,14 +167,14 @@ public sealed class BentoPackingPanel : Panel
             DashboardTileId tileId = GetTileId(child);
             if (!lookup.TryGetValue(tileId, out TilePlacement placement))
             {
-                child.Visibility = Visibility.Collapsed;
+                if (child.Visibility != Visibility.Collapsed) child.Visibility = Visibility.Collapsed;
                 continue;
             }
 
-            // Propagate disposition and density tier before measuring so adaptive elements size accurately
-            child.Visibility = Visibility.Visible;
-            SetDisposition(child, plan.Disposition);
-            SetDensityTier(child, placement.DensityTier);
+            // Propagate disposition and density tier only when changed to avoid inherited DP invalidation storms
+            if (child.Visibility != Visibility.Visible) child.Visibility = Visibility.Visible;
+            SetDispositionIfChanged(child, plan.Disposition);
+            SetDensityTierIfChanged(child, placement.DensityTier);
             child.Measure(new Size(placement.Width, placement.Height));
         }
 
@@ -179,28 +187,28 @@ public sealed class BentoPackingPanel : Panel
         if (w <= 0.0 || h <= 0.0)
         {
             BentoPackingPlan collapsedPlan = BentoGridPackingSolver.Solve(1.0, 1.0, IncludeNpu, AllowMiniStrip);
-            SetDisposition(this, collapsedPlan.Disposition);
+            SetDispositionIfChanged(this, collapsedPlan.Disposition);
             foreach (UIElement child in InternalChildren)
             {
                 DashboardTileId tileId = GetTileId(child);
                 if (tileId == DashboardTileId.Npu && !IncludeNpu)
                 {
-                    child.Visibility = Visibility.Collapsed;
+                    if (child.Visibility != Visibility.Collapsed) child.Visibility = Visibility.Collapsed;
                     child.Arrange(Rect.Empty);
                     continue;
                 }
 
-                child.Visibility = Visibility.Visible;
-                SetDisposition(child, collapsedPlan.Disposition);
-                SetDensityTier(child, TileDensityTier.Micro);
+                if (child.Visibility != Visibility.Visible) child.Visibility = Visibility.Visible;
+                SetDispositionIfChanged(child, collapsedPlan.Disposition);
+                SetDensityTierIfChanged(child, TileDensityTier.Micro);
                 child.Arrange(new Rect(0.0, 0.0, 0.0, 0.0));
             }
 
             return new Size(w, h);
         }
 
-        BentoPackingPlan plan = SolvePlan(w, h);
-        SetDisposition(this, plan.Disposition);
+        BentoPackingPlan plan = SolvePlanCached(w, h);
+        SetDispositionIfChanged(this, plan.Disposition);
 
         var lookup = BuildPlacementLookup(plan.Placements);
 
@@ -209,26 +217,61 @@ public sealed class BentoPackingPanel : Panel
             DashboardTileId tileId = GetTileId(child);
             if (!lookup.TryGetValue(tileId, out TilePlacement placement))
             {
-                child.Visibility = Visibility.Collapsed;
+                if (child.Visibility != Visibility.Collapsed) child.Visibility = Visibility.Collapsed;
                 child.Arrange(Rect.Empty);
                 continue;
             }
 
-            child.Visibility = Visibility.Visible;
-            SetDisposition(child, plan.Disposition);
-            SetDensityTier(child, placement.DensityTier);
+            if (child.Visibility != Visibility.Visible) child.Visibility = Visibility.Visible;
+            SetDispositionIfChanged(child, plan.Disposition);
+            SetDensityTierIfChanged(child, placement.DensityTier);
             child.Arrange(new Rect(placement.X, placement.Y, placement.Width, placement.Height));
         }
 
         return new Size(w, h);
     }
 
-    private BentoPackingPlan SolvePlan(double w, double h)
+    private BentoPackingPlan SolvePlanCached(double w, double h)
     {
         IReadOnlyCollection<DashboardTileId>? visible = VisibleTiles;
-        return visible is { Count: > 0 }
+        if (_hasLastSolvedPlan &&
+            Math.Abs(_lastSolvedWidth - w) < 0.01 &&
+            Math.Abs(_lastSolvedHeight - h) < 0.01 &&
+            _lastSolvedIncludeNpu == IncludeNpu &&
+            _lastSolvedAllowMiniStrip == AllowMiniStrip &&
+            ReferenceEquals(_lastSolvedVisibleTiles, visible))
+        {
+            return _lastSolvedPlan;
+        }
+
+        BentoPackingPlan solved = visible is { Count: > 0 }
             ? BentoGridPackingSolver.SolveVisible(w, h, visible, AllowMiniStrip)
             : BentoGridPackingSolver.Solve(w, h, IncludeNpu, AllowMiniStrip);
+
+        _lastSolvedWidth = w;
+        _lastSolvedHeight = h;
+        _lastSolvedIncludeNpu = IncludeNpu;
+        _lastSolvedAllowMiniStrip = AllowMiniStrip;
+        _lastSolvedVisibleTiles = visible;
+        _lastSolvedPlan = solved;
+        _hasLastSolvedPlan = true;
+        return solved;
+    }
+
+    private static void SetDispositionIfChanged(DependencyObject element, PackingDisposition value)
+    {
+        if (GetDisposition(element) != value)
+        {
+            SetDisposition(element, value);
+        }
+    }
+
+    private static void SetDensityTierIfChanged(DependencyObject element, TileDensityTier value)
+    {
+        if (GetDensityTier(element) != value)
+        {
+            SetDensityTier(element, value);
+        }
     }
 
     private (double Width, double Height) ResolveMeasureBounds(Size availableSize)

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>Tessel.App.Services</RootNamespace>
@@ -20,6 +20,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Tessel" />
     <InternalsVisibleTo Include="Tessel.Agent" />
+    <InternalsVisibleTo Include="Tessel.SensorService" />
     <InternalsVisibleTo Include="Tessel.App.Tests" />
   </ItemGroup>
 

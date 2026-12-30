@@ -14,8 +14,9 @@ namespace Tessel.App;
 
 /// <summary>
 /// Frameless Obsidian Telemetry main window with minimalist 32px pressable TESSEL dropdown titlebar,
-/// adaptive single- or multi-pane split-tree workspace, Command Palette, 6-tab Settings modal,
-/// customizable global keyboard routing, Close-to-Tray lifecycle, and virtual-screen-clamped geometry persistence.
+/// adaptive single- or multi-pane split-tree workspace, lazy MiniStrip/menu/modal instantiation,
+/// customizable global keyboard routing, single-instance instant wake, Close-to-Tray lifecycle,
+/// and virtual-screen-clamped geometry persistence.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -23,6 +24,13 @@ public partial class MainWindow : Window
     private readonly DashboardViewModel _viewModel;
     private readonly bool _ownsWorkspace;
     private Rect _lastNormalBounds;
+
+    // Lazily materialized dashboard surfaces (MiniStripView deferred outside MiniStrip width)
+    private BentoGridView? _bentoGridView;
+    private MiniStripView? _miniStripView;
+
+    // Lazily materialized TESSEL dropdown menu content
+    private bool _menuPopupMaterialized;
 
     // Lazily materialized modal overlays (zero modal XAML instantiated at startup)
     private DeviceSelectorModal? _deviceSelectorOverlay;
@@ -55,7 +63,13 @@ public partial class MainWindow : Window
         _ownsWorkspace = ownsWorkspace;
 
         EnsureThemeLoaded();
-        ThemeManager.Apply(_workspace.Settings.ThemeId, _workspace.Settings.AccentId, Resources);
+        // Skip redundant startup resource writes when compiled ObsidianTheme.xaml already matches default ObsidianDark+Cyan
+        if (!ThemeManager.IsCompiledDefault(_workspace.Settings.ThemeId, _workspace.Settings.AccentId) ||
+            Application.Current is null)
+        {
+            ThemeManager.Apply(_workspace.Settings.ThemeId, _workspace.Settings.AccentId, Resources);
+        }
+
         InitializeComponent();
 
         DataContext = _workspace;
@@ -63,6 +77,7 @@ public partial class MainWindow : Window
         _workspace.ThemeApplied += OnWorkspaceThemeApplied;
         _workspace.ShowWindowRequested += OnWorkspaceShowWindowRequested;
         _workspace.ResetWindowBoundsRequested += OnWorkspaceResetWindowBoundsRequested;
+        _viewModel.PropertyChanged += OnLocalDashboardPropertyChanged;
 
         // Restore saved bounds clamped safely to current virtual desktop
         WindowStartupLocation = WindowStartupLocation.Manual;
@@ -84,6 +99,7 @@ public partial class MainWindow : Window
 
         Topmost = _workspace.AlwaysOnTop;
         _workspace.UpdateWindowViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
+        SyncSingleLocalPaneView();
 
         LocationChanged += OnWindowBoundsChanged;
         SizeChanged += OnWindowSizeChanged;
@@ -102,6 +118,9 @@ public partial class MainWindow : Window
     internal CommandPaletteModal CommandPaletteOverlay => EnsureCommandPaletteOverlay();
     internal SettingsModal SettingsOverlay => EnsureSettingsOverlay();
 
+    internal bool HasMaterializedMiniStrip => _miniStripView is not null;
+    internal bool HasMaterializedMenuPopup => _menuPopupMaterialized;
+
     internal bool HasAnyMaterializedModal =>
         _deviceSelectorOverlay is not null ||
         _processPickerOverlay is not null ||
@@ -115,6 +134,25 @@ public partial class MainWindow : Window
         _processDetailOverlay is not null &&
         _commandPaletteOverlay is not null &&
         _settingsOverlay is not null;
+
+    /// <summary>
+    /// Restores, unhides (even from System Tray), and brings the window to foreground for instant single-instance wake.
+    /// </summary>
+    internal void RestoreAndActivate()
+    {
+        if (!IsVisible)
+        {
+            Show();
+        }
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+        Activate();
+        Topmost = true;
+        Topmost = _workspace.AlwaysOnTop;
+        Focus();
+    }
 
     /// <summary>
     /// Pre-materializes all 5 hidden modal overlays one at a time on idle WPF dispatcher frames once the app
@@ -172,6 +210,50 @@ public partial class MainWindow : Window
                 // Ignore teardown race
             }
         }, CancellationToken.None);
+    }
+
+    private void SyncSingleLocalPaneView()
+    {
+        bool mini = _viewModel.IsMiniStrip;
+        if (mini)
+        {
+            if (_miniStripView is null)
+            {
+                _miniStripView = new MiniStripView();
+                SingleLocalPaneHost.Children.Add(_miniStripView);
+            }
+            _miniStripView.Visibility = Visibility.Visible;
+            if (_bentoGridView is not null)
+            {
+                _bentoGridView.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            if (_bentoGridView is null)
+            {
+                _bentoGridView = new BentoGridView();
+                SingleLocalPaneHost.Children.Add(_bentoGridView);
+            }
+            _bentoGridView.Visibility = Visibility.Visible;
+            if (_miniStripView is not null)
+            {
+                _miniStripView.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void EnsureMenuPopupMaterialized()
+    {
+        if (_menuPopupMaterialized) return;
+        _menuPopupMaterialized = true;
+
+        if (Resources["TesselMenuPopupTemplate"] is DataTemplate template &&
+            template.LoadContent() is FrameworkElement content)
+        {
+            content.DataContext = _workspace;
+            TesselMenuPopup.Child = content;
+        }
     }
 
     private void SyncOpenModals()
@@ -291,7 +373,7 @@ public partial class MainWindow : Window
 
     private static WorkspaceViewModel CreateDefaultWorkspace()
     {
-        var telemetry = new CompositeTelemetryProvider(progressiveHardwareInit: true);
+        var telemetry = new CompositeTelemetryProvider(progressiveHardwareInit: true, useLocalSensorPipe: true);
         var processes = new ProcessTelemetryProvider();
         var settings = new SettingsStore();
         var dashboard = new DashboardViewModel(telemetry, processes, settings, autoStartPolling: true);
@@ -314,7 +396,8 @@ public partial class MainWindow : Window
             lifecycleService: new WindowsAppLifecycleService(),
             settingsFilePath: settings.FilePath,
             checkUpdatesOnStart: true,
-            applyThemeOnConstruct: false);
+            applyThemeOnConstruct: false,
+            sensorServiceManager: new WindowsSensorServiceManager(onServiceActivated: telemetry.TriggerSensorServiceReconnect));
     }
 
     private static WorkspaceViewModel CreateSingleDeviceWrapper(DashboardViewModel viewModel)
@@ -330,6 +413,14 @@ public partial class MainWindow : Window
             ownsLocalDashboard: false,
             startDiscovery: false,
             restoreSavedLayout: false);
+    }
+
+    private void OnLocalDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DashboardViewModel.IsMiniStrip) or nameof(DashboardViewModel.LayoutMode))
+        {
+            SyncSingleLocalPaneView();
+        }
     }
 
     private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -359,19 +450,17 @@ public partial class MainWindow : Window
 
     private void OnWorkspaceThemeApplied(object? sender, ResolvedThemePalette palette)
     {
-        ThemeManager.ApplyToDictionary(Resources, palette);
+        // When Application.Current exists, WorkspaceRuntimeHooks already swapped the single detached
+        // palette dictionary on App.Resources; only fall back to Window.Resources in headless STA tests.
+        if (Application.Current is null)
+        {
+            ThemeManager.SwapPaletteDictionary(Resources, palette);
+        }
     }
 
     private void OnWorkspaceShowWindowRequested(object? sender, EventArgs e)
     {
-        Show();
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
-
-        Activate();
-        Focus();
+        RestoreAndActivate();
     }
 
     private void OnWorkspaceResetWindowBoundsRequested(object? sender, EventArgs e)
@@ -449,6 +538,7 @@ public partial class MainWindow : Window
         _prewarmCts?.Dispose();
         _prewarmCts = null;
 
+        _viewModel.PropertyChanged -= OnLocalDashboardPropertyChanged;
         _workspace.PropertyChanged -= OnWorkspacePropertyChanged;
         _workspace.ThemeApplied -= OnWorkspaceThemeApplied;
         _workspace.ShowWindowRequested -= OnWorkspaceShowWindowRequested;
@@ -465,14 +555,12 @@ public partial class MainWindow : Window
         Key actualKey = e.Key == Key.System ? e.SystemKey : e.Key;
         ModifierKeys modifiers = Keyboard.Modifiers;
 
-        // While Settings -> Shortcuts is actively recording a keybinding, delegate directly so non-focusable buttons still capture keys
         if (_workspace.IsSettingsOpen && _workspace.SettingsModal.IsRecordingShortcut)
         {
             SettingsOverlay.HandleRecordingKeyDown(e);
             return;
         }
 
-        // Check global high-priority commands that work even when another modal is open
         if (SettingsModal.TryBuildChordFromWpfKey(modifiers, actualKey, out ShortcutChord chord))
         {
             string? matchedId = _workspace.ShortcutMap.MatchCommand(chord);
@@ -486,7 +574,6 @@ public partial class MainWindow : Window
             }
         }
 
-        // Modal dismissal takes strict priority over pane shortcuts
         if (_workspace.IsAnyModalOpen)
         {
             bool isCloseChord = actualKey == Key.Escape ||
@@ -502,7 +589,6 @@ public partial class MainWindow : Window
             return;
         }
 
-        // No modal open: dispatch any bound customizable shortcut
         if (SettingsModal.TryBuildChordFromWpfKey(modifiers, actualKey, out ShortcutChord workspaceChord))
         {
             string? commandId = _workspace.ShortcutMap.MatchCommand(workspaceChord);
@@ -539,6 +625,7 @@ public partial class MainWindow : Window
 
     private void OnTesselMenuButtonClick(object sender, RoutedEventArgs e)
     {
+        EnsureMenuPopupMaterialized();
         TesselMenuPopup.IsOpen = !TesselMenuPopup.IsOpen;
     }
 
@@ -583,6 +670,12 @@ public partial class MainWindow : Window
             _workspace.SetSamplingInterval(ms);
         }
         TesselMenuPopup.IsOpen = false;
+    }
+
+    private async void OnMenuEnableSensorsClick(object sender, RoutedEventArgs e)
+    {
+        TesselMenuPopup.IsOpen = false;
+        await _workspace.EnableHardwareSensorsAsync();
     }
 
     private async void OnMenuCheckUpdatesClick(object sender, RoutedEventArgs e)

@@ -1,0 +1,27 @@
+## MODIFIED Requirements
+
+### Requirement: Windows Packaging Pipeline (`scripts/package.ps1`)
+`scripts/package.ps1` MUST publish `Tessel.exe` and `Tessel.SensorService.exe` (`win-x64`, `net10.0-windows`, Per-Assembly `PublishReadyToRun=true`, `DebuggerSupport=false`, zero WinRT/WinForms DLLs) into a framework-dependent `Tessel-Setup.exe` default and self-contained `Tessel-Portable.zip` default, supporting `-SelfContainedInstaller` and `-FrameworkDependent` overrides.
+
+#### Scenario: Default self-contained packaging run
+- **WHEN** `powershell -ExecutionPolicy Bypass -File scripts/package.ps1` is executed with default flags
+- **THEN** the script publishes framework-dependent `Tessel.exe` + `Tessel.SensorService.exe` into `Tessel-Setup.exe` and self-contained `Tessel.exe` + `Tessel.SensorService.exe` into `Tessel-Portable.zip` (both with Per-Assembly `PublishReadyToRun=true`, `DebugType=none`, and zero `Microsoft.Windows.SDK.NET.dll`, `WinRT.Runtime.dll`, or `System.Windows.Forms*.dll` files), outputting both non-empty artifacts into the target output directory (`dist` by default)
+
+#### Scenario: Framework-dependent packaging run
+- **WHEN** `scripts/package.ps1` is invoked with `-FrameworkDependent`
+- **THEN** the script publishes `Tessel.exe` and `Tessel.SensorService.exe` with `--self-contained false` for `win-x64` and produces matching framework-dependent `Tessel-Setup.exe` and `Tessel-Portable.zip` artifacts in the configured output directory
+
+#### Scenario: Self-contained installer override run
+- **WHEN** `scripts/package.ps1` is invoked with `-SelfContainedInstaller`
+- **THEN** the script packages the self-contained `win-x64` runtime into both `Tessel-Setup.exe` and `Tessel-Portable.zip` with zero WinRT/WinForms assemblies
+
+#### Scenario: Missing Inno Setup compiler falls back to winget
+- **WHEN** `ISCC.exe` is not present in `PATH` or standard Inno Setup 6 install directories and `-SkipInnoInstall` is not specified
+- **THEN** `scripts/package.ps1` installs `JRSoftware.InnoSetup` via `winget` (using `--scope user` when running non-elevated) before compiling `Tessel-Setup.exe`
+
+### Requirement: Inno Setup Installer Branding, Shortcuts, and Local Install/Uninstall
+`Tessel-Setup.exe` (`packaging/Tessel.iss`) MUST apply `Tessel.ico` across installer, unprivileged `Tessel.exe`, shortcuts, and Installed Apps, support `/CURRENTUSER`, manage `TesselSensorService` lifecycle on elevated installs/upgrades/uninstalls (cleaning legacy `TesselAutoStart`), offer `winget` `.NET 10 Desktop Runtime` install when missing, and uninstall cleanly via `unins000.exe`.
+
+#### Scenario: Installer applies Tessel branding and supports clean local install and uninstall
+- **WHEN** `Tessel-Setup.exe` is installed (including non-elevated `/VERYSILENT /CURRENTUSER` verification runs, optional unchecked Desktop icon task `desktopicon`, default checked `TesselSensorService` task on elevated installs, or framework-dependent builds detecting `.NET 10 Desktop Runtime (x64)` non-blockingly) and subsequently uninstalled with `unins000.exe`
+- **THEN** installation creates unprivileged `Tessel.exe` (`asInvoker`, embedded `Tessel.ico`) and `Tessel.SensorService.exe`, installs and starts `TesselSensorService` on elevated installs (stopping cleanly before upgrade overwrite, cleaning any legacy `TesselAutoStart` scheduled task, and prompting to install `.NET 10 Desktop Runtime` via `winget` `Microsoft.DotNet.DesktopRuntime.10` with download fallback when missing), creates Start Menu shortcut `Tessel.lnk` (plus Desktop shortcut if selected) and Installed Apps registration (`DisplayName = "Tessel"`, `DisplayIcon` pointing to `Tessel.exe`), and uninstallation stops/removes `TesselSensorService` and removes the installed files, shortcuts, and registry entry completely

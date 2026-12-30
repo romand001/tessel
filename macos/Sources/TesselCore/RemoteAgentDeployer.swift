@@ -174,7 +174,7 @@ public enum SshOsProbeOutcome: String, Equatable, Sendable {
 /// and generating POSIX SSH install/update scripts and copyable one-liners.
 public enum RemoteAgentDeployer {
     public static let defaultReleaseRepo = "romand001/tessel"
-    public static let defaultAppVersion = "0.6.2"
+    public static let defaultAppVersion = "0.7.0"
 
     /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
     /// Includes `-n` so OpenSSH never attempts to read from stdin in GUI/background processes.

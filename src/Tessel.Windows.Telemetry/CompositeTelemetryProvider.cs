@@ -4,23 +4,30 @@ namespace Tessel.App.Services;
 
 /// <summary>
 /// Combines native Windows telemetry (CPU load, memory, storage I/O, network, NPU)
-/// with LibreHardwareMonitor sensor readings (temperatures, clocks, wattage, fans, battery)
+/// with elevated hardware sensor readings—preferring the local <c>TesselSensorService</c> Named Pipe
+/// when running and falling back transparently to in-process <see cref="LibreHardwareMonitorProvider"/>—
 /// into immutable <see cref="SystemTelemetrySnapshot"/> instances.
 /// </summary>
 public sealed class CompositeTelemetryProvider : ITelemetryProvider
 {
+    private const double PipeRetryIntervalSeconds = 5.0;
+
     private readonly NativeWindowsTelemetryProvider _nativeProvider;
     private readonly LibreHardwareMonitorProvider _lhmProvider;
+    private readonly LocalSensorPipeClient? _pipeClient;
     private readonly bool _ownsProviders;
     private readonly bool _progressiveHardwareInit;
+    private long _lastPipeProbeTs;
+    private volatile bool _usingPipeService;
     private bool _disposed;
 
-    public CompositeTelemetryProvider(bool progressiveHardwareInit = false)
+    public CompositeTelemetryProvider(bool progressiveHardwareInit = false, bool useLocalSensorPipe = true)
         : this(
             new NativeWindowsTelemetryProvider(),
             new LibreHardwareMonitorProvider(eagerInitialize: false),
             ownsProviders: true,
-            progressiveHardwareInit: progressiveHardwareInit)
+            progressiveHardwareInit: progressiveHardwareInit,
+            pipeClient: useLocalSensorPipe ? new LocalSensorPipeClient() : null)
     {
     }
 
@@ -28,12 +35,14 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
         NativeWindowsTelemetryProvider nativeProvider,
         LibreHardwareMonitorProvider lhmProvider,
         bool ownsProviders = false,
-        bool progressiveHardwareInit = false)
+        bool progressiveHardwareInit = false,
+        LocalSensorPipeClient? pipeClient = null)
     {
         _nativeProvider = nativeProvider ?? throw new ArgumentNullException(nameof(nativeProvider));
         _lhmProvider = lhmProvider ?? throw new ArgumentNullException(nameof(lhmProvider));
         _ownsProviders = ownsProviders;
         _progressiveHardwareInit = progressiveHardwareInit;
+        _pipeClient = pipeClient;
         _lhmProvider.SensorsReady += OnHardwareSensorsReady;
     }
 
@@ -44,6 +53,26 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
     public event EventHandler? HardwareSensorsReady;
 
     /// <summary>
+    /// True when hardware sensors are currently served by the local elevated <c>TesselSensorService</c> pipe.
+    /// </summary>
+    public bool IsUsingLocalSensorService => _usingPipeService;
+
+    /// <summary>
+    /// Pre-primes fast native CPU/network baselines off the UI thread during startup so the first
+    /// post-paint sample completes without sleeping for a delta window.
+    /// </summary>
+    public void PrePrimeFastBaselines() => _nativeProvider.PrePrimeFastBaselines();
+
+    /// <summary>
+    /// Clears the pipe retry backoff so the next sample immediately probes <c>TesselLocalSensors</c>
+    /// (for example right after the user clicks Install / Start Sensor Service).
+    /// </summary>
+    public void TriggerSensorServiceReconnect()
+    {
+        Interlocked.Exchange(ref _lastPipeProbeTs, 0);
+    }
+
+    /// <summary>
     /// Samples both providers and merges their results into a unified <see cref="SystemTelemetrySnapshot"/>.
     /// </summary>
     public async Task<SystemTelemetrySnapshot> SampleAsync(CancellationToken ct = default)
@@ -51,18 +80,50 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
         ObjectDisposedException.ThrowIf(_disposed, this);
         ct.ThrowIfCancellationRequested();
 
-        // Run native async sampling and LHM hardware polling concurrently
+        // Run native async sampling and hardware sensor polling (pipe-first, LHM fallback) concurrently
         Task<NativeTelemetrySnapshot> nativeTask = _nativeProvider.SampleAsync(ct);
-        Task<LibreHardwareSnapshot> lhmTask = _progressiveHardwareInit
-            ? Task.Run(() => _lhmProvider.SampleNonBlocking(), ct)
-            : Task.Run(() => _lhmProvider.Sample(), ct);
+        Task<LibreHardwareSnapshot> lhmTask = SampleHardwareSensorsAsync(ct);
 
         await Task.WhenAll(nativeTask, lhmTask).ConfigureAwait(false);
 
         NativeTelemetrySnapshot native = await nativeTask.ConfigureAwait(false);
         LibreHardwareSnapshot lhm = await lhmTask.ConfigureAwait(false);
 
+        // Skip expensive GPU Engine PDH reads on future ticks once LHM/service supplies GPU utilization
+        _nativeProvider.SetExternalGpuUtilizationAvailable(lhm.GpuUtilizationPercent.HasValue);
+
         return MergeSnapshots(native, lhm);
+    }
+
+    private async Task<LibreHardwareSnapshot> SampleHardwareSensorsAsync(CancellationToken ct)
+    {
+        if (_pipeClient is not null)
+        {
+            bool shouldProbePipe = _usingPipeService;
+            if (!shouldProbePipe)
+            {
+                long lastTs = Interlocked.Read(ref _lastPipeProbeTs);
+                shouldProbePipe = lastTs == 0 ||
+                    System.Diagnostics.Stopwatch.GetElapsedTime(lastTs).TotalSeconds >= PipeRetryIntervalSeconds;
+            }
+
+            if (shouldProbePipe)
+            {
+                Interlocked.Exchange(ref _lastPipeProbeTs, System.Diagnostics.Stopwatch.GetTimestamp());
+                LibreHardwareSnapshot? pipeSnap = await _pipeClient.TrySampleAsync(ct: ct).ConfigureAwait(false);
+                if (pipeSnap is not null)
+                {
+                    _usingPipeService = true;
+                    return pipeSnap;
+                }
+
+                _usingPipeService = false;
+            }
+        }
+
+        return _progressiveHardwareInit
+            ? await Task.Run(() => _lhmProvider.SampleNonBlocking(), ct).ConfigureAwait(false)
+            : await Task.Run(() => _lhmProvider.Sample(), ct).ConfigureAwait(false);
     }
 
     private void OnHardwareSensorsReady(object? sender, EventArgs e)
