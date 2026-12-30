@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Added
+- **Native Linux Desktop Host (`src/Tessel.Linux.App`, `src/Tessel.Linux.Telemetry`):** Added a pure .NET 10 / Avalonia UI desktop app for X11 and Wayland sharing `Tessel.App.Shared` ViewModels, with unprivileged `/proc`, `/sys`, `hwmon`, `thermal_zone`, `intel-rapl`, DRM, and runtime `dlopen` NVML telemetry plus `.tar.gz`, `.deb`, and `.AppImage` packaging (`scripts/package-linux.sh`) and headless `Avalonia.Headless.XUnit` verification (`scripts/verify-linux.sh`).
+
 ## [0.4.1] - 2026-12-30
 
 ### Fixed

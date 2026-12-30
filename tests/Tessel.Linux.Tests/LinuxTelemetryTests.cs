@@ -133,12 +133,17 @@ public sealed class LinuxTelemetryTests
             WriteFile(sys, Path.Combine("class", "hwmon", "hwmon1", "temp1_input"), "43000\n");
             WriteFile(sys, Path.Combine("class", "hwmon", "hwmon1", "temp1_label"), "nvme0n1 Composite\n");
 
-            // RAPL wraparound test: Linux sysfs uses ':' in directory names ('intel-rapl:0'), which NTFS forbids on Windows
+            // RAPL wraparound test: Linux sysfs uses ':' in directory names ('intel-rapl:0'), which NTFS forbids on Windows.
+            // Fall back to hwmon CPU power on Windows so both CPU wattage and APU shared-package-power assertions still run.
             bool canTestRaplColonDir = !OperatingSystem.IsWindows();
             if (canTestRaplColonDir)
             {
                 WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "max_energy_range_uj"), "100000000\n");
                 WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "energy_uj"), "90000000\n");
+            }
+            else
+            {
+                WriteFile(sys, Path.Combine("class", "hwmon", "hwmon0", "power1_average"), "35000000\n");
             }
 
             // AMD integrated APU DRM (no GPU power sensor -> IsSharedPackagePower = true)
@@ -191,10 +196,7 @@ public sealed class LinuxTelemetryTests
 
             SystemTelemetrySnapshot tick2 = provider.SampleSync(overrideDeltaSeconds: 1.0);
             Assert.Equal(50.0, tick2.Cpu.TotalLoadPercent, precision: 2);
-            if (canTestRaplColonDir)
-            {
-                Assert.Equal(35.0, tick2.Cpu.PowerWatts!.Value, precision: 2);
-            }
+            Assert.Equal(35.0, tick2.Cpu.PowerWatts!.Value, precision: 2);
             Assert.Equal("AMD Radeon GPU", tick2.Gpu.Name);
             Assert.True(tick2.Gpu.IsSharedPackagePower);
             Assert.Equal(2200.0, tick2.Gpu.CoreClockMHz!.Value, precision: 2);

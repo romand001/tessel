@@ -167,7 +167,7 @@ public protocol RemoteAgentDeployerServing: AnyObject, Sendable {
 /// and generating POSIX SSH install/update scripts and copyable one-liners.
 public enum RemoteAgentDeployer {
     public static let defaultReleaseRepo = "romand001/tessel"
-    public static let defaultAppVersion = "0.4.1"
+    public static let defaultAppVersion = "0.5.0"
 
     public static func buildReleaseAssetName(osKind: String, arch: String, version: String) -> String? {
         var cleanVer = version.trimmingCharacters(in: .whitespacesAndNewlines)
