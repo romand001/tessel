@@ -12,6 +12,7 @@ public struct DeviceSelectorModal: View {
     public let onForgetDevice: (String) -> Void
     public let onRepairDevice: (String) -> Void
     public let onUpdateDevice: (String) -> Void
+    public let onScanLan: () -> Void
     public let onClose: () -> Void
     @FocusState private var searchFocused: Bool
     @FocusState private var tokenFocused: Bool
@@ -25,6 +26,7 @@ public struct DeviceSelectorModal: View {
         onForgetDevice: @escaping (String) -> Void = { _ in },
         onRepairDevice: @escaping (String) -> Void = { _ in },
         onUpdateDevice: @escaping (String) -> Void = { _ in },
+        onScanLan: @escaping () -> Void = {},
         onClose: @escaping () -> Void
     ) {
         self.viewModel = viewModel
@@ -34,6 +36,7 @@ public struct DeviceSelectorModal: View {
         self.onForgetDevice = onForgetDevice
         self.onRepairDevice = onRepairDevice
         self.onUpdateDevice = onUpdateDevice
+        self.onScanLan = onScanLan
         self.onClose = onClose
     }
 
@@ -104,11 +107,11 @@ public struct DeviceSelectorModal: View {
 
     private var listView: some View {
         VStack(spacing: 0) {
-            // Search Input
+            // Search Input + Scan LAN Action
             HStack(spacing: 8) {
                 ZStack(alignment: .leading) {
                     if viewModel.searchQuery.isEmpty {
-                        Text("Search devices or enter host[:port] (e.g. 100.64.1.12)...")
+                        Text("Search devices, SSH aliases, or enter host[:port]...")
                             .font(ObsidianTheme.monoFont(size: 12))
                             .foregroundColor(ObsidianTheme.mutedText)
                             .padding(.leading, 8)
@@ -133,11 +136,38 @@ public struct DeviceSelectorModal: View {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
                 )
+
+                Button(viewModel.scanLanButtonText) {
+                    onScanLan()
+                    focusActiveField()
+                }
+                .disabled(viewModel.isScanningLan)
+                .buttonStyle(.plain)
+                .font(ObsidianTheme.monoFont(size: 10.5))
+                .foregroundColor(viewModel.isScanningLan ? ObsidianTheme.mutedText : ObsidianTheme.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(ObsidianTheme.secondarySurface)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
+                )
+                .help("Sweep local /24 network for SSH hosts and Tessel agents")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(ObsidianTheme.hairlineBorder).frame(height: 1)
+            }
+
+            if viewModel.hasScanStatus {
+                Text(viewModel.scanStatusText)
+                    .font(ObsidianTheme.monoFont(size: 10.5))
+                    .foregroundColor(ObsidianTheme.severityNominal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
             }
 
             if viewModel.isProbingOrPairing {

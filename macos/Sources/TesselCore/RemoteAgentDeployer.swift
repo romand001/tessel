@@ -81,18 +81,33 @@ public struct ParsedAgentStatus: Equatable, Sendable {
     }
 }
 
-/// Bare LAN host discovered via `_ssh._tcp` for one-click SSH agent installation.
+/// Bare network host discovered via `~/.ssh/config`, Bonjour/mDNS, or on-demand LAN probing
+/// eligible for one-click SSH agent installation.
 public struct DiscoveredLanHost: Equatable, Hashable, Sendable {
     public let hostname: String
     public let host: String
     public let sshPort: Int
     public let osHint: String
+    public let sshUsername: String?
+    public let source: String
+    public let aliases: [String]
 
-    public init(hostname: String, host: String, sshPort: Int = 22, osHint: String = "SSH") {
+    public init(
+        hostname: String,
+        host: String,
+        sshPort: Int = 22,
+        osHint: String = "SSH",
+        sshUsername: String? = nil,
+        source: String = "mDNS",
+        aliases: [String] = []
+    ) {
         self.hostname = hostname
         self.host = host
         self.sshPort = sshPort
         self.osHint = osHint
+        self.sshUsername = sshUsername
+        self.source = source
+        self.aliases = aliases
     }
 }
 

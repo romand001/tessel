@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Network
 import Security
@@ -923,41 +924,89 @@ public final class DefaultMacRemoteAgentClientFactory: RemoteAgentClientFactory 
     public func createClient() -> RemoteAgentClientProtocol { MacRemoteAgentClient() }
 }
 
-/// Native Bonjour (`NWBrowser` + `NetService` SRV resolution) discovery service browsing both
-/// `_tessel._tcp` (resolving custom advertised ports accurately) and `_ssh._tcp` (bare LAN hosts).
+/// Layered macOS discovery service combining:
+/// 1) Local `~/.ssh/config` non-wildcard host ingestion,
+/// 2) Native Bonjour (`NWBrowser` + `NetService` SRV resolution) for `_tessel._tcp`, `_ssh._tcp`, `_sftp-ssh._tcp`, and `_workstation._tcp`, and
+/// 3) On-demand bounded TCP `22` (1-line SSH banner OS hint) and `7483` (TLS CN check) probing of ARP/Bonjour candidates
+///    or explicit user-triggered `/24` LAN sweeps.
 public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProviding, NetServiceDelegate, @unchecked Sendable {
+    private static let maxProbeConcurrency = 48
+    private static let connectTimeoutMs: Int32 = 350
+    private static let bannerReadTimeoutMs: Int32 = 300
+
     private let queue = DispatchQueue(label: "tessel.mac.bonjour.browser", qos: .utility)
     private let lock = NSLock()
+    private let sshConfigPath: String
+    private let enableArpLookup: Bool
+
     private var tesselBrowser: NWBrowser?
     private var sshBrowser: NWBrowser?
+    private var sftpBrowser: NWBrowser?
+    private var workstationBrowser: NWBrowser?
+
     private var agentsById: [String: DiscoveredAgent] = [:]
-    private var lanHostsByKey: [String: DiscoveredLanHost] = [:]
+    private var probedAgentsByEndpoint: [String: (agent: DiscoveredAgent, lastSeen: Date)] = [:]
+    private var mdnsLanHostsByKey: [String: DiscoveredLanHost] = [:]
+    private var workstationCandidatesByKey: [String: (hostname: String, host: String, lastSeen: Date)] = [:]
+    private var sshConfigHosts: [DiscoveredLanHost] = []
+    private var probedLanHostsByEndpoint: [String: (host: DiscoveredLanHost, lastSeen: Date)] = [:]
+
     private var resolvingTesselServices: [String: (service: NetService, meta: (agentId: String, displayName: String, fallbackHost: String, osKind: String, fp: String))] = [:]
     private var resolvingSshServices: [String: NetService] = [:]
+    private var resolvingWorkstationServices: [String: (service: NetService, cleanedName: String)] = [:]
+
+    private var scanGeneration: Int64 = 0
+    private var activeScanTask: Task<Void, Never>?
+    private var _isScanning: Bool = false
+    private var _scanStatusText: String? = nil
 
     public var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)?
+
+    public var isScanning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _isScanning
+    }
+
+    public var scanStatusText: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return _scanStatusText
+    }
 
     public var discoveredAgents: [DiscoveredAgent] {
         lock.lock()
         defer { lock.unlock() }
-        return agentsById.values.sorted {
-            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
-        }
+        return mergedAgentsLocked()
     }
 
     public var discoveredLanHosts: [DiscoveredLanHost] {
         lock.lock()
-        defer { lock.unlock() }
-        return lanHostsByKey.values.sorted {
-            $0.hostname.localizedCaseInsensitiveCompare($1.hostname) == .orderedAscending
-        }
+        let cutoff = Date().addingTimeInterval(-300)
+        var all = sshConfigHosts
+        all.append(contentsOf: mdnsLanHostsByKey.values)
+        all.append(contentsOf: probedLanHostsByEndpoint.values.filter { $0.lastSeen >= cutoff }.map(\.host))
+        lock.unlock()
+        return LanHostMerger.merge(all)
     }
 
-    public override init() {
+    public convenience override init() {
+        self.init(sshConfigPath: nil, enableArpLookup: true)
+    }
+
+    public init(sshConfigPath: String?, enableArpLookup: Bool = true) {
+        if let custom = sshConfigPath, !custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.sshConfigPath = custom
+        } else {
+            self.sshConfigPath = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".ssh/config").path
+        }
+        self.enableArpLookup = enableArpLookup
         super.init()
     }
 
     public func start() {
+        reloadSshConfig()
         lock.lock()
         if tesselBrowser != nil {
             lock.unlock()
@@ -970,37 +1019,477 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
         let sshDesc = NWBrowser.Descriptor.bonjour(type: "_ssh._tcp", domain: nil)
         let sb = NWBrowser(for: sshDesc, using: .tcp)
         self.sshBrowser = sb
+
+        let sftpDesc = NWBrowser.Descriptor.bonjour(type: "_sftp-ssh._tcp", domain: nil)
+        let sfb = NWBrowser(for: sftpDesc, using: .tcp)
+        self.sftpBrowser = sfb
+
+        let wsDesc = NWBrowser.Descriptor.bonjour(type: "_workstation._tcp", domain: nil)
+        let wb = NWBrowser(for: wsDesc, using: .tcp)
+        self.workstationBrowser = wb
         lock.unlock()
 
         tb.browseResultsChangedHandler = { [weak self] results, _ in
             self?.handleTesselBrowseResults(results)
         }
         sb.browseResultsChangedHandler = { [weak self] results, _ in
-            self?.handleSshBrowseResults(results)
+            self?.handleSshBrowseResults(results, prefix: "ssh")
+        }
+        sfb.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleSshBrowseResults(results, prefix: "sftp")
+        }
+        wb.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleWorkstationBrowseResults(results)
         }
 
         tb.start(queue: queue)
         sb.start(queue: queue)
+        sfb.start(queue: queue)
+        wb.start(queue: queue)
     }
 
     public func stop() {
         lock.lock()
         let tb = tesselBrowser
         let sb = sshBrowser
+        let sfb = sftpBrowser
+        let wb = workstationBrowser
         let tServices = Array(resolvingTesselServices.values.map(\.service))
         let sServices = Array(resolvingSshServices.values)
+        let wServices = Array(resolvingWorkstationServices.values.map(\.service))
+        let scanTask = activeScanTask
         tesselBrowser = nil
         sshBrowser = nil
+        sftpBrowser = nil
+        workstationBrowser = nil
         resolvingTesselServices.removeAll()
         resolvingSshServices.removeAll()
+        resolvingWorkstationServices.removeAll()
+        activeScanTask = nil
+        scanGeneration &+= 1
+        _isScanning = false
+        _scanStatusText = nil
         lock.unlock()
 
+        scanTask?.cancel()
         tb?.cancel()
         sb?.cancel()
+        sfb?.cancel()
+        wb?.cancel()
         DispatchQueue.main.async {
             for svc in tServices { svc.stop() }
             for svc in sServices { svc.stop() }
+            for svc in wServices { svc.stop() }
         }
+    }
+
+    public func refreshDiscovery(fullSubnetScan: Bool) async {
+        let myGen: Int64
+        let prevTask: Task<Void, Never>?
+        lock.lock()
+        prevTask = activeScanTask
+        scanGeneration &+= 1
+        myGen = scanGeneration
+        _isScanning = true
+        _scanStatusText = fullSubnetScan ? "Scanning local network..." : "Checking nearby devices..."
+        lock.unlock()
+
+        prevTask?.cancel()
+
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            defer {
+                var notifySnapshot: [DiscoveredAgent]? = nil
+                self.lock.lock()
+                if self.scanGeneration == myGen {
+                    self._isScanning = false
+                    self._scanStatusText = nil
+                    notifySnapshot = self.mergedAgentsLocked()
+                }
+                self.lock.unlock()
+                if let snap = notifySnapshot {
+                    self.onDiscoveredAgentsChanged?(snap)
+                }
+            }
+
+            // Layer 1: Reload ~/.ssh/config immediately
+            self.reloadSshConfig()
+            self.notifyChanged()
+
+            if Task.isCancelled { return }
+
+            // Layer 3: Build candidate targets from SSH config, workstation candidates, ARP table, and optional /24 sweep
+            let activeNics = Self.getActiveLanIpv4Interfaces()
+            var localIps = Set<String>(["127.0.0.1", "localhost"])
+            for nic in activeNics { localIps.insert(nic.address) }
+
+            var targetsByKey: [String: (host: String, sshPort: Int, agentPort: Int, nameHint: String?)] = [:]
+            func addTarget(host: String, sshPort: Int, agentPort: Int, nameHint: String?) {
+                let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, !localIps.contains(trimmed.lowercased()) else { return }
+                let key = "\(trimmed.lowercased()):\(sshPort):\(agentPort)"
+                if let existing = targetsByKey[key] {
+                    if (existing.nameHint?.isEmpty ?? true), let hint = nameHint, !hint.isEmpty {
+                        targetsByKey[key] = (trimmed, sshPort, agentPort, hint)
+                    }
+                } else {
+                    targetsByKey[key] = (trimmed, sshPort, agentPort, nameHint)
+                }
+            }
+
+            self.lock.lock()
+            let cfgSnapshot = self.sshConfigHosts
+            let wsCutoff = Date().addingTimeInterval(-300)
+            let wsSnapshot = Array(self.workstationCandidatesByKey.values.filter { $0.lastSeen >= wsCutoff })
+            self.lock.unlock()
+
+            var wsNameByIp: [String: String] = [:]
+            for ws in wsSnapshot {
+                wsNameByIp[ws.host.lowercased()] = ws.hostname
+                addTarget(host: ws.host, sshPort: 22, agentPort: TesselWireConstants.defaultPort, nameHint: ws.hostname)
+            }
+
+            for cfg in cfgSnapshot {
+                addTarget(host: cfg.host, sshPort: cfg.sshPort, agentPort: TesselWireConstants.defaultPort, nameHint: cfg.hostname)
+            }
+
+            if self.enableArpLookup {
+                let arpIps = await Self.readArpNeighbors()
+                for ip in arpIps {
+                    addTarget(host: ip, sshPort: 22, agentPort: TesselWireConstants.defaultPort, nameHint: wsNameByIp[ip.lowercased()])
+                }
+            }
+
+            if fullSubnetScan {
+                for nic in activeNics {
+                    let ips = LanSubnetEnumerator.enumerateScanTargets(localIpv4: nic.address, subnetMask: nic.mask, maxHosts: 254)
+                    for ip in ips {
+                        addTarget(host: ip, sshPort: 22, agentPort: TesselWireConstants.defaultPort, nameHint: wsNameByIp[ip.lowercased()])
+                    }
+                }
+            }
+
+            let candidates = Array(targetsByKey.values)
+            guard !candidates.isEmpty, !Task.isCancelled else { return }
+
+            await withTaskGroup(of: Void.self) { group in
+                var inFlight = 0
+                for target in candidates {
+                    if Task.isCancelled { break }
+                    if inFlight >= Self.maxProbeConcurrency {
+                        await group.next()
+                        inFlight -= 1
+                    }
+                    inFlight += 1
+                    group.addTask { [weak self] in
+                        guard let self, !Task.isCancelled else { return }
+                        await self.probeCandidate(
+                            host: target.host,
+                            sshPort: target.sshPort,
+                            agentPort: target.agentPort,
+                            nameHint: target.nameHint
+                        )
+                    }
+                }
+                await group.waitForAll()
+            }
+        }
+
+        var shouldCancelStale = false
+        lock.lock()
+        if scanGeneration == myGen {
+            activeScanTask = task
+        } else {
+            shouldCancelStale = true
+        }
+        lock.unlock()
+
+        if shouldCancelStale {
+            task.cancel()
+        }
+
+        await task.value
+    }
+
+    private func reloadSshConfig() {
+        guard let content = try? String(contentsOfFile: sshConfigPath, encoding: .utf8) else {
+            lock.lock()
+            sshConfigHosts = []
+            lock.unlock()
+            return
+        }
+        let parsed = SshConfigParser.parse(content).map { entry in
+            DiscoveredLanHost(
+                hostname: entry.displayName,
+                host: entry.host,
+                sshPort: entry.port,
+                osHint: "SSH",
+                sshUsername: entry.username,
+                source: "SSH Config",
+                aliases: entry.aliases
+            )
+        }
+        lock.lock()
+        sshConfigHosts = parsed
+        lock.unlock()
+    }
+
+    private func probeCandidate(host: String, sshPort: Int, agentPort: Int, nameHint: String?) async {
+        var changed = false
+
+        if (1...65535).contains(sshPort),
+           let osHint = await Self.probeSshBanner(host: host, port: sshPort) {
+            let display = (nameHint?.isEmpty == false) ? nameHint! : host
+            let aliases = (nameHint?.isEmpty == false) ? [nameHint!] : []
+            let lanHost = DiscoveredLanHost(
+                hostname: display,
+                host: host,
+                sshPort: sshPort,
+                osHint: osHint,
+                sshUsername: nil,
+                source: "LAN",
+                aliases: aliases
+            )
+            lock.lock()
+            probedLanHostsByEndpoint["\(host.lowercased()):\(sshPort)"] = (lanHost, Date())
+            lock.unlock()
+            changed = true
+        }
+
+        if (1...65535).contains(agentPort), !hasBonjourAgent(host: host, port: agentPort) {
+            if let agent = await Self.probeTesselAgent(host: host, port: agentPort) {
+                lock.lock()
+                probedAgentsByEndpoint["\(host.lowercased()):\(agentPort)"] = (agent, Date())
+                lock.unlock()
+                changed = true
+            }
+        }
+
+        if changed {
+            notifyChanged()
+        }
+    }
+
+    private func hasBonjourAgent(host: String, port: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return agentsById.values.contains {
+            $0.port == port && $0.host.caseInsensitiveCompare(host) == .orderedSame
+        }
+    }
+
+    private func mergedAgentsLocked() -> [DiscoveredAgent] {
+        let cutoff = Date().addingTimeInterval(-180)
+        var list = Array(agentsById.values)
+        let endpoints = Set(list.map { "\($0.host.lowercased()):\($0.port)" })
+        let fingerprints = Set(list.map { $0.fingerprintPrefix.lowercased() }.filter { !$0.isEmpty })
+
+        for entry in probedAgentsByEndpoint.values where entry.lastSeen >= cutoff {
+            let epKey = "\(entry.agent.host.lowercased()):\(entry.agent.port)"
+            if endpoints.contains(epKey) { continue }
+            let fpKey = entry.agent.fingerprintPrefix.lowercased()
+            if !fpKey.isEmpty && fingerprints.contains(fpKey) { continue }
+            list.append(entry.agent)
+        }
+
+        return list.sorted {
+            $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+        }
+    }
+
+    private func notifyChanged() {
+        lock.lock()
+        let snapshot = mergedAgentsLocked()
+        lock.unlock()
+        onDiscoveredAgentsChanged?(snapshot)
+    }
+
+    /// Opens a read-only TCP `NWConnection` to the SSH port, reads up to 256 bytes of the initial
+    /// unauthenticated `SSH-2.0-...` greeting line, closes immediately, and classifies the OS hint.
+    private static func probeSshBanner(host: String, port: Int) async -> String? {
+        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return nil }
+        let probeQueue = DispatchQueue(label: "tessel.mac.ssh.probe", qos: .utility)
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: .tcp)
+        defer { conn.cancel() }
+
+        let connected: Bool = await withCheckedContinuation { cont in
+            let once = OnceFlag()
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if once.trySet() { cont.resume(returning: true) }
+                case .waiting, .failed, .cancelled:
+                    if once.trySet() { cont.resume(returning: false) }
+                default:
+                    break
+                }
+            }
+            conn.start(queue: probeQueue)
+            probeQueue.asyncAfter(deadline: .now() + .milliseconds(Int(Self.connectTimeoutMs))) {
+                if once.trySet() {
+                    conn.cancel()
+                    cont.resume(returning: false)
+                }
+            }
+        }
+        guard connected else { return nil }
+
+        let bannerData: Data? = await withCheckedContinuation { cont in
+            let once = OnceFlag()
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 256) { data, _, _, _ in
+                if once.trySet() { cont.resume(returning: data) }
+            }
+            probeQueue.asyncAfter(deadline: .now() + .milliseconds(Int(Self.bannerReadTimeoutMs))) {
+                if once.trySet() { cont.resume(returning: nil) }
+            }
+        }
+
+        guard let bannerData, !bannerData.isEmpty else {
+            // Connected cleanly on SSH port; banner timed out slowly -> surface as generic SSH
+            return "SSH"
+        }
+
+        let raw = String(decoding: bannerData, as: UTF8.self)
+        let firstLine = raw.components(separatedBy: .newlines).first ?? ""
+        if !firstLine.lowercased().hasPrefix("ssh-") {
+            return nil
+        }
+        return SshBannerClassifier.classifyOsHint(firstLine)
+    }
+
+    /// Performs a read-only TCP + unauthenticated TLS leaf inspection on port `7483` to detect running
+    /// Tessel agents even when Bonjour is blocked, requiring `CN=Tessel Agent (<hostname>)`.
+    private static func probeTesselAgent(host: String, port: Int) async -> DiscoveredAgent? {
+        guard let nwPort = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return nil }
+
+        let probeQueue = DispatchQueue(label: "tessel.mac.agent.probe", qos: .utility)
+        let certBox = ProbeCertBox()
+        let tlsOptions = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv12)
+        sec_protocol_options_set_max_tls_protocol_version(tlsOptions.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_verify_block(tlsOptions.securityProtocolOptions, { _, secTrust, complete in
+            let trust = sec_trust_copy_ref(secTrust).takeRetainedValue()
+            if let leaf = Self.extractLeafCertificate(trust) {
+                let summary = (SecCertificateCopySubjectSummary(leaf) as String?) ?? ""
+                let der = SecCertificateCopyData(leaf) as Data
+                let digest = Data(SHA256.hash(data: der))
+                let fp = RemoteEndpointHelpers.formatFingerprintSha256(digest)
+                let prefix = String(fp.filter { $0 != ":" }.prefix(16))
+                certBox.set(subject: summary, fpPrefix: prefix)
+                complete(true)
+            } else {
+                complete(false)
+            }
+        }, probeQueue)
+
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: NWParameters(tls: tlsOptions, tcp: NWProtocolTCP.Options()))
+        defer { conn.cancel() }
+
+        let ready: Bool = await withCheckedContinuation { cont in
+            let once = OnceFlag()
+            conn.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if once.trySet() { cont.resume(returning: true) }
+                case .waiting, .failed, .cancelled:
+                    if once.trySet() { cont.resume(returning: false) }
+                default:
+                    break
+                }
+            }
+            conn.start(queue: probeQueue)
+            probeQueue.asyncAfter(deadline: .now() + .milliseconds(1500)) {
+                if once.trySet() {
+                    conn.cancel()
+                    cont.resume(returning: false)
+                }
+            }
+        }
+        guard ready,
+              let info = certBox.get(),
+              let agentHostname = NetworkDiscoveryHelpers.extractTesselAgentSubjectHostname(info.subject) else {
+            return nil
+        }
+
+        return DiscoveredAgent(
+            agentId: "probed-\(info.fpPrefix.lowercased())",
+            displayName: agentHostname,
+            host: host,
+            port: port,
+            osKind: "remote",
+            fingerprintPrefix: info.fpPrefix
+        )
+    }
+
+    private static func extractLeafCertificate(_ trust: SecTrust) -> SecCertificate? {
+        if let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+           let leaf = chain.first {
+            return leaf
+        }
+        var evalError: CFError?
+        _ = SecTrustEvaluateWithError(trust, &evalError)
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            return nil
+        }
+        return leaf
+    }
+
+    private static func readArpNeighbors() async -> [String] {
+        await Task.detached(priority: .utility) { () -> [String] in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/sbin/arp")
+            proc.arguments = ["-an"]
+            let outPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = Pipe()
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let text = String(data: data, encoding: .utf8) ?? ""
+                return ArpTableParser.parseIpv4Neighbors(text)
+            } catch {
+                return []
+            }
+        }.value
+    }
+
+    private static func getActiveLanIpv4Interfaces() -> [(address: String, mask: String)] {
+        var results: [(String, String)] = []
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>? = nil
+        guard getifaddrs(&ifaddrPtr) == 0, let first = ifaddrPtr else { return results }
+        defer { freeifaddrs(ifaddrPtr) }
+
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let ifa = cursor {
+            defer { cursor = ifa.pointee.ifa_next }
+            let flags = Int32(ifa.pointee.ifa_flags)
+            guard (flags & IFF_UP) != 0,
+                  (flags & IFF_LOOPBACK) == 0,
+                  let addrPtr = ifa.pointee.ifa_addr,
+                  let maskPtr = ifa.pointee.ifa_netmask,
+                  addrPtr.pointee.sa_family == UInt8(AF_INET) else {
+                continue
+            }
+
+            var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var maskBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            var sinAddr = addrPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            var sinMask = maskPtr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+            guard inet_ntop(AF_INET, &sinAddr, &ipBuf, socklen_t(INET_ADDRSTRLEN)) != nil,
+                  inet_ntop(AF_INET, &sinMask, &maskBuf, socklen_t(INET_ADDRSTRLEN)) != nil else {
+                continue
+            }
+
+            let ipStr = String(cString: ipBuf)
+            let maskStr = String(cString: maskBuf)
+            if let parsed = NetworkDiscoveryHelpers.parseIpv4UInt32(ipStr),
+               NetworkDiscoveryHelpers.isRoutableLanUnicastIpv4(a: parsed.a, b: parsed.b, d: parsed.d) {
+                results.append((ipStr, maskStr))
+            }
+        }
+        return results
     }
 
     private func handleTesselBrowseResults(_ results: Set<NWBrowser.Result>) {
@@ -1023,7 +1512,6 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
             servicesToResolve.append((agentId, name, type, domain, (agentId, name, fallbackHost, osKind, fp)))
         }
 
-        // Prune vanished agents and seed newly seen agents while SRV port resolution runs
         lock.lock()
         for existingId in Array(agentsById.keys) where !activeKeys.contains(existingId) {
             agentsById.removeValue(forKey: existingId)
@@ -1040,11 +1528,10 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
                 )
             }
         }
-        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        let snapshot = mergedAgentsLocked()
         lock.unlock()
         onDiscoveredAgentsChanged?(snapshot)
 
-        // Resolve each service via NetService to capture the real SRV host and custom port
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             for item in servicesToResolve {
@@ -1058,26 +1545,33 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
         }
     }
 
-    private func handleSshBrowseResults(_ results: Set<NWBrowser.Result>) {
+    private func handleSshBrowseResults(_ results: Set<NWBrowser.Result>, prefix: String) {
         var activeKeys: Set<String> = []
         var toResolve: [(key: String, name: String, type: String, domain: String)] = []
 
         for r in results {
             guard case .service(let name, let type, let domain, _) = r.endpoint else { continue }
-            let key = "\(name).\(domain)"
+            let key = "\(prefix):\(name).\(domain)"
             activeKeys.insert(key)
             toResolve.append((key, name, type, domain))
         }
 
         lock.lock()
-        for k in Array(lanHostsByKey.keys) where !activeKeys.contains(k) {
-            lanHostsByKey.removeValue(forKey: k)
+        for k in Array(mdnsLanHostsByKey.keys) where k.hasPrefix("\(prefix):") && !activeKeys.contains(k) {
+            mdnsLanHostsByKey.removeValue(forKey: k)
         }
-        for item in toResolve where lanHostsByKey[item.key] == nil {
+        for item in toResolve where mdnsLanHostsByKey[item.key] == nil {
             let cleanHost = item.name.hasSuffix(".local") ? item.name : "\(item.name).local"
-            lanHostsByKey[item.key] = DiscoveredLanHost(hostname: item.name, host: cleanHost, sshPort: 22, osHint: "SSH")
+            mdnsLanHostsByKey[item.key] = DiscoveredLanHost(
+                hostname: item.name,
+                host: cleanHost,
+                sshPort: 22,
+                osHint: "SSH",
+                sshUsername: nil,
+                source: "mDNS"
+            )
         }
-        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        let snapshot = mergedAgentsLocked()
         lock.unlock()
         onDiscoveredAgentsChanged?(snapshot)
 
@@ -1094,10 +1588,34 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
         }
     }
 
+    private func handleWorkstationBrowseResults(_ results: Set<NWBrowser.Result>) {
+        var toResolve: [(key: String, cleanedName: String, name: String, type: String, domain: String)] = []
+        for r in results {
+            guard case .service(let name, let type, let domain, _) = r.endpoint else { continue }
+            let cleaned = NetworkDiscoveryHelpers.cleanWorkstationName(name)
+            let display = cleaned.isEmpty ? name : cleaned
+            let key = "ws:\(display.lowercased())"
+            toResolve.append((key, display, name, type, domain))
+        }
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            for item in toResolve {
+                let svc = NetService(domain: item.domain, type: item.type, name: item.name)
+                svc.delegate = self
+                self.lock.lock()
+                self.resolvingWorkstationServices[item.key] = (svc, item.cleanedName)
+                self.lock.unlock()
+                svc.resolve(withTimeout: 5.0)
+            }
+        }
+    }
+
     public func netServiceDidResolveAddress(_ sender: NetService) {
         let resolvedPort = (sender.port > 0 && sender.port <= 65535) ? sender.port : nil
         let rawHost = sender.hostName?.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let resolvedHost = (rawHost?.isEmpty == false) ? rawHost! : nil
+        let resolvedIpv4 = Self.extractIpv4Address(from: sender.addresses)
 
         var updated = false
         lock.lock()
@@ -1114,16 +1632,22 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
             resolvingTesselServices.removeValue(forKey: entry.key)
             updated = true
         } else if let entry = resolvingSshServices.first(where: { $0.value === sender }) {
-            lanHostsByKey[entry.key] = DiscoveredLanHost(
+            mdnsLanHostsByKey[entry.key] = DiscoveredLanHost(
                 hostname: sender.name,
-                host: resolvedHost ?? "\(sender.name).local",
+                host: resolvedIpv4 ?? resolvedHost ?? "\(sender.name).local",
                 sshPort: resolvedPort ?? 22,
-                osHint: "SSH"
+                osHint: "SSH",
+                sshUsername: nil,
+                source: "mDNS"
             )
             resolvingSshServices.removeValue(forKey: entry.key)
             updated = true
+        } else if let entry = resolvingWorkstationServices.first(where: { $0.value.service === sender }) {
+            let host = resolvedIpv4 ?? resolvedHost ?? "\(entry.value.cleanedName).local"
+            workstationCandidatesByKey[host.lowercased()] = (entry.value.cleanedName, host, Date())
+            resolvingWorkstationServices.removeValue(forKey: entry.key)
         }
-        let snapshot = agentsById.values.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+        let snapshot = mergedAgentsLocked()
         lock.unlock()
 
         if updated {
@@ -1139,7 +1663,45 @@ public final class BonjourDeviceDiscoveryService: NSObject, DeviceDiscoveryProvi
         if let entry = resolvingSshServices.first(where: { $0.value === sender }) {
             resolvingSshServices.removeValue(forKey: entry.key)
         }
+        if let entry = resolvingWorkstationServices.first(where: { $0.value.service === sender }) {
+            resolvingWorkstationServices.removeValue(forKey: entry.key)
+        }
         lock.unlock()
+    }
+
+    private static func extractIpv4Address(from addresses: [Data]?) -> String? {
+        guard let addresses else { return nil }
+        for data in addresses {
+            guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
+            let ip: String? = data.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return nil }
+                let sa = base.assumingMemoryBound(to: sockaddr.self).pointee
+                guard sa.sa_family == UInt8(AF_INET) else { return nil }
+                var addr = base.assumingMemoryBound(to: sockaddr_in.self).pointee.sin_addr
+                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                guard inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
+                return String(cString: buf)
+            }
+            if let ip { return ip }
+        }
+        return nil
+    }
+}
+
+private final class ProbeCertBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: (subject: String, fpPrefix: String)?
+
+    func set(subject: String, fpPrefix: String) {
+        lock.lock()
+        value = (subject, fpPrefix)
+        lock.unlock()
+    }
+
+    func get() -> (subject: String, fpPrefix: String)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
     }
 }
 

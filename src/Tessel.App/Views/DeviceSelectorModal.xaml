@@ -22,34 +22,48 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- List Mode: Search Input -->
+                <!-- List Mode: Search Input + Scan LAN Action -->
                 <Border Grid.Row="0"
                         Padding="12,10"
                         BorderBrush="{DynamicResource HairlineBorderBrush}"
                         BorderThickness="0,0,0,1"
                         Visibility="{Binding IsListMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
-                    <Grid>
-                        <TextBox x:Name="SearchTextBox"
-                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                                 Style="{StaticResource ObsidianTextBoxStyle}" />
-                        <TextBlock Text="Search devices or enter host[:port] (e.g. 100.64.1.12 or nas.local:7483)..."
-                                   FontFamily="{StaticResource MonoFontFamily}"
-                                   FontSize="12"
-                                   Margin="12,0,0,0"
-                                   VerticalAlignment="Center"
-                                   IsHitTestVisible="False">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource MutedLabelStyle}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Text, ElementName=SearchTextBox}" Value="">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Grid>
+                    <DockPanel>
+                        <Button x:Name="ScanLanButton"
+                                DockPanel.Dock="Right"
+                                Content="{Binding ScanLanButtonText}"
+                                Padding="10,4"
+                                Margin="8,0,0,0"
+                                FontSize="10.5"
+                                Focusable="False"
+                                IsEnabled="{Binding IsScanningLan, Converter={x:Static vm:InvertBoolConverter.Instance}}"
+                                ToolTip="Sweep local /24 network for SSH hosts and Tessel agents"
+                                Click="OnScanLanClick"
+                                Style="{StaticResource PillToggleButtonStyle}" />
+
+                        <Grid>
+                            <TextBox x:Name="SearchTextBox"
+                                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource ObsidianTextBoxStyle}" />
+                            <TextBlock Text="Search devices, SSH aliases, or enter host[:port]..."
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="12"
+                                       Margin="12,0,0,0"
+                                       VerticalAlignment="Center"
+                                       IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedLabelStyle}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SearchTextBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
                 </Border>
 
                 <!-- Pairing Mode Header -->
@@ -95,6 +109,13 @@
                 <Grid Grid.Row="1">
                     <!-- Device List -->
                     <StackPanel Visibility="{Binding IsListMode, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}">
+                        <TextBlock Text="{Binding ScanStatusText}"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="10.5"
+                                   Margin="12,8,12,0"
+                                   Visibility="{Binding HasScanStatus, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+
                         <TextBlock Text="Probing remote agent TLS certificate..."
                                    Foreground="{DynamicResource SeverityNominalBrush}"
                                    FontFamily="{StaticResource MonoFontFamily}"

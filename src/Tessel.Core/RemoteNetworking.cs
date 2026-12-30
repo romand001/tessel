@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -999,6 +1001,8 @@ public static class MdnsPacketHelper
     public const int MulticastPort = 5353;
 
     public const string SshFullServiceName = "_ssh._tcp.local.";
+    public const string SftpSshFullServiceName = "_sftp-ssh._tcp.local.";
+    public const string WorkstationFullServiceName = "_workstation._tcp.local.";
 
     public static byte[] BuildQueryPacket(string serviceName = TesselWireConstants.MdnsFullServiceName)
     {
@@ -1011,6 +1015,8 @@ public static class MdnsPacketHelper
     }
 
     public static byte[] BuildSshQueryPacket() => BuildQueryPacket(SshFullServiceName);
+    public static byte[] BuildSftpSshQueryPacket() => BuildQueryPacket(SftpSshFullServiceName);
+    public static byte[] BuildWorkstationQueryPacket() => BuildQueryPacket(WorkstationFullServiceName);
 
     public static byte[] BuildAnnouncementPacket(string agentId, string hostname, string osKind, string fingerprintPrefix, int port)
     {
@@ -1138,8 +1144,8 @@ public static class MdnsPacketHelper
     }
 
     /// <summary>
-    /// Parses an RFC 6762 mDNS response advertising `_ssh._tcp.local.` into a bare LAN host eligible
-    /// for one-click SSH agent installation.
+    /// Parses an RFC 6762 mDNS response advertising `_ssh._tcp.local.` or `_sftp-ssh._tcp.local.`
+    /// into a bare LAN host eligible for one-click SSH agent installation.
     /// </summary>
     public static DiscoveredLanHost? TryParseSshAnnouncement(ReadOnlySpan<byte> packet, IPAddress sourceIp)
     {
@@ -1168,30 +1174,37 @@ public static class MdnsPacketHelper
             offset += 10;
             if (offset + rdlen > packet.Length) break;
 
-            if (name.Contains("_ssh._tcp", StringComparison.OrdinalIgnoreCase))
+            bool isSshRecord = name.Contains("_ssh._tcp", StringComparison.OrdinalIgnoreCase) ||
+                               name.Contains("_sftp-ssh._tcp", StringComparison.OrdinalIgnoreCase);
+
+            if (isSshRecord)
             {
                 sawSsh = true;
-                int dotIdx = name.IndexOf("._ssh._tcp", StringComparison.OrdinalIgnoreCase);
-                if (dotIdx > 0 && string.IsNullOrWhiteSpace(instanceName))
+                string? extracted = ExtractServiceInstance(name, "._ssh._tcp") ??
+                                    ExtractServiceInstance(name, "._sftp-ssh._tcp");
+                if (!string.IsNullOrWhiteSpace(extracted) && string.IsNullOrWhiteSpace(instanceName))
                 {
-                    instanceName = name[..dotIdx];
+                    instanceName = extracted;
                 }
             }
 
-            if (rtype == 33 && rdlen >= 6 && name.Contains("_ssh._tcp", StringComparison.OrdinalIgnoreCase))
+            if (rtype == 33 && rdlen >= 6 && isSshRecord)
             {
                 int parsedPort = (packet[offset + 4] << 8) | packet[offset + 5];
                 if (parsedPort is >= 1 and <= 65535) sshPort = parsedPort;
             }
-            else if (rtype == 12 && name.Equals("_ssh._tcp.local", StringComparison.OrdinalIgnoreCase))
+            else if (rtype == 12 &&
+                     (name.Equals("_ssh._tcp.local", StringComparison.OrdinalIgnoreCase) ||
+                      name.Equals("_sftp-ssh._tcp.local", StringComparison.OrdinalIgnoreCase)))
             {
                 int ptrOffset = offset;
                 string? target = ReadDnsName(packet, ref ptrOffset, depth: 0);
                 if (!string.IsNullOrWhiteSpace(target))
                 {
                     sawSsh = true;
-                    int dotIdx = target.IndexOf("._ssh._tcp", StringComparison.OrdinalIgnoreCase);
-                    if (dotIdx > 0) instanceName = target[..dotIdx];
+                    string? extracted = ExtractServiceInstance(target, "._ssh._tcp") ??
+                                        ExtractServiceInstance(target, "._sftp-ssh._tcp");
+                    if (!string.IsNullOrWhiteSpace(extracted)) instanceName = extracted;
                 }
             }
 
@@ -1202,7 +1215,75 @@ public static class MdnsPacketHelper
 
         string ipStr = sourceIp.ToString();
         string display = string.IsNullOrWhiteSpace(instanceName) ? ipStr : instanceName.Trim();
-        return new DiscoveredLanHost(display, ipStr, sshPort, "SSH");
+        return new DiscoveredLanHost(display, ipStr, sshPort, "SSH", SshUsername: null, Source: "mDNS");
+    }
+
+    /// <summary>
+    /// Parses an RFC 6762 mDNS response advertising `_workstation._tcp.local.` (Linux Avahi default)
+    /// into a candidate `(Hostname, Host)` pair verified on TCP port 22 during on-demand probing.
+    /// </summary>
+    public static (string Hostname, string Host)? TryParseWorkstationAnnouncement(ReadOnlySpan<byte> packet, IPAddress sourceIp)
+    {
+        if (packet.Length < 12 || (packet[2] & 0x80) == 0) return null;
+        int qd = (packet[4] << 8) | packet[5];
+        int totalRecords = ((packet[6] << 8) | packet[7]) + ((packet[8] << 8) | packet[9]) + ((packet[10] << 8) | packet[11]);
+        if (totalRecords == 0) return null;
+
+        int offset = 12;
+        for (int i = 0; i < qd; i++)
+        {
+            if (!SkipDnsName(packet, ref offset) || offset + 4 > packet.Length) return null;
+            offset += 4;
+        }
+
+        bool sawWorkstation = false;
+        string? rawName = null;
+
+        for (int i = 0; i < totalRecords; i++)
+        {
+            string? name = ReadDnsName(packet, ref offset, depth: 0);
+            if (name is null || offset + 10 > packet.Length) break;
+            ushort rtype = (ushort)((packet[offset] << 8) | packet[offset + 1]);
+            ushort rdlen = (ushort)((packet[offset + 8] << 8) | packet[offset + 9]);
+            offset += 10;
+            if (offset + rdlen > packet.Length) break;
+
+            if (name.Contains("_workstation._tcp", StringComparison.OrdinalIgnoreCase))
+            {
+                sawWorkstation = true;
+                string? extracted = ExtractServiceInstance(name, "._workstation._tcp");
+                if (!string.IsNullOrWhiteSpace(extracted) && string.IsNullOrWhiteSpace(rawName))
+                {
+                    rawName = extracted;
+                }
+            }
+
+            if (rtype == 12 && name.Equals("_workstation._tcp.local", StringComparison.OrdinalIgnoreCase))
+            {
+                int ptrOffset = offset;
+                string? target = ReadDnsName(packet, ref ptrOffset, depth: 0);
+                if (!string.IsNullOrWhiteSpace(target))
+                {
+                    sawWorkstation = true;
+                    string? extracted = ExtractServiceInstance(target, "._workstation._tcp");
+                    if (!string.IsNullOrWhiteSpace(extracted)) rawName = extracted;
+                }
+            }
+
+            offset += rdlen;
+        }
+
+        if (!sawWorkstation) return null;
+
+        string ipStr = sourceIp.ToString();
+        string cleaned = NetworkDiscoveryHelpers.CleanWorkstationName(rawName);
+        return (string.IsNullOrWhiteSpace(cleaned) ? ipStr : cleaned, ipStr);
+    }
+
+    private static string? ExtractServiceInstance(string dnsName, string serviceSuffix)
+    {
+        int dotIdx = dnsName.IndexOf(serviceSuffix, StringComparison.OrdinalIgnoreCase);
+        return dotIdx > 0 ? dnsName[..dotIdx] : null;
     }
 
     private static void WriteDnsName(Stream ms, string fqdn)
@@ -1270,34 +1351,109 @@ public static class MdnsPacketHelper
 }
 
 /// <summary>
-/// Lightweight UDP multicast mDNS browser discovering `_tessel._tcp.local.` agents on the LAN.
-/// Degrades cleanly to an empty list when multicast is blocked.
+/// Layered network discovery service combining:
+/// 1) Local `~/.ssh/config` non-wildcard host ingestion,
+/// 2) Multi-interface UDP multicast mDNS (`_tessel._tcp`, `_ssh._tcp`, `_sftp-ssh._tcp`, `_workstation._tcp`), and
+/// 3) On-demand bounded TCP `22` (1-line SSH banner OS hint) and `7483` (TLS CN check) probing of ARP/mDNS candidates
+///    or explicit user-triggered `/24` LAN sweeps.
 /// </summary>
 public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
 {
-    private readonly ConcurrentDictionary<string, (DiscoveredAgent Agent, DateTimeOffset LastSeenUtc)> _agents = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (DiscoveredLanHost Host, DateTimeOffset LastSeenUtc)> _lanHosts = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaxProbeConcurrency = 48;
+    private const int ConnectTimeoutMs = 350;
+    private const int BannerReadTimeoutMs = 300;
+    private const int TlsProbeTimeoutMs = 1500;
+
+    private readonly string _sshConfigPath;
+    private readonly bool _enableArpLookup;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<(string Host, int SshPort, int AgentPort, string? NameHint)>>>? _extraCandidatesProvider;
+
+    private readonly ConcurrentDictionary<string, (DiscoveredAgent Agent, DateTimeOffset LastSeenUtc)> _mdnsAgents = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DiscoveredAgent Agent, DateTimeOffset LastSeenUtc)> _probedAgents = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DiscoveredLanHost Host, DateTimeOffset LastSeenUtc)> _mdnsLanHosts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string Hostname, DateTimeOffset LastSeenUtc)> _workstationCandidates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (DiscoveredLanHost Host, DateTimeOffset LastSeenUtc)> _probedLanHosts = new(StringComparer.OrdinalIgnoreCase);
+
+    private volatile IReadOnlyList<DiscoveredLanHost> _sshConfigHosts = Array.Empty<DiscoveredLanHost>();
+    private readonly object _scanLock = new();
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _activeScanCts;
     private Task? _listenTask;
+    private int _queryNowRequested;
+    private long _scanGeneration;
+    private volatile bool _isScanning;
+    private volatile string? _scanStatusText;
 
-    public IReadOnlyList<DiscoveredAgent> DiscoveredAgents =>
-        _agents.Values
-            .Where(v => DateTimeOffset.UtcNow - v.LastSeenUtc < TimeSpan.FromMinutes(3))
-            .Select(v => v.Agent)
-            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+    public UdpMdnsDiscoveryService()
+        : this(sshConfigPath: null, enableArpLookup: true, extraCandidatesProvider: null)
+    {
+    }
 
-    public IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts =>
-        _lanHosts.Values
-            .Where(v => DateTimeOffset.UtcNow - v.LastSeenUtc < TimeSpan.FromMinutes(3))
-            .Select(v => v.Host)
-            .OrderBy(h => h.Hostname, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+    public UdpMdnsDiscoveryService(
+        string? sshConfigPath,
+        bool enableArpLookup = true,
+        Func<CancellationToken, Task<IReadOnlyList<(string Host, int SshPort, int AgentPort, string? NameHint)>>>? extraCandidatesProvider = null)
+    {
+        _sshConfigPath = !string.IsNullOrWhiteSpace(sshConfigPath)
+            ? sshConfigPath
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ssh", "config");
+        _enableArpLookup = enableArpLookup;
+        _extraCandidatesProvider = extraCandidatesProvider;
+    }
+
+    public IReadOnlyList<DiscoveredAgent> DiscoveredAgents
+    {
+        get
+        {
+            DateTimeOffset cutoff = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(3);
+            var activeMdns = _mdnsAgents.Values
+                .Where(v => v.LastSeenUtc >= cutoff)
+                .Select(v => v.Agent)
+                .ToList();
+
+            var mdnsEndpoints = new HashSet<string>(
+                activeMdns.Select(a => $"{a.Host}:{a.Port}"),
+                StringComparer.OrdinalIgnoreCase);
+            var mdnsFingerprints = new HashSet<string>(
+                activeMdns.Where(a => !string.IsNullOrWhiteSpace(a.FingerprintPrefix)).Select(a => a.FingerprintPrefix),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var entry in _probedAgents.Values)
+            {
+                if (entry.LastSeenUtc < cutoff) continue;
+                DiscoveredAgent agent = entry.Agent;
+                if (mdnsEndpoints.Contains($"{agent.Host}:{agent.Port}")) continue;
+                if (!string.IsNullOrWhiteSpace(agent.FingerprintPrefix) && mdnsFingerprints.Contains(agent.FingerprintPrefix)) continue;
+                activeMdns.Add(agent);
+            }
+
+            return activeMdns
+                .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Host, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+    }
+
+    public IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts
+    {
+        get
+        {
+            DateTimeOffset cutoff = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(5);
+            var all = new List<DiscoveredLanHost>(_sshConfigHosts);
+            all.AddRange(_mdnsLanHosts.Values.Where(v => v.LastSeenUtc >= cutoff).Select(v => v.Host));
+            all.AddRange(_probedLanHosts.Values.Where(v => v.LastSeenUtc >= cutoff).Select(v => v.Host));
+            return LanHostMerger.Merge(all);
+        }
+    }
+
+    public bool IsScanning => _isScanning;
+    public string? ScanStatusText => _scanStatusText;
 
     public event EventHandler? DiscoveredAgentsChanged;
 
     public void Start()
     {
+        ReloadSshConfig();
         if (_cts is not null) return;
         _cts = new CancellationTokenSource();
         _listenTask = Task.Run(() => BrowseLoopAsync(_cts.Token), CancellationToken.None);
@@ -1312,9 +1468,484 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
             try { cts.Cancel(); } catch { /* ignore */ }
             cts.Dispose();
         }
+
+        lock (_scanLock)
+        {
+            if (_activeScanCts is not null)
+            {
+                try { _activeScanCts.Cancel(); } catch { /* ignore */ }
+                _activeScanCts = null;
+            }
+            Interlocked.Increment(ref _scanGeneration);
+            _isScanning = false;
+            _scanStatusText = null;
+        }
     }
 
     public void Dispose() => Stop();
+
+    /// <summary>
+    /// Reloads `~/.ssh/config`, triggers an immediate mDNS query burst, and runs bounded on-demand TCP `22`/`7483`
+    /// probing across ARP/mDNS candidates (and local `/24` subnets only when <paramref name="fullSubnetScan"/> is true).
+    /// </summary>
+    public async Task RefreshDiscoveryAsync(bool fullSubnetScan = false, CancellationToken ct = default)
+    {
+        long myGen;
+        CancellationTokenSource? priorCts;
+        CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        lock (_scanLock)
+        {
+            priorCts = _activeScanCts;
+            _activeScanCts = linkedCts;
+            myGen = Interlocked.Increment(ref _scanGeneration);
+            _isScanning = true;
+            _scanStatusText = fullSubnetScan ? "Scanning local network..." : "Checking nearby devices...";
+        }
+
+        // Cancel any prior in-flight scan without disposing it; each call disposes its own CTS after its workers settle
+        if (priorCts is not null)
+        {
+            try { priorCts.Cancel(); } catch { /* ignore */ }
+        }
+
+        CancellationToken scanCt = linkedCts.Token;
+        List<Task>? probeTasks = null;
+
+        try
+        {
+            // Layer 1: Reload ~/.ssh/config immediately (0ms, zero network traffic)
+            ReloadSshConfig();
+            Interlocked.Exchange(ref _queryNowRequested, 1);
+            RaiseChanged();
+
+            // Layer 3: Build deduplicated probe targets
+            var localIps = GetLocalIpv4AddressSet();
+            var targets = new Dictionary<string, (string Host, int SshPort, int AgentPort, string? NameHint)>(StringComparer.OrdinalIgnoreCase);
+
+            void AddTarget(string host, int sshPort, int agentPort, string? nameHint)
+            {
+                if (string.IsNullOrWhiteSpace(host)) return;
+                string trimmed = host.Trim();
+                if (localIps.Contains(trimmed)) return;
+                string key = $"{trimmed}:{sshPort}:{agentPort}";
+                if (!targets.TryGetValue(key, out var existing))
+                {
+                    targets[key] = (trimmed, sshPort, agentPort, nameHint);
+                }
+                else if (string.IsNullOrWhiteSpace(existing.NameHint) && !string.IsNullOrWhiteSpace(nameHint))
+                {
+                    targets[key] = (trimmed, sshPort, agentPort, nameHint);
+                }
+            }
+
+            foreach (DiscoveredLanHost cfgHost in _sshConfigHosts)
+            {
+                AddTarget(cfgHost.Host, cfgHost.SshPort, TesselWireConstants.DefaultPort, cfgHost.Hostname);
+            }
+
+            DateTimeOffset wsCutoff = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(5);
+            foreach (var ws in _workstationCandidates)
+            {
+                if (ws.Value.LastSeenUtc >= wsCutoff)
+                {
+                    AddTarget(ws.Key, 22, TesselWireConstants.DefaultPort, ws.Value.Hostname);
+                }
+            }
+
+            if (_enableArpLookup)
+            {
+                IReadOnlyList<string> arpIps = await ReadArpNeighborsAsync(scanCt).ConfigureAwait(false);
+                foreach (string ip in arpIps)
+                {
+                    string? wsName = _workstationCandidates.TryGetValue(ip, out var ws) ? ws.Hostname : null;
+                    AddTarget(ip, 22, TesselWireConstants.DefaultPort, wsName);
+                }
+            }
+
+            if (fullSubnetScan)
+            {
+                foreach ((IPAddress Address, IPAddress Mask) nic in GetActiveLanIpv4Interfaces())
+                {
+                    foreach (string ip in LanSubnetEnumerator.EnumerateScanTargets(nic.Address.ToString(), nic.Mask.ToString(), maxHosts: 254))
+                    {
+                        string? wsName = _workstationCandidates.TryGetValue(ip, out var ws) ? ws.Hostname : null;
+                        AddTarget(ip, 22, TesselWireConstants.DefaultPort, wsName);
+                    }
+                }
+            }
+
+            if (_extraCandidatesProvider is not null)
+            {
+                IReadOnlyList<(string Host, int SshPort, int AgentPort, string? NameHint)> extras =
+                    await _extraCandidatesProvider(scanCt).ConfigureAwait(false);
+                foreach (var ex in extras)
+                {
+                    if (!string.IsNullOrWhiteSpace(ex.Host))
+                    {
+                        string key = $"{ex.Host.Trim()}:{ex.SshPort}:{ex.AgentPort}";
+                        targets[key] = (ex.Host.Trim(), ex.SshPort, ex.AgentPort, ex.NameHint);
+                    }
+                }
+            }
+
+            if (targets.Count == 0 || scanCt.IsCancellationRequested)
+            {
+                return;
+            }
+
+            // Probe all candidates concurrently with strict concurrency cap
+            using var sem = new SemaphoreSlim(MaxProbeConcurrency, MaxProbeConcurrency);
+            probeTasks = new List<Task>(targets.Count);
+            foreach (var target in targets.Values)
+            {
+                probeTasks.Add(Task.Run(async () =>
+                {
+                    bool acquired = false;
+                    try
+                    {
+                        await sem.WaitAsync(scanCt).ConfigureAwait(false);
+                        acquired = true;
+                        await ProbeCandidateAsync(target.Host, target.SshPort, target.AgentPort, target.NameHint, scanCt).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // Cancelled cleanly by a newer scan or shutdown
+                    }
+                    finally
+                    {
+                        if (acquired) sem.Release();
+                    }
+                }, CancellationToken.None));
+            }
+
+            await Task.WhenAll(probeTasks).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled cleanly by a newer scan or shutdown
+        }
+        catch
+        {
+            // Non-fatal: degrade silently if OS network probing is restricted
+        }
+        finally
+        {
+            if (probeTasks is not null)
+            {
+                try { await Task.WhenAll(probeTasks).ConfigureAwait(false); } catch { /* ignore */ }
+            }
+
+            bool shouldNotify = false;
+            lock (_scanLock)
+            {
+                if (ReferenceEquals(_activeScanCts, linkedCts))
+                {
+                    _activeScanCts = null;
+                }
+                if (Interlocked.Read(ref _scanGeneration) == myGen)
+                {
+                    _isScanning = false;
+                    _scanStatusText = null;
+                    shouldNotify = true;
+                }
+            }
+
+            linkedCts.Dispose();
+
+            if (shouldNotify)
+            {
+                RaiseChanged();
+            }
+        }
+    }
+
+    private void ReloadSshConfig()
+    {
+        try
+        {
+            if (!File.Exists(_sshConfigPath))
+            {
+                _sshConfigHosts = Array.Empty<DiscoveredLanHost>();
+                return;
+            }
+
+            string content = File.ReadAllText(_sshConfigPath);
+            IReadOnlyList<SshConfigEntry> parsed = SshConfigParser.Parse(content);
+            _sshConfigHosts = parsed
+                .Select(e => new DiscoveredLanHost(
+                    Hostname: e.DisplayName,
+                    Host: e.Host,
+                    SshPort: e.Port,
+                    OsHint: "SSH",
+                    SshUsername: e.Username,
+                    Source: "SSH Config",
+                    Aliases: e.Aliases))
+                .ToArray();
+        }
+        catch
+        {
+            // Missing or unreadable ~/.ssh/config is non-fatal
+        }
+    }
+
+    private async Task ProbeCandidateAsync(string host, int sshPort, int agentPort, string? nameHint, CancellationToken ct)
+    {
+        bool changed = false;
+
+        if (sshPort is >= 1 and <= 65535)
+        {
+            string? osHint = await ProbeSshBannerAsync(host, sshPort, ct).ConfigureAwait(false);
+            if (osHint is not null)
+            {
+                string displayName = !string.IsNullOrWhiteSpace(nameHint) ? nameHint : host;
+                var lanHost = new DiscoveredLanHost(
+                    Hostname: displayName,
+                    Host: host,
+                    SshPort: sshPort,
+                    OsHint: osHint,
+                    SshUsername: null,
+                    Source: "LAN",
+                    Aliases: !string.IsNullOrWhiteSpace(nameHint) ? [nameHint] : null);
+                _probedLanHosts[$"{host}:{sshPort}"] = (lanHost, DateTimeOffset.UtcNow);
+                changed = true;
+            }
+        }
+
+        if (agentPort is >= 1 and <= 65535 && !HasFreshMdnsAgent(host, agentPort))
+        {
+            DiscoveredAgent? agent = await ProbeTesselAgentAsync(host, agentPort, ct).ConfigureAwait(false);
+            if (agent is not null)
+            {
+                _probedAgents[$"{host}:{agentPort}"] = (agent, DateTimeOffset.UtcNow);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RaiseChanged();
+        }
+    }
+
+    private bool HasFreshMdnsAgent(string host, int port)
+    {
+        DateTimeOffset cutoff = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(3);
+        foreach (var entry in _mdnsAgents.Values)
+        {
+            if (entry.LastSeenUtc >= cutoff &&
+                entry.Agent.Port == port &&
+                string.Equals(entry.Agent.Host, host, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Opens a read-only TCP connection to the SSH port, reads at most 256 bytes of the initial unauthenticated
+    /// `SSH-2.0-...` banner, closes immediately, and returns the inferred OS hint (`null` if unreachable or non-SSH).
+    /// </summary>
+    private static async Task<string?> ProbeSshBannerAsync(string host, int port, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return null;
+
+        using var tcp = new TcpClient();
+        try
+        {
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(ConnectTimeoutMs);
+            await tcp.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+
+        // Read the 1-line unauthenticated server identification string (<= 256 bytes)
+        try
+        {
+            NetworkStream stream = tcp.GetStream();
+            byte[] buf = new byte[256];
+            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            readCts.CancelAfter(BannerReadTimeoutMs);
+
+            int total = 0;
+            while (total < buf.Length)
+            {
+                int n = await stream.ReadAsync(buf.AsMemory(total, buf.Length - total), readCts.Token).ConfigureAwait(false);
+                if (n == 0) break;
+                total += n;
+                if (Array.IndexOf(buf, (byte)'\n', 0, total) >= 0) break;
+            }
+
+            if (total > 0)
+            {
+                string line = Encoding.ASCII.GetString(buf, 0, total).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
+                if (!line.StartsWith("SSH-", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                return SshBannerClassifier.ClassifyOsHint(line);
+            }
+
+            // TCP connected cleanly on standard SSH port but banner timed out slowly -> surface as generic SSH
+            return "SSH";
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return "SSH";
+        }
+        catch
+        {
+            return "SSH";
+        }
+    }
+
+    /// <summary>
+    /// Performs a read-only TCP + unauthenticated TLS leaf inspection on port `7483` to detect running
+    /// Tessel agents even when LAN mDNS is blocked, requiring `CN=Tessel Agent (&lt;hostname&gt;)` to prevent false positives.
+    /// </summary>
+    private static async Task<DiscoveredAgent?> ProbeTesselAgentAsync(string host, int port, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return null;
+
+        using var tcp = new TcpClient();
+        try
+        {
+            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            connectCts.CancelAfter(ConnectTimeoutMs);
+            await tcp.ConnectAsync(host, port, connectCts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
+        }
+
+        try
+        {
+            using var tlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            tlsCts.CancelAfter(TlsProbeTimeoutMs);
+
+            string? observedSubject = null;
+            string? observedFpPrefix = null;
+
+            await using var ssl = new SslStream(
+                tcp.GetStream(),
+                leaveInnerStreamOpen: false,
+                (_, cert, _, _) =>
+                {
+                    if (cert is null) return false;
+                    observedSubject = cert.Subject;
+                    byte[] sha = SHA256.HashData(cert.GetRawCertData());
+                    string fp = RemoteEndpointHelpers.FormatFingerprintSha256(sha);
+                    observedFpPrefix = new string(fp.Where(c => c != ':').Take(16).ToArray());
+                    return true;
+                });
+
+            var opts = new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                EnabledSslProtocols = SslProtocols.Tls13 | SslProtocols.Tls12,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+            };
+            await ssl.AuthenticateAsClientAsync(opts, tlsCts.Token).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(observedFpPrefix) ||
+                !NetworkDiscoveryHelpers.TryExtractTesselAgentSubjectHostname(observedSubject, out string agentHost))
+            {
+                return null;
+            }
+
+            return new DiscoveredAgent(
+                AgentId: $"probed-{observedFpPrefix.ToLowerInvariant()}",
+                DisplayName: agentHost,
+                Host: host,
+                Port: port,
+                OsKind: "remote",
+                FingerprintPrefix: observedFpPrefix);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> ReadArpNeighborsAsync(CancellationToken ct)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = OperatingSystem.IsWindows() ? "arp" : "/usr/sbin/arp",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add(OperatingSystem.IsWindows() ? "-a" : "-an");
+
+            using var proc = new Process { StartInfo = psi };
+            proc.Start();
+            Task<string> outTask = proc.StandardOutput.ReadToEndAsync(ct);
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            string output = await outTask.ConfigureAwait(false);
+            return ArpTableParser.ParseIpv4Neighbors(output);
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static List<(IPAddress Address, IPAddress Mask)> GetActiveLanIpv4Interfaces()
+    {
+        var results = new List<(IPAddress, IPAddress)>();
+        try
+        {
+            foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up ||
+                    nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                {
+                    continue;
+                }
+
+                IPInterfaceProperties props = nic.GetIPProperties();
+                foreach (UnicastIPAddressInformation uni in props.UnicastAddresses)
+                {
+                    if (uni.Address.AddressFamily != AddressFamily.InterNetwork || uni.IPv4Mask is null)
+                    {
+                        continue;
+                    }
+
+                    byte[] b = uni.Address.GetAddressBytes();
+                    if (b.Length == 4 && NetworkDiscoveryHelpers.IsRoutableLanUnicastIpv4(b[0], b[1], b[3]))
+                    {
+                        results.Add((uni.Address, uni.IPv4Mask));
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore interface enumeration failures
+        }
+        return results;
+    }
+
+    private static HashSet<string> GetLocalIpv4AddressSet()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "127.0.0.1", "localhost" };
+        foreach ((IPAddress Address, _) in GetActiveLanIpv4Interfaces())
+        {
+            set.Add(Address.ToString());
+        }
+        return set;
+    }
 
     private async Task BrowseLoopAsync(CancellationToken ct)
     {
@@ -1323,42 +1954,75 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
             using var udp = new UdpClient();
             udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
             udp.Client.Bind(new IPEndPoint(IPAddress.Any, MdnsPacketHelper.MulticastPort));
-            udp.JoinMulticastGroup(MdnsPacketHelper.MulticastAddress);
 
-            byte[] tesselQuery = MdnsPacketHelper.BuildQueryPacket();
-            byte[] sshQuery = MdnsPacketHelper.BuildSshQueryPacket();
+            // Join multicast on every active LAN IPv4 interface so multi-homed hosts don't miss LAN traffic
+            var activeNics = GetActiveLanIpv4Interfaces();
+            int joinedCount = 0;
+            foreach ((IPAddress addr, _) in activeNics)
+            {
+                try
+                {
+                    udp.JoinMulticastGroup(MdnsPacketHelper.MulticastAddress, addr);
+                    joinedCount++;
+                }
+                catch
+                {
+                    // Per-NIC multicast join may fail on virtual/VPN adapters; continue to remaining NICs
+                }
+            }
+
+            if (joinedCount == 0)
+            {
+                udp.JoinMulticastGroup(MdnsPacketHelper.MulticastAddress);
+            }
+
+            byte[][] queries =
+            [
+                MdnsPacketHelper.BuildQueryPacket(),
+                MdnsPacketHelper.BuildSshQueryPacket(),
+                MdnsPacketHelper.BuildSftpSshQueryPacket(),
+                MdnsPacketHelper.BuildWorkstationQueryPacket()
+            ];
             var mcastEndpoint = new IPEndPoint(MdnsPacketHelper.MulticastAddress, MdnsPacketHelper.MulticastPort);
-            await udp.SendAsync(tesselQuery, mcastEndpoint, ct).ConfigureAwait(false);
-            await udp.SendAsync(sshQuery, mcastEndpoint, ct).ConfigureAwait(false);
 
+            await SendQueriesAcrossInterfacesAsync(udp, activeNics, queries, mcastEndpoint, ct).ConfigureAwait(false);
             DateTimeOffset lastQuery = DateTimeOffset.UtcNow;
+
             while (!ct.IsCancellationRequested)
             {
+                // Re-query on decoupled wall-clock schedule or explicit refresh signal (never starved by chatty LANs)
+                if (Interlocked.Exchange(ref _queryNowRequested, 0) != 0 ||
+                    DateTimeOffset.UtcNow - lastQuery > TimeSpan.FromSeconds(20))
+                {
+                    activeNics = GetActiveLanIpv4Interfaces();
+                    await SendQueriesAcrossInterfacesAsync(udp, activeNics, queries, mcastEndpoint, ct).ConfigureAwait(false);
+                    lastQuery = DateTimeOffset.UtcNow;
+                }
+
                 using var recvCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                recvCts.CancelAfter(TimeSpan.FromSeconds(5));
+                recvCts.CancelAfter(TimeSpan.FromSeconds(1));
                 try
                 {
                     UdpReceiveResult res = await udp.ReceiveAsync(recvCts.Token).ConfigureAwait(false);
                     DiscoveredAgent? agent = MdnsPacketHelper.TryParseAnnouncement(res.Buffer, res.RemoteEndPoint.Address);
                     if (agent is not null)
                     {
-                        _agents[agent.AgentId] = (agent, DateTimeOffset.UtcNow);
-                        DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
+                        _mdnsAgents[agent.AgentId] = (agent, DateTimeOffset.UtcNow);
+                        RaiseChanged();
                     }
                     else if (MdnsPacketHelper.TryParseSshAnnouncement(res.Buffer, res.RemoteEndPoint.Address) is DiscoveredLanHost lanHost)
                     {
-                        _lanHosts[$"{lanHost.Host}:{lanHost.SshPort}"] = (lanHost, DateTimeOffset.UtcNow);
-                        DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
+                        _mdnsLanHosts[$"{lanHost.Host}:{lanHost.SshPort}"] = (lanHost, DateTimeOffset.UtcNow);
+                        RaiseChanged();
+                    }
+                    else if (MdnsPacketHelper.TryParseWorkstationAnnouncement(res.Buffer, res.RemoteEndPoint.Address) is (string wsName, string wsIp))
+                    {
+                        _workstationCandidates[wsIp] = (wsName, DateTimeOffset.UtcNow);
                     }
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    if (DateTimeOffset.UtcNow - lastQuery > TimeSpan.FromSeconds(20))
-                    {
-                        await udp.SendAsync(tesselQuery, mcastEndpoint, ct).ConfigureAwait(false);
-                        await udp.SendAsync(sshQuery, mcastEndpoint, ct).ConfigureAwait(false);
-                        lastQuery = DateTimeOffset.UtcNow;
-                    }
+                    // Normal 1s poll interval for decoupled timer/signal check
                 }
             }
         }
@@ -1367,6 +2031,41 @@ public sealed class UdpMdnsDiscoveryService : IDeviceDiscoveryService
             // Non-fatal: LAN mDNS may be blocked on corporate or virtualized networks
         }
     }
+
+    private static async Task SendQueriesAcrossInterfacesAsync(
+        UdpClient udp,
+        IReadOnlyList<(IPAddress Address, IPAddress Mask)> activeNics,
+        byte[][] queries,
+        IPEndPoint mcastEndpoint,
+        CancellationToken ct)
+    {
+        if (activeNics.Count == 0)
+        {
+            foreach (byte[] q in queries)
+            {
+                try { await udp.SendAsync(q, mcastEndpoint, ct).ConfigureAwait(false); } catch { /* ignore */ }
+            }
+            return;
+        }
+
+        foreach ((IPAddress addr, _) in activeNics)
+        {
+            try
+            {
+                udp.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, addr.GetAddressBytes());
+                foreach (byte[] q in queries)
+                {
+                    await udp.SendAsync(q, mcastEndpoint, ct).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // Per-NIC send failure is non-fatal
+            }
+        }
+    }
+
+    private void RaiseChanged() => DiscoveredAgentsChanged?.Invoke(this, EventArgs.Empty);
 }
 
 /// <summary>

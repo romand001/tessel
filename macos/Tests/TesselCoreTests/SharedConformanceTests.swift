@@ -960,6 +960,98 @@ final class SharedConformanceTests: XCTestCase {
         }
     }
 
+    func testConformanceNetworkDiscovery() throws {
+        let root = try Self.loadJSON("conformance-tests", "network-discovery.json")
+
+        for tc in root["sshConfigCases"] as! [[String: Any]] {
+            let actual = SshConfigParser.parse(tc["content"] as? String)
+            let expectedArr = tc["expected"] as! [[String: Any]]
+            XCTAssertEqual(actual.count, expectedArr.count)
+            for (item, exp) in zip(actual, expectedArr) {
+                XCTAssertEqual(item.displayName, exp["displayName"] as? String)
+                XCTAssertEqual(item.host, exp["host"] as? String)
+                XCTAssertEqual(item.username, exp["username"] as? String)
+                XCTAssertEqual(item.port, exp["port"] as? Int)
+                XCTAssertEqual(item.aliases, exp["aliases"] as! [String])
+            }
+        }
+
+        for tc in root["sshBannerCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                SshBannerClassifier.classifyOsHint(tc["banner"] as? String),
+                tc["expectedOsHint"] as! String
+            )
+        }
+
+        for tc in root["arpTableCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                ArpTableParser.parseIpv4Neighbors(tc["output"] as? String),
+                tc["expectedIps"] as! [String]
+            )
+        }
+
+        for tc in root["subnetEnumerationCases"] as! [[String: Any]] {
+            let targets = LanSubnetEnumerator.enumerateScanTargets(
+                localIpv4: tc["localIp"] as? String,
+                subnetMask: tc["subnetMask"] as? String,
+                maxHosts: tc["maxHosts"] as! Int
+            )
+            let expectedCount = tc["expectedCount"] as! Int
+            XCTAssertEqual(targets.count, expectedCount)
+            if expectedCount > 0 {
+                XCTAssertEqual(targets.first, tc["expectedFirst"] as? String)
+                XCTAssertEqual(targets.last, tc["expectedLast"] as? String)
+                for excluded in tc["mustNotContain"] as! [String] {
+                    XCTAssertFalse(targets.contains(excluded))
+                }
+            }
+        }
+
+        for tc in root["manualSshTargetCases"] as! [[String: Any]] {
+            let parsed = NetworkDiscoveryHelpers.parseManualSshTarget(tc["input"] as? String)
+            let expectedValid = tc["valid"] as! Bool
+            XCTAssertEqual(parsed != nil, expectedValid)
+            if let p = parsed {
+                XCTAssertEqual(p.host, tc["host"] as? String)
+                XCTAssertEqual(p.username, tc["username"] as? String)
+                XCTAssertEqual(p.sshPort, tc["sshPort"] as? Int)
+            }
+        }
+
+        for tc in root["workstationNameCases"] as! [[String: Any]] {
+            XCTAssertEqual(
+                NetworkDiscoveryHelpers.cleanWorkstationName(tc["input"] as? String),
+                tc["expected"] as! String
+            )
+        }
+
+        for tc in root["hostMergeCases"] as! [[String: Any]] {
+            let inputs = (tc["inputs"] as! [[String: Any]]).map { d in
+                DiscoveredLanHost(
+                    hostname: d["hostname"] as! String,
+                    host: d["host"] as! String,
+                    sshPort: d["sshPort"] as! Int,
+                    osHint: d["osHint"] as! String,
+                    sshUsername: d["sshUsername"] as? String,
+                    source: d["source"] as! String,
+                    aliases: d["aliases"] as! [String]
+                )
+            }
+            let merged = LanHostMerger.merge(inputs)
+            let expectedArr = tc["expected"] as! [[String: Any]]
+            XCTAssertEqual(merged.count, expectedArr.count)
+            for (item, exp) in zip(merged, expectedArr) {
+                XCTAssertEqual(item.hostname, exp["hostname"] as? String)
+                XCTAssertEqual(item.host, exp["host"] as? String)
+                XCTAssertEqual(item.sshPort, exp["sshPort"] as? Int)
+                XCTAssertEqual(item.osHint, exp["osHint"] as? String)
+                XCTAssertEqual(item.sshUsername, exp["sshUsername"] as? String)
+                XCTAssertEqual(item.source, exp["source"] as? String)
+                XCTAssertEqual(item.aliases, exp["aliases"] as! [String])
+            }
+        }
+    }
+
     private func assertOptionalDoubleArrayEqual(_ a: [Double?], _ b: [Double?]) {
         XCTAssertEqual(a.count, b.count)
         for (lhs, rhs) in zip(a, b) {

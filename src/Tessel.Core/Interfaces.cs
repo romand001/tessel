@@ -72,13 +72,17 @@ public sealed record DiscoveredAgent(
     string FingerprintPrefix);
 
 /// <summary>
-/// Bare LAN host discovered via `_ssh._tcp.local.` eligible for one-click SSH agent installation.
+/// Bare network host discovered via `~/.ssh/config`, mDNS (`_ssh._tcp`, `_sftp-ssh._tcp`, `_workstation._tcp`),
+/// or on-demand LAN probing eligible for one-click SSH agent installation.
 /// </summary>
 public sealed record DiscoveredLanHost(
     string Hostname,
     string Host,
     int SshPort = 22,
-    string OsHint = "SSH");
+    string OsHint = "SSH",
+    string? SshUsername = null,
+    string Source = "mDNS",
+    IReadOnlyList<string>? Aliases = null);
 
 /// <summary>
 /// Result of probing a remote agent's TLS leaf certificate prior to TOFU pairing approval.
@@ -100,15 +104,19 @@ public interface ICredentialStore
 }
 
 /// <summary>
-/// Discovers Tessel headless agents advertising _tessel._tcp and SSH-capable LAN hosts advertising _ssh._tcp.
+/// Discovers Tessel headless agents advertising _tessel._tcp and SSH-capable hosts via ~/.ssh/config,
+/// broadened mDNS, and on-demand ARP/subnet probing.
 /// </summary>
 public interface IDeviceDiscoveryService : IDisposable
 {
     IReadOnlyList<DiscoveredAgent> DiscoveredAgents { get; }
     IReadOnlyList<DiscoveredLanHost> DiscoveredLanHosts => Array.Empty<DiscoveredLanHost>();
+    bool IsScanning => false;
+    string? ScanStatusText => null;
     event EventHandler? DiscoveredAgentsChanged;
     void Start();
     void Stop();
+    Task RefreshDiscoveryAsync(bool fullSubnetScan = false, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>

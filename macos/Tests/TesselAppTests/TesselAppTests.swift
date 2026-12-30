@@ -790,4 +790,107 @@ final class TesselAppTests: XCTestCase {
 
         workspace.stopAll()
     }
+
+    @MainActor
+    func testLayeredNetworkDiscoveryAndScanLanWorkflow() async throws {
+        final class RecordingDiscovery: DeviceDiscoveryProviding {
+            var discoveredAgents: [DiscoveredAgent] = []
+            var discoveredLanHosts: [DiscoveredLanHost] = []
+            var isScanning: Bool = false
+            var scanStatusText: String? = nil
+            var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)?
+            var refreshCalls: [Bool] = []
+
+            func start() {}
+            func stop() {}
+
+            func refreshDiscovery(fullSubnetScan: Bool) async {
+                refreshCalls.append(fullSubnetScan)
+                isScanning = true
+                scanStatusText = fullSubnetScan ? "Scanning local network..." : "Checking nearby devices..."
+                onDiscoveredAgentsChanged?(discoveredAgents)
+                if fullSubnetScan {
+                    discoveredLanHosts.append(DiscoveredLanHost(
+                        hostname: "192.168.2.225", host: "192.168.2.225", sshPort: 22, osHint: "LINUX", sshUsername: nil, source: "LAN"
+                    ))
+                }
+                isScanning = false
+                scanStatusText = nil
+                onDiscoveredAgentsChanged?(discoveredAgents)
+            }
+        }
+
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let settings = InMemorySettingsStore(initial: AppSettings(windowWidth: 1200, windowHeight: 800))
+        let discovery = RecordingDiscovery()
+        discovery.discoveredLanHosts = [
+            DiscoveredLanHost(hostname: "pve", host: "192.168.2.50", sshPort: 2222, osHint: "LINUX", sshUsername: "root", source: "SSH Config • LAN", aliases: ["pve", "proxmox", "192.168.2.50"]),
+            DiscoveredLanHost(hostname: "compute.local", host: "192.168.2.228", sshPort: 22, osHint: "LINUX", sshUsername: nil, source: "LAN", aliases: ["compute.local", "voice-gpu"])
+        ]
+
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settings,
+            autoStartPolling: false
+        )
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settings,
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: discovery,
+            clientFactory: StubFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false
+        )
+
+        // 1. Opening Cmd+N triggers fast discovery refresh
+        workspace.openDeviceSelector()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(discovery.refreshCalls.contains(false))
+        XCTAssertFalse(discovery.refreshCalls.contains(true))
+
+        // 2. Alias search finds pve and pre-fills root + port 2222
+        workspace.deviceSelector.searchQuery = "proxmox"
+        let pve = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.kind == .discoveredLanSsh }))
+        XCTAssertEqual(pve.displayName, "pve")
+        await workspace.activateDeviceSelectorItem(pve)
+        XCTAssertEqual(workspace.deviceSelector.deployHost, "192.168.2.50")
+        XCTAssertEqual(workspace.deviceSelector.deployUsername, "root")
+        XCTAssertEqual(workspace.deviceSelector.deploySshPortText, "2222")
+
+        // 3. Reset deployUsername when opening deploy for host without sshUsername
+        workspace.deviceSelector.cancelDeployStep()
+        workspace.deviceSelector.searchQuery = "voice-gpu"
+        let compute = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.kind == .discoveredLanSsh }))
+        await workspace.activateDeviceSelectorItem(compute)
+        XCTAssertEqual(workspace.deviceSelector.deployUsername, NSUserName())
+        workspace.deviceSelector.cancelDeployStep()
+
+        // 4. Bare alias and user@host:port manual SSH install rows
+        workspace.deviceSelector.searchQuery = "homelab"
+        XCTAssertNotNil(workspace.deviceSelector.filteredItems.first(where: { $0.kind == .manualSshInstall && $0.host == "homelab" }))
+
+        workspace.deviceSelector.searchQuery = "admin@nas:2200"
+        let customSsh = try XCTUnwrap(workspace.deviceSelector.filteredItems.first(where: { $0.kind == .manualSshInstall }))
+        await workspace.activateDeviceSelectorItem(customSsh)
+        XCTAssertEqual(workspace.deviceSelector.deployHost, "nas")
+        XCTAssertEqual(workspace.deviceSelector.deployUsername, "admin")
+        XCTAssertEqual(workspace.deviceSelector.deploySshPortText, "2200")
+        workspace.deviceSelector.cancelDeployStep()
+
+        // 5. Explicit scanLan triggers fullSubnetScan=true
+        workspace.deviceSelector.searchQuery = ""
+        await workspace.scanLan()
+        XCTAssertTrue(discovery.refreshCalls.contains(true))
+        XCTAssertTrue(workspace.deviceSelector.filteredItems.contains(where: { $0.host == "192.168.2.225" }))
+
+        // 6. Alias-aware suppression hides redundant INSTALL rows once a discovered agent matches an alias
+        discovery.discoveredAgents = [DiscoveredAgent(agentId: "pve-agent", displayName: "proxmox", host: "10.99.0.50", port: 7483, osKind: "linux", fingerprintPrefix: "AABBCCDDEEFF0011")]
+        discovery.onDiscoveredAgentsChanged?(discovery.discoveredAgents)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(workspace.deviceSelector.filteredItems.contains(where: { $0.kind == .discoveredLanSsh && $0.displayName == "pve" }))
+
+        workspace.stopAll()
+    }
 }

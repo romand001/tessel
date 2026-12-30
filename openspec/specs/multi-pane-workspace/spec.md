@@ -44,7 +44,7 @@ Both Windows and macOS Tessel apps MUST keep `Ctrl+T`/`Cmd+T` for Always-on-Top 
 - **THEN** physical keyCode matching (`24`/`69` and `27`/`78`) resizes the focused pane reliably and `Ctrl`-prefixed global shortcuts invoke the same workspace actions as `Cmd`
 
 ### Requirement: Searchable Device Selector (`Ctrl+N` / `Cmd+N`) and Inline Pairing Modal
-Pressing `Ctrl+N` (Windows) or `Cmd+N` (macOS) MUST open a `Ctrl+P`-style searchable Device Selector overlay listing `This Device (Local)`, saved remote devices (deduplicated against LAN discoveries), discovered LAN agents, and synthetic manual `host[:port]` entries, supporting `Shift+Enter` axis inversion, backdrop-click dismissal, two-step `Esc`/`Ctrl+W`/`Cmd+W` cancellation from inline TOFU pairing, and inline SHA-256 fingerprint verification and token entry.
+Pressing `Ctrl+N` / `Cmd+N` MUST open a searchable Device Selector listing Local, saved remotes, discovered agents, merged SSH-installable hosts (`~/.ssh/config`, mDNS, on-demand LAN probes), and manual `host[:port]` or bare-alias SSH install entries, MUST trigger fast discovery on open with an explicit `Scan LAN` button and scan status, and MUST support `Shift+Enter`, backdrop/two-step dismissal, and inline TOFU pairing.
 
 #### Scenario: User types a manual Tailscale/LAN host in Ctrl+N and pairs inline
 - **WHEN** the user opens `Ctrl+N` / `Cmd+N`, types `"100.64.1.12"` (or `"nas.local:7483"`), presses `Enter` (or `Shift+Enter` to invert the split axis), verifies the displayed SHA-256 certificate fingerprint, enters the agent's pairing token, and confirms
@@ -53,6 +53,10 @@ Pressing `Ctrl+N` (Windows) or `Cmd+N` (macOS) MUST open a `Ctrl+P`-style search
 #### Scenario: User cancels inline pairing before closing Device Selector
 - **WHEN** the Device Selector is in inline pairing mode and the user presses `Esc` or `Ctrl+W`/`Cmd+W` (or clicks Cancel)
 - **THEN** the first dismissal cancels pairing and returns focus to the searchable device list, and a second `Esc`/`Ctrl+W`/`Cmd+W` (or clicking the backdrop scrim) closes the Device Selector modal
+
+#### Scenario: User opens Device Selector and sees SSH config and nearby LAN hosts or clicks Scan LAN
+- **WHEN** the user opens `Ctrl+N` / `Cmd+N` with `~/.ssh/config` hosts or nearby SSH-reachable LAN machines (or clicks `Scan LAN`, or types a bare alias like `"pve"` or `"admin@nas:2222"`)
+- **THEN** Tessel triggers a fast non-blocking neighbor/config discovery refresh on open, merges SSH config aliases/usernames/ports with probed LAN OS tags into deduplicated `INSTALL` rows that pre-fill `SSH USER` and `SSH PORT` when activated, runs a bounded `/24` subnet sweep only when `Scan LAN` is clicked while showing scanning status, and offers a manual SSH install row for bare aliases or `user@host[:port]` inputs without altering `host[:port]` endpoint parsing
 
 ### Requirement: Workspace Persistence, Disconnected Resilience, and Permanent Auth/Pin Errors
 Tessel MUST persist saved remote device metadata (storing tokens in OS credential stores rather than plaintext JSON) and split-pane layout across restarts. Transient remote disconnects MUST keep the pane open at dimmed (`0.45`) opacity with a `RECONNECTING` badge and exponential backoff, while permanent failures (`AUTH FAILED`, `CERT MISMATCH`, or missing stored token) MUST halt automatic retries and display the specific error badge.
