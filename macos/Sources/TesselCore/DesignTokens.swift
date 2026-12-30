@@ -34,6 +34,17 @@ public enum ObsidianDesignTokens {
     public static let brushUnknownAlphaHex = "20"
     public static let brushSeverityAlphaHex = "28"
 
+    // Interactive control geometry tokens (synchronized with shared/design-tokens.json controls)
+    public static let toggleSwitchTrackWidth: Double = 34.0
+    public static let toggleSwitchTrackHeight: Double = 18.0
+    public static let toggleSwitchTrackCornerRadius: Double = 9.0
+    public static let toggleSwitchThumbDiameter: Double = 12.0
+    public static let toggleSwitchThumbInset: Double = 2.0
+    public static let toggleChipCornerRadius: Double = 5.0
+    public static let toggleChipIndicatorDiameter: Double = 6.0
+    public static let settingsGroupCornerRadius: Double = 6.0
+    public static let settingsRowCornerRadius: Double = 5.0
+
     /// Adaptive card padding [left, top, right, bottom] matching TileDensityToPaddingConverter.
     public static func cardPadding(tier: TileDensityTier, disposition: PackingDisposition) -> (Double, Double, Double, Double) {
         if disposition == .miniStrip { return (6, 3, 6, 3) }

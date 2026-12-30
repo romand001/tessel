@@ -1,6 +1,114 @@
 import SwiftUI
 import TesselCore
 
+/// Modern Obsidian pill toggle switch style synchronized with `shared/design-tokens.json` (`controls.toggleSwitch`).
+public struct ObsidianToggleSwitchStyle: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        ObsidianToggleSwitchRowBody(configuration: configuration)
+    }
+}
+
+private struct ObsidianToggleSwitchRowBody: View {
+    let configuration: ToggleStyleConfiguration
+    @ObservedObject private var theme = ThemeManager.shared
+    @State private var isHovered = false
+
+    private var trackWidth: CGFloat { CGFloat(ObsidianDesignTokens.toggleSwitchTrackWidth) }
+    private var trackHeight: CGFloat { CGFloat(ObsidianDesignTokens.toggleSwitchTrackHeight) }
+    private var trackRadius: CGFloat { CGFloat(ObsidianDesignTokens.toggleSwitchTrackCornerRadius) }
+    private var thumbDiameter: CGFloat { CGFloat(ObsidianDesignTokens.toggleSwitchThumbDiameter) }
+    private var thumbInset: CGFloat { CGFloat(ObsidianDesignTokens.toggleSwitchThumbInset) }
+    private var rowRadius: CGFloat { CGFloat(ObsidianDesignTokens.settingsRowCornerRadius) }
+
+    var body: some View {
+        let _ = theme.revision
+        let isOn = configuration.isOn
+        let travel = trackWidth - 2.0 - (thumbInset * 2.0) - thumbDiameter
+
+        Button(action: {
+            withAnimation(.easeOut(duration: 0.14)) {
+                configuration.isOn.toggle()
+            }
+        }) {
+            HStack(spacing: 14) {
+                configuration.label
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: trackRadius, style: .continuous)
+                        .fill(isOn ? ObsidianTheme.severityNominal : ObsidianTheme.canvas)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: trackRadius, style: .continuous)
+                                .stroke(isOn ? ObsidianTheme.severityNominal : ObsidianTheme.activeBorder, lineWidth: 1)
+                        )
+                        .frame(width: trackWidth, height: trackHeight)
+
+                    Circle()
+                        .fill(isOn ? ObsidianTheme.cardSurface : (isHovered ? ObsidianTheme.secondaryText : ObsidianTheme.mutedText))
+                        .frame(width: thumbDiameter, height: thumbDiameter)
+                        .offset(x: 1.0 + thumbInset + (isOn ? travel : 0.0))
+                }
+                .animation(.easeOut(duration: 0.14), value: isOn)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(isHovered ? ObsidianTheme.elevatedSurface : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: rowRadius, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in isHovered = hovering }
+    }
+}
+
+/// Modern Obsidian selectable toggle chip style synchronized with `shared/design-tokens.json` (`controls.toggleChip`).
+public struct ObsidianToggleChipStyle: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        ObsidianToggleChipBody(configuration: configuration)
+    }
+}
+
+private struct ObsidianToggleChipBody: View {
+    let configuration: ToggleStyleConfiguration
+    @ObservedObject private var theme = ThemeManager.shared
+    @State private var isHovered = false
+
+    private var cornerRadius: CGFloat { CGFloat(ObsidianDesignTokens.toggleChipCornerRadius) }
+    private var dotDiameter: CGFloat { CGFloat(ObsidianDesignTokens.toggleChipIndicatorDiameter) }
+
+    var body: some View {
+        let _ = theme.revision
+        let isOn = configuration.isOn
+
+        Button(action: { configuration.isOn.toggle() }) {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isOn ? ObsidianTheme.severityNominal : ObsidianTheme.activeBorder)
+                    .frame(width: dotDiameter, height: dotDiameter)
+
+                configuration.label
+                    .font(ObsidianTheme.uiFont(size: 11.5, weight: isOn ? .medium : .regular))
+                    .foregroundColor(isOn || isHovered ? ObsidianTheme.primaryText : ObsidianTheme.mutedText)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(isOn ? ObsidianTheme.nominalFill : (isHovered ? ObsidianTheme.elevatedSurface : ObsidianTheme.secondarySurface))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(isOn ? ObsidianTheme.severityNominal : (isHovered ? ObsidianTheme.activeBorder : ObsidianTheme.hairlineBorder), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in isHovered = hovering }
+    }
+}
+
 /// Six-tab left-rail Settings modal (`⌘,`) with instant live-apply and auto-save mirroring Windows `SettingsModal.xaml`.
 public struct SettingsModal: View {
     @ObservedObject public var viewModel: SettingsViewModel
@@ -133,6 +241,40 @@ public struct SettingsModal: View {
         .buttonStyle(.plain)
     }
 
+    private func settingsGroup<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let radius = CGFloat(ObsidianDesignTokens.settingsGroupCornerRadius)
+        return VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(ObsidianTheme.secondarySurface)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(ObsidianTheme.hairlineBorder, lineWidth: 1)
+        )
+    }
+
+    private var settingsDivider: some View {
+        Rectangle()
+            .fill(ObsidianTheme.hairlineBorder)
+            .frame(height: 1)
+            .padding(.horizontal, 12)
+    }
+
+    private func switchRow(_ title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(ObsidianTheme.uiFont(size: 12, weight: .medium))
+                    .foregroundColor(ObsidianTheme.primaryText)
+                Text(subtitle)
+                    .font(ObsidianTheme.uiFont(size: 11))
+                    .foregroundColor(ObsidianTheme.mutedText)
+            }
+        }
+        .toggleStyle(ObsidianToggleSwitchStyle())
+    }
+
     // MARK: - 1. General
     private var generalTab: some View {
         let s = viewModel.currentSettings
@@ -149,27 +291,35 @@ public struct SettingsModal: View {
             }
 
             sectionLabel("WINDOW & LIFECYCLE")
-            Toggle("Always on Top (float above other windows)", isOn: Binding(
-                get: { viewModel.currentSettings.alwaysOnTop },
-                set: { viewModel.setAlwaysOnTop($0) }
-            ))
-            Toggle("Restore multi-pane workspace layout on launch", isOn: Binding(
-                get: { viewModel.currentSettings.restoreWorkspaceLayout },
-                set: { viewModel.setRestoreWorkspaceLayout($0) }
-            ))
-            Toggle("Launch Tessel on system startup (LaunchAgent)", isOn: Binding(
-                get: { viewModel.currentSettings.launchOnStartup },
-                set: { viewModel.setLaunchOnStartup($0) }
-            ))
-            if !viewModel.startupStatusMessage.isEmpty {
-                Text(viewModel.startupStatusMessage)
-                    .font(ObsidianTheme.uiFont(size: 11))
-                    .foregroundColor(ObsidianTheme.mutedText)
+            settingsGroup {
+                switchRow("Always on Top", subtitle: "Float window above other applications", isOn: Binding(
+                    get: { viewModel.currentSettings.alwaysOnTop },
+                    set: { viewModel.setAlwaysOnTop($0) }
+                ))
+                settingsDivider
+                switchRow("Restore workspace layout on launch", subtitle: "Reopen multi-pane splits and remote tabs automatically", isOn: Binding(
+                    get: { viewModel.currentSettings.restoreWorkspaceLayout },
+                    set: { viewModel.setRestoreWorkspaceLayout($0) }
+                ))
+                settingsDivider
+                switchRow("Launch Tessel on system startup", subtitle: "Register a macOS LaunchAgent on login", isOn: Binding(
+                    get: { viewModel.currentSettings.launchOnStartup },
+                    set: { viewModel.setLaunchOnStartup($0) }
+                ))
+                if !viewModel.startupStatusMessage.isEmpty {
+                    Text(viewModel.startupStatusMessage)
+                        .font(ObsidianTheme.uiFont(size: 11))
+                        .foregroundColor(ObsidianTheme.mutedText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
+                }
+                settingsDivider
+                switchRow("Minimize to Menu Bar", subtitle: "Clicking Close hides to Menu Bar; quit via Menu", isOn: Binding(
+                    get: { viewModel.currentSettings.minimizeToTray },
+                    set: { viewModel.setMinimizeToTray($0) }
+                ))
             }
-            Toggle("Minimize to Menu Bar (clicking Close hides to Menu Bar; quit via Menu)", isOn: Binding(
-                get: { viewModel.currentSettings.minimizeToTray },
-                set: { viewModel.setMinimizeToTray($0) }
-            ))
 
             sectionLabel("RESET")
             Button(action: { viewModel.resetAllSettings() }) {
@@ -221,14 +371,17 @@ public struct SettingsModal: View {
             }
 
             sectionLabel("VISUAL EFFECTS")
-            Toggle("Show translucent sparkline area fill", isOn: Binding(
-                get: { viewModel.currentSettings.showSparklineFill },
-                set: { viewModel.setShowSparklineFill($0) }
-            ))
-            Toggle("Show luminous peak glow on Silicon Die heatmap cells", isOn: Binding(
-                get: { viewModel.currentSettings.showHeatmapGlow },
-                set: { viewModel.setShowHeatmapGlow($0) }
-            ))
+            settingsGroup {
+                switchRow("Translucent sparkline area fill", subtitle: "Shade the region beneath telemetry history curves", isOn: Binding(
+                    get: { viewModel.currentSettings.showSparklineFill },
+                    set: { viewModel.setShowSparklineFill($0) }
+                ))
+                settingsDivider
+                switchRow("Silicon Die peak luminance glow", subtitle: "Highlight hot CPU cores with a luminous edge aura", isOn: Binding(
+                    get: { viewModel.currentSettings.showHeatmapGlow },
+                    set: { viewModel.setShowHeatmapGlow($0) }
+                ))
+            }
         }
         .foregroundColor(ObsidianTheme.primaryText)
         .font(ObsidianTheme.uiFont(size: 12))
@@ -290,14 +443,18 @@ public struct SettingsModal: View {
             }
 
             sectionLabel("VISIBLE DASHBOARD TILES (GLOBAL)")
-            VStack(alignment: .leading, spacing: 4) {
-                tileToggle(.cpu, "CPU")
-                tileToggle(.gpu, "GPU")
-                tileToggle(.memory, "Memory")
-                tileToggle(.thermalsPower, "Thermals & Power")
-                tileToggle(.storage, "Storage")
-                tileToggle(.network, "Network")
-                tileToggle(.npu, "NPU / AI (when present)")
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    tileToggle(.cpu, "CPU")
+                    tileToggle(.gpu, "GPU")
+                    tileToggle(.memory, "Memory")
+                    tileToggle(.thermalsPower, "Thermals & Power")
+                }
+                HStack(spacing: 6) {
+                    tileToggle(.storage, "Storage")
+                    tileToggle(.network, "Network")
+                    tileToggle(.npu, "NPU / AI (when present)")
+                }
             }
             if !viewModel.tileGuardMessage.isEmpty {
                 Text(viewModel.tileGuardMessage)
@@ -314,6 +471,7 @@ public struct SettingsModal: View {
             get: { viewModel.isTileVisible(tile) },
             set: { viewModel.setTileVisible(tile, visible: $0) }
         ))
+        .toggleStyle(ObsidianToggleChipStyle())
     }
 
     // MARK: - 4. Notifications
@@ -327,29 +485,39 @@ public struct SettingsModal: View {
                 .font(ObsidianTheme.uiFont(size: 11.5))
                 .foregroundColor(ObsidianTheme.mutedText)
 
-            Toggle("Enable OS-native notifications", isOn: Binding(
-                get: { viewModel.currentSettings.notificationsEnabled },
-                set: { viewModel.setNotificationsEnabled($0) }
-            ))
+            settingsGroup {
+                switchRow("Enable OS-native notifications", subtitle: "Master switch for desktop alert delivery", isOn: Binding(
+                    get: { viewModel.currentSettings.notificationsEnabled },
+                    set: { viewModel.setNotificationsEnabled($0) }
+                ))
+            }
 
             sectionLabel("ALERT TRIGGERS")
-            Toggle("Thermal alert when CPU or GPU temperature reaches threshold", isOn: Binding(
-                get: { viewModel.currentSettings.notifyOnThermalAlert },
-                set: { viewModel.setNotifyOnThermalAlert($0) }
-            ))
-            Stepper("Thermal alert threshold: \(Int(s.thermalAlertTempC))°C", value: Binding(
-                get: { viewModel.currentSettings.thermalAlertTempC },
-                set: { viewModel.setThermalAlertTempC($0) }
-            ), in: 40...115, step: 5)
-
-            Toggle("Remote device disconnect alert", isOn: Binding(
-                get: { viewModel.currentSettings.notifyOnRemoteDisconnect },
-                set: { viewModel.setNotifyOnRemoteDisconnect($0) }
-            ))
-            Toggle("App update available alert", isOn: Binding(
-                get: { viewModel.currentSettings.notifyOnAppUpdate },
-                set: { viewModel.setNotifyOnAppUpdate($0) }
-            ))
+            settingsGroup {
+                switchRow("Thermal threshold alert", subtitle: "Notify when CPU or GPU temperature reaches the threshold below", isOn: Binding(
+                    get: { viewModel.currentSettings.notifyOnThermalAlert },
+                    set: { viewModel.setNotifyOnThermalAlert($0) }
+                ))
+                Stepper("Thermal alert threshold: \(Int(s.thermalAlertTempC))°C", value: Binding(
+                    get: { viewModel.currentSettings.thermalAlertTempC },
+                    set: { viewModel.setThermalAlertTempC($0) }
+                ), in: 40...115, step: 5)
+                .font(ObsidianTheme.uiFont(size: 11.5))
+                .foregroundColor(ObsidianTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 9)
+                settingsDivider
+                switchRow("Remote device disconnect", subtitle: "Notify when a connected remote agent drops offline", isOn: Binding(
+                    get: { viewModel.currentSettings.notifyOnRemoteDisconnect },
+                    set: { viewModel.setNotifyOnRemoteDisconnect($0) }
+                ))
+                settingsDivider
+                switchRow("App update available", subtitle: "Notify when a newer verified Tessel release is found", isOn: Binding(
+                    get: { viewModel.currentSettings.notifyOnAppUpdate },
+                    set: { viewModel.setNotifyOnAppUpdate($0) }
+                ))
+            }
 
             sectionLabel("COOLDOWN")
             Stepper("Cooldown between repeated alerts: \(s.notificationCooldownSeconds)s", value: Binding(
@@ -462,14 +630,17 @@ public struct SettingsModal: View {
             .background(ObsidianTheme.secondarySurface)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
 
-            Toggle("Automatically check for updates on launch", isOn: Binding(
-                get: { viewModel.currentSettings.autoCheckUpdates },
-                set: { viewModel.setAutoCheckUpdates($0) }
-            ))
-            Toggle("Include prerelease builds (beta / release candidates)", isOn: Binding(
-                get: { viewModel.currentSettings.includePrereleases },
-                set: { viewModel.setIncludePrereleases($0) }
-            ))
+            settingsGroup {
+                switchRow("Check for updates on launch", subtitle: "Query GitHub Releases in the background when Tessel starts", isOn: Binding(
+                    get: { viewModel.currentSettings.autoCheckUpdates },
+                    set: { viewModel.setAutoCheckUpdates($0) }
+                ))
+                settingsDivider
+                switchRow("Include prerelease builds", subtitle: "Opt in to beta and release-candidate builds", isOn: Binding(
+                    get: { viewModel.currentSettings.includePrereleases },
+                    set: { viewModel.setIncludePrereleases($0) }
+                ))
+            }
 
             Text(viewModel.updateStatusText)
                 .font(ObsidianTheme.uiFont(size: 11.5))

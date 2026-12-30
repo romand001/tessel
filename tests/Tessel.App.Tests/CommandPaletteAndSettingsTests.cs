@@ -3,9 +3,13 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using Tessel.App.Services;
 using Tessel.App.ViewModels;
+using Tessel.App.Views;
 using Tessel.Core;
 using Xunit;
 
@@ -209,6 +213,86 @@ public sealed class CommandPaletteAndSettingsTests
                 ThemeManager.Apply(ThemePresetId.ObsidianDark, AccentPresetId.Cyan);
             }
         });
+    }
+
+    [Fact]
+    public Task SettingsModal_UsesModernObsidianControlsWithZeroLegacyCheckBoxes()
+    {
+        return StaTestHelper.RunAsync(async () =>
+        {
+            var settingsStore = new InMemorySettingsStore(new AppSettings());
+            using var dash = new DashboardViewModel(
+                new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot()),
+                new FakeProcessTelemetryProvider(),
+                settingsStore,
+                autoStartPolling: false);
+            await dash.SampleOnceAsync();
+
+            using var ws = new WorkspaceViewModel(
+                dash,
+                dash.ProcessProvider,
+                settingsStore,
+                new InMemoryCredentialStore(),
+                new NullDeviceDiscoveryService(),
+                new DefaultRemoteAgentClientFactory(),
+                startDiscovery: false,
+                restoreSavedLayout: false,
+                notificationService: new RecordingNotificationService(),
+                startupService: new RecordingStartupService(),
+                trayIconService: new RecordingTrayService(),
+                lifecycleService: new RecordingLifecycleService());
+
+            var window = new MainWindow(ws) { ShowActivated = false, ShowInTaskbar = false };
+            try
+            {
+                window.Show();
+                ws.OpenSettings(SettingsTabId.General);
+                window.UpdateLayout();
+                StaTestHelper.FlushDispatcher();
+
+                SettingsModal? settingsModal = FindLogicalChildren<SettingsModal>(window).FirstOrDefault();
+                Assert.NotNull(settingsModal);
+
+                // Assert zero legacy CheckBox controls exist anywhere in SettingsModal
+                Assert.Empty(FindLogicalChildren<CheckBox>(settingsModal!));
+
+                var switchStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianToggleSwitchStyle"));
+                var chipStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianToggleChipStyle"));
+                var inputStyle = Assert.IsType<Style>(window.TryFindResource("ObsidianTextBoxStyle"));
+
+                List<ToggleButton> toggles = FindLogicalChildren<ToggleButton>(settingsModal!).ToList();
+                List<ToggleButton> switches = toggles.Where(tb => ReferenceEquals(tb.Style, switchStyle)).ToList();
+                List<ToggleButton> chips = toggles.Where(tb => ReferenceEquals(tb.Style, chipStyle)).ToList();
+
+                Assert.Equal(12, switches.Count);
+                Assert.Equal(7, chips.Count);
+
+                // Verify all inline Settings TextBox inputs use ObsidianTextBoxStyle
+                List<TextBox> inputs = FindLogicalChildren<TextBox>(settingsModal!).ToList();
+                Assert.Equal(7, inputs.Count);
+                Assert.All(inputs, tb => Assert.Same(inputStyle, tb.Style));
+
+                // Toggle the first switch (Always on Top) and verify live ViewModel sync
+                switches[0].IsChecked = true;
+                Assert.True(ws.SettingsModal.AlwaysOnTop);
+            }
+            finally
+            {
+                ws.RequestExplicitQuit();
+                window.Close();
+                ThemeManager.Apply(ThemePresetId.ObsidianDark, AccentPresetId.Cyan);
+            }
+        });
+    }
+
+    private static IEnumerable<T> FindLogicalChildren<T>(DependencyObject root) where T : DependencyObject
+    {
+        foreach (object? child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject dep) continue;
+            if (dep is T typed) yield return typed;
+            foreach (T nested in FindLogicalChildren<T>(dep)) yield return nested;
+        }
     }
 
     [Fact]

@@ -69,6 +69,23 @@ public sealed class CustomizationAndConformanceTests
             Assert.Equal(token.GetProperty("lightHex").GetString(), accent.LightHex);
             Assert.Equal(token.GetProperty("lightFillHex").GetString(), accent.LightFillHex);
         }
+
+        // Verify canonical interactive control geometry tokens
+        JsonElement controls = doc.RootElement.GetProperty("controls");
+        JsonElement toggleSwitch = controls.GetProperty("toggleSwitch");
+        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackWidth, toggleSwitch.GetProperty("trackWidth").GetDouble());
+        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackHeight, toggleSwitch.GetProperty("trackHeight").GetDouble());
+        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackCornerRadius, toggleSwitch.GetProperty("trackCornerRadius").GetDouble());
+        Assert.Equal(ObsidianControlTokens.ToggleSwitchThumbDiameter, toggleSwitch.GetProperty("thumbDiameter").GetDouble());
+        Assert.Equal(ObsidianControlTokens.ToggleSwitchThumbInset, toggleSwitch.GetProperty("thumbInset").GetDouble());
+
+        JsonElement toggleChip = controls.GetProperty("toggleChip");
+        Assert.Equal(ObsidianControlTokens.ToggleChipCornerRadius, toggleChip.GetProperty("cornerRadius").GetDouble());
+        Assert.Equal(ObsidianControlTokens.ToggleChipIndicatorDiameter, toggleChip.GetProperty("indicatorDiameter").GetDouble());
+
+        JsonElement settingsRow = controls.GetProperty("settingsRow");
+        Assert.Equal(ObsidianControlTokens.SettingsGroupCornerRadius, settingsRow.GetProperty("groupCornerRadius").GetDouble());
+        Assert.Equal(ObsidianControlTokens.SettingsRowCornerRadius, settingsRow.GetProperty("rowCornerRadius").GetDouble());
     }
 
     [Fact]

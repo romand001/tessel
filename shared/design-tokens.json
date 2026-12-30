@@ -205,5 +205,22 @@
       "lightHex": "#E11D48",
       "lightFillHex": "#24E11D48"
     }
+  },
+  "controls": {
+    "toggleSwitch": {
+      "trackWidth": 34.0,
+      "trackHeight": 18.0,
+      "trackCornerRadius": 9.0,
+      "thumbDiameter": 12.0,
+      "thumbInset": 2.0
+    },
+    "toggleChip": {
+      "cornerRadius": 5.0,
+      "indicatorDiameter": 6.0
+    },
+    "settingsRow": {
+      "groupCornerRadius": 6.0,
+      "rowCornerRadius": 5.0
+    }
   }
 }

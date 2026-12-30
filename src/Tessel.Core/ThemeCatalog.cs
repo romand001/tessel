@@ -190,3 +190,21 @@ public static class ThemeCatalog
         _ => 1.00
     };
 }
+
+/// <summary>
+/// Canonical interactive control geometry tokens synchronized with <c>shared/design-tokens.json</c> (<c>controls</c>).
+/// </summary>
+public static class ObsidianControlTokens
+{
+    public const double ToggleSwitchTrackWidth = 34.0;
+    public const double ToggleSwitchTrackHeight = 18.0;
+    public const double ToggleSwitchTrackCornerRadius = 9.0;
+    public const double ToggleSwitchThumbDiameter = 12.0;
+    public const double ToggleSwitchThumbInset = 2.0;
+
+    public const double ToggleChipCornerRadius = 5.0;
+    public const double ToggleChipIndicatorDiameter = 6.0;
+
+    public const double SettingsGroupCornerRadius = 6.0;
+    public const double SettingsRowCornerRadius = 5.0;
+}
