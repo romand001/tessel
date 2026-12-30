@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+### Added
+- **Pressable TESSEL Menu & Command Palette (`Ctrl+K` / `Cmd+K`):** Added a fuzzy-searchable command palette and pressable header menu with recent command history and keyboard navigation across Windows and macOS.
+- **6-Tab Settings Modal (`Ctrl+,` / `Cmd+,`):** Added General, Appearance (theme & accent catalog, UI scale, sparkline/glow toggles), Telemetry (units, history window, thermal/load thresholds, tile visibility), Alerts (cooldowns, thermal/disconnect/update notifications), Shortcuts (custom keybinding catalog), and About/Updates (SemVer GitHub Release update checker).
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

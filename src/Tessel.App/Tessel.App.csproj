@@ -16,8 +16,8 @@
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Product>Tessel</Product>
     <Title>Tessel</Title>
-    <Version>0.2.0</Version>
-    <FileVersion>0.2.0.0</FileVersion>
+    <Version>0.3.0</Version>
+    <FileVersion>0.3.0.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>
