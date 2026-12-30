@@ -463,38 +463,45 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
                 SYSTEM_PROCESS_INFORMATION info = Marshal.PtrToStructure<SYSTEM_PROCESS_INFORMATION>(currentPtr);
 
                 int pid = unchecked((int)info.UniqueProcessId.ToInt64());
-                string name = ReadImageName(info.ImageName, pid);
-                DateTimeOffset? createTimeUtc = info.CreateTime > 0
-                    ? TryFromFileTimeUtc(info.CreateTime)
-                    : null;
-
-                long workingSet = checked((long)Math.Min(info.WorkingSetSize.ToUInt64(), long.MaxValue));
-                long privateBytes = checked((long)Math.Min(info.PrivatePageCount.ToUInt64(), long.MaxValue));
-
-                long rawParent = info.InheritedFromUniqueProcessId.ToInt64();
-                int? systemParentPid = pid > 0 && rawParent >= 0 && rawParent <= int.MaxValue
-                    ? (int)rawParent
-                    : null;
-
-                long? systemIoBytes = null;
-                if (info.ReadTransferCount >= 0 && info.WriteTransferCount >= 0)
+                // Omit Windows PID 0 ("System Idle Process") from process sampling and baselines
+                if (pid > 0)
                 {
-                    ulong combinedIo = (ulong)info.ReadTransferCount + (ulong)info.WriteTransferCount;
-                    systemIoBytes = combinedIo <= long.MaxValue ? (long)combinedIo : long.MaxValue;
-                }
+                    string name = ReadImageName(info.ImageName, pid);
+                    if (!ProcessQueryEngine.IsSystemIdleProcess(pid, name))
+                    {
+                        DateTimeOffset? createTimeUtc = info.CreateTime > 0
+                            ? TryFromFileTimeUtc(info.CreateTime)
+                            : null;
 
-                entries.Add(new RawProcessEntry(
-                    Pid: pid,
-                    SystemParentPid: systemParentPid,
-                    Name: name,
-                    WorkingSetBytes: workingSet,
-                    PrivateBytes: privateBytes,
-                    ThreadCount: (int)info.NumberOfThreads,
-                    HandleCount: (int)info.HandleCount,
-                    KernelTime100ns: info.KernelTime,
-                    UserTime100ns: info.UserTime,
-                    SystemIoBytes: systemIoBytes,
-                    CreateTimeUtc: createTimeUtc));
+                        long workingSet = checked((long)Math.Min(info.WorkingSetSize.ToUInt64(), long.MaxValue));
+                        long privateBytes = checked((long)Math.Min(info.PrivatePageCount.ToUInt64(), long.MaxValue));
+
+                        long rawParent = info.InheritedFromUniqueProcessId.ToInt64();
+                        int? systemParentPid = rawParent >= 0 && rawParent <= int.MaxValue
+                            ? (int)rawParent
+                            : null;
+
+                        long? systemIoBytes = null;
+                        if (info.ReadTransferCount >= 0 && info.WriteTransferCount >= 0)
+                        {
+                            ulong combinedIo = (ulong)info.ReadTransferCount + (ulong)info.WriteTransferCount;
+                            systemIoBytes = combinedIo <= long.MaxValue ? (long)combinedIo : long.MaxValue;
+                        }
+
+                        entries.Add(new RawProcessEntry(
+                            Pid: pid,
+                            SystemParentPid: systemParentPid,
+                            Name: name,
+                            WorkingSetBytes: workingSet,
+                            PrivateBytes: privateBytes,
+                            ThreadCount: (int)info.NumberOfThreads,
+                            HandleCount: (int)info.HandleCount,
+                            KernelTime100ns: info.KernelTime,
+                            UserTime100ns: info.UserTime,
+                            SystemIoBytes: systemIoBytes,
+                            CreateTimeUtc: createTimeUtc));
+                    }
+                }
 
                 if (info.NextEntryOffset == 0)
                 {
@@ -534,7 +541,7 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
             }
         }
 
-        return pid == 0 ? "System Idle Process" : $"PID {pid}";
+        return $"PID {pid}";
     }
 
     private static long? TryReadProcessIoBytes(int pid, out int? parentPid)

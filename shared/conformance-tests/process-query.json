@@ -2,6 +2,20 @@
   "schemaVersion": 1,
   "processes": [
     {
+      "pid": 0,
+      "parentPid": null,
+      "name": "System Idle Process",
+      "cpuPercent": 95,
+      "workingSetBytes": 8192,
+      "privateBytes": 0,
+      "diskBytesPerSec": 0,
+      "gpuPercent": null,
+      "threadCount": 16,
+      "handleCount": 0,
+      "uptimeSeconds": null,
+      "isExited": false
+    },
+    {
       "pid": 300,
       "parentPid": 1,
       "name": "chrome",
@@ -250,6 +264,12 @@
         210,
         50
       ]
+    },
+    {
+      "name": "exclude-system-idle",
+      "query": "idle",
+      "sortColumn": "Cpu",
+      "expectedPids": []
     }
   ]
 }
