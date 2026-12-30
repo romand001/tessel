@@ -1,0 +1,55 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Obsidian Telemetry Default Palette Colors (synchronized with shared/design-tokens.json) -->
+    <Color x:Key="CanvasColor">#0E1014</Color>
+    <Color x:Key="CardSurfaceColor">#161920</Color>
+    <Color x:Key="SecondarySurfaceColor">#1C2029</Color>
+    <Color x:Key="ElevatedSurfaceColor">#212632</Color>
+    <Color x:Key="HairlineBorderColor">#262B36</Color>
+    <Color x:Key="ActiveBorderColor">#353D4D</Color>
+    <Color x:Key="PrimaryTextColor">#F0F3F8</Color>
+    <Color x:Key="SecondaryTextColor">#C2C9D6</Color>
+    <Color x:Key="MutedTextColor">#8B93A4</Color>
+    <Color x:Key="ModalScrimColor">#B807090C</Color>
+    <Color x:Key="LogoInnerAccentColor">#1E3A4C</Color>
+
+    <!-- Functional Severity Colors -->
+    <Color x:Key="SeverityUnknownColor">#8B93A4</Color>
+    <Color x:Key="SeverityNominalColor">#38BDF8</Color>
+    <Color x:Key="SeverityWarmColor">#F59E0B</Color>
+    <Color x:Key="SeverityHotColor">#F43F5E</Color>
+    <Color x:Key="SecondaryAccentColor">#818CF8</Color>
+    <Color x:Key="EmeraldAccentColor">#34D399</Color>
+
+    <!-- Dynamic Theme Brushes -->
+    <SolidColorBrush x:Key="CanvasBrush" Color="{DynamicResource CanvasColor}" />
+    <SolidColorBrush x:Key="CardSurfaceBrush" Color="{DynamicResource CardSurfaceColor}" />
+    <SolidColorBrush x:Key="SecondarySurfaceBrush" Color="{DynamicResource SecondarySurfaceColor}" />
+    <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="{DynamicResource ElevatedSurfaceColor}" />
+    <SolidColorBrush x:Key="HairlineBorderBrush" Color="{DynamicResource HairlineBorderColor}" />
+    <SolidColorBrush x:Key="ActiveBorderBrush" Color="{DynamicResource ActiveBorderColor}" />
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="{DynamicResource PrimaryTextColor}" />
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="{DynamicResource SecondaryTextColor}" />
+    <SolidColorBrush x:Key="MutedTextBrush" Color="{DynamicResource MutedTextColor}" />
+    <SolidColorBrush x:Key="ModalScrimBrush" Color="{DynamicResource ModalScrimColor}" />
+    <SolidColorBrush x:Key="LogoInnerAccentBrush" Color="{DynamicResource LogoInnerAccentColor}" />
+
+    <SolidColorBrush x:Key="SeverityUnknownBrush" Color="{DynamicResource SeverityUnknownColor}" />
+    <SolidColorBrush x:Key="SeverityNominalBrush" Color="{DynamicResource SeverityNominalColor}" />
+    <SolidColorBrush x:Key="SeverityWarmBrush" Color="{DynamicResource SeverityWarmColor}" />
+    <SolidColorBrush x:Key="SeverityHotBrush" Color="{DynamicResource SeverityHotColor}" />
+    <SolidColorBrush x:Key="SecondaryAccentBrush" Color="{DynamicResource SecondaryAccentColor}" />
+    <SolidColorBrush x:Key="EmeraldAccentBrush" Color="{DynamicResource EmeraldAccentColor}" />
+
+    <SolidColorBrush x:Key="NominalFillBrush" Color="#2438BDF8" />
+    <SolidColorBrush x:Key="WarmFillBrush" Color="#24F59E0B" />
+    <SolidColorBrush x:Key="HotFillBrush" Color="#24F43F5E" />
+    <SolidColorBrush x:Key="SecondaryAccentFillBrush" Color="#24818CF8" />
+    <SolidColorBrush x:Key="EmeraldFillBrush" Color="#2434D399" />
+
+    <!-- Linux Typography Stack (synchronized with shared/design-tokens.json) -->
+    <FontFamily x:Key="UiFontFamily">avares://Avalonia.Fonts.Inter/Assets#Inter, Ubuntu, Cantarell, Noto Sans, DejaVu Sans, sans-serif</FontFamily>
+    <FontFamily x:Key="MonoFontFamily">JetBrains Mono, Ubuntu Mono, DejaVu Sans Mono, monospace</FontFamily>
+
+</ResourceDictionary>

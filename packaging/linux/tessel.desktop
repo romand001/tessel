@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Tessel
+GenericName=Hardware & Process Monitor
+Comment=Pure native multi-machine hardware & process monitor
+Exec=/usr/bin/tessel %U
+Icon=tessel
+Terminal=false
+Categories=System;Monitor;
+Keywords=monitor;telemetry;hardware;cpu;gpu;npu;processes;
+StartupNotify=true
+StartupWMClass=Tessel

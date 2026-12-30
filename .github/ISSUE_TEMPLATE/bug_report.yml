@@ -12,6 +12,8 @@ body:
         - Windows 10 (x64)
         - macOS (Apple Silicon)
         - macOS (Intel)
+        - Linux Desktop (x86_64)
+        - Linux Desktop (ARM64)
         - Linux (x86_64 headless agent)
         - Linux (ARM64 / Raspberry Pi headless agent)
     validations:
@@ -33,6 +35,7 @@ body:
         - Windows Installer (Tessel-Setup.exe)
         - Windows Portable ZIP (Tessel-Portable.zip)
         - macOS DMG / ZIP
+        - Linux AppImage / .deb / .tar.gz
         - Headless tessel-agent (SSH push-install or standalone release archive)
         - Built from source
     validations:

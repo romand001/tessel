@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:Tessel.Linux.App.Converters"
+             x:Class="Tessel.Linux.App.Views.ProcessDetailModal"
+             Focusable="True">
+
+    <Grid Background="{DynamicResource ModalScrimBrush}"
+          PointerPressed="OnBackdropPointerPressed">
+        <Border MaxWidth="560"
+                Margin="16,44,16,16"
+                VerticalAlignment="Top"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                PointerPressed="OnCardPointerPressed">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+                <!-- Header -->
+                <Border Grid.Row="0"
+                        Padding="14,12"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Right"
+                                VerticalAlignment="Center"
+                                Padding="8,3"
+                                CornerRadius="4"
+                                BorderThickness="1"
+                                Background="{DynamicResource NominalFillBrush}"
+                                BorderBrush="{DynamicResource SeverityNominalBrush}"
+                                IsVisible="{Binding !IsExited}">
+                            <TextBlock Text="{Binding StatusText}" Classes="mono" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SeverityNominalBrush}" />
+                        </Border>
+
+                        <Border DockPanel.Dock="Right"
+                                VerticalAlignment="Center"
+                                Padding="8,3"
+                                CornerRadius="4"
+                                BorderThickness="1"
+                                Background="{DynamicResource HotFillBrush}"
+                                BorderBrush="{DynamicResource SeverityHotBrush}"
+                                IsVisible="{Binding IsExited}">
+                            <TextBlock Text="{Binding StatusText}" Classes="mono" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource SeverityHotBrush}" />
+                        </Border>
+
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <Border Background="{DynamicResource NominalFillBrush}"
+                                    BorderBrush="{DynamicResource SeverityNominalBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="6,1"
+                                    Margin="0,0,0,4"
+                                    HorizontalAlignment="Left"
+                                    IsVisible="{Binding HasTargetDeviceLabel}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="PROCESSES · " Classes="mono" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource SeverityNominalBrush}" />
+                                    <TextBlock Text="{Binding TargetDeviceName}" Classes="mono" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource SeverityNominalBrush}" />
+                                </StackPanel>
+                            </Border>
+                            <TextBlock Text="{Binding Name}" Classes="base" FontSize="15" FontWeight="SemiBold" />
+                            <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                <TextBlock Text="PID " Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding PidText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock Text="  •  Parent PID " Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding ParentPidText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource PrimaryTextBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Strictly Read-Only Live Metrics Grid -->
+                <UniformGrid Grid.Row="1" Columns="2" Margin="14,12">
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                        <StackPanel>
+                            <TextBlock Text="CPU %" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding CpuText}" Classes="mono" FontSize="18" FontWeight="SemiBold" Foreground="{Binding CpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="GPU %" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding GpuText}" Classes="mono" FontSize="18" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                        <StackPanel>
+                            <TextBlock Text="WORKING SET" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding WorkingSetText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="PRIVATE RAM" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding PrivateRamText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,8">
+                        <StackPanel>
+                            <TextBlock Text="DISK I/O" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding DiskIoText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,8">
+                        <StackPanel>
+                            <TextBlock Text="UPTIME" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding UptimeText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="THREADS" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding ThreadCountText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource CanvasBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="6,0,0,0">
+                        <StackPanel>
+                            <TextBlock Text="HANDLES" Classes="muted" FontSize="10" />
+                            <TextBlock Text="{Binding HandleCountText}" Classes="mono" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- Footer Hints -->
+                <Border Grid.Row="2"
+                        Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,8,8"
+                        Padding="14,7">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="Read-Only  •  Ctrl+P Picker" />
+                        <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="Esc / Ctrl+W Close" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

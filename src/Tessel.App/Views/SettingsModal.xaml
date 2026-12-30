@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:core="clr-namespace:Tessel.Core;assembly=Tessel.Core"
              xmlns:vm="clr-namespace:Tessel.App.ViewModels"
+             xmlns:svm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
              PreviewKeyDown="OnModalPreviewKeyDown">
 
     <UserControl.Resources>
@@ -728,7 +729,7 @@
 
                                 <ItemsControl ItemsSource="{Binding ShortcutRows}">
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type vm:ShortcutRowViewModel}">
+                                        <DataTemplate DataType="{x:Type svm:ShortcutRowViewModel}">
                                             <Border BorderBrush="{DynamicResource HairlineBorderBrush}"
                                                     BorderThickness="0,0,0,1"
                                                     Padding="4,6">

@@ -1,0 +1,160 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:Tessel.Linux.App.Converters"
+             xmlns:core="clr-namespace:Tessel.Core;assembly=Tessel.Core"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
+             x:Class="Tessel.Linux.App.Views.ProcessPickerModal">
+
+    <Grid Background="{DynamicResource ModalScrimBrush}"
+          PointerPressed="OnBackdropPointerPressed">
+        <Border MaxWidth="760"
+                MaxHeight="580"
+                Margin="16,38,16,16"
+                VerticalAlignment="Top"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                PointerPressed="OnCardPointerPressed">
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+                <!-- Search Input Bar -->
+                <Border Grid.Row="0"
+                        Padding="12,10"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBox x:Name="SearchTextBox"
+                                 Grid.Column="0"
+                                 Text="{Binding SearchQuery, Mode=TwoWay}"
+                                 Watermark="Filter processes by name or PID..."
+                                 Classes="obsidianInput" />
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <Border Background="{DynamicResource NominalFillBrush}"
+                                    BorderBrush="{DynamicResource SeverityNominalBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="3"
+                                    Padding="6,1"
+                                    Margin="0,0,8,0"
+                                    IsVisible="{Binding HasTargetDeviceLabel}">
+                                <TextBlock Text="{Binding TargetDeviceBadgeText}"
+                                           Classes="mono"
+                                           FontSize="10"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource SeverityNominalBrush}"
+                                           VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding FilteredCount}" Classes="mono" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock Text="/" Classes="mono" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                                <TextBlock Text="{Binding TotalProcessCount}" Classes="mono" FontSize="11" Foreground="{DynamicResource MutedTextBrush}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Sortable Column Header Bar -->
+                <Border Grid.Row="1"
+                        Background="{DynamicResource SecondarySurfaceBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,5">
+                    <Grid ColumnDefinitions="2.4*,66,74,64,82,64">
+                        <Button Grid.Column="0"
+                                HorizontalAlignment="Left"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsNameSort}"
+                                Content="{Binding IsNameSort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='NAME|NAME ▲'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Name}" />
+
+                        <Button Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsCpuSort}"
+                                Content="{Binding IsCpuSort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='CPU|CPU ▼'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Cpu}" />
+
+                        <Button Grid.Column="2"
+                                HorizontalAlignment="Right"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsMemorySort}"
+                                Content="{Binding IsMemorySort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='MEM|MEM ▼'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Memory}" />
+
+                        <Button Grid.Column="3"
+                                HorizontalAlignment="Right"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsGpuSort}"
+                                Content="{Binding IsGpuSort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='GPU|GPU ▼'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Gpu}" />
+
+                        <Button Grid.Column="4"
+                                HorizontalAlignment="Right"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsDiskSort}"
+                                Content="{Binding IsDiskSort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='DISK|DISK ▼'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Disk}" />
+
+                        <Button Grid.Column="5"
+                                HorizontalAlignment="Right"
+                                Classes="pillToggle"
+                                Classes.activeSoft="{Binding IsPidSort}"
+                                Content="{Binding IsPidSort, Converter={x:Static conv:BoolToActiveTextConverter.Instance}, ConverterParameter='PID|PID ▲'}"
+                                Command="{Binding SetSortColumnCommand}"
+                                CommandParameter="{x:Static core:ProcessSortColumn.Pid}" />
+                    </Grid>
+                </Border>
+
+                <!-- Virtualized Process List -->
+                <ListBox x:Name="ProcessListBox"
+                         Grid.Row="2"
+                         ItemsSource="{Binding FilteredProcesses}"
+                         SelectedItem="{Binding SelectedProcess, Mode=TwoWay}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="4"
+                         MaxHeight="420"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Focusable="False">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:ProcessRowViewModel">
+                            <Grid ColumnDefinitions="2.4*,66,74,64,82,64" Margin="2,1">
+                                <TextBlock Grid.Column="0" Text="{Binding Name}" Classes="base" FontSize="12.5" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding CpuText}"
+                                           Classes="mono"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{Binding CpuSeverity, Converter={x:Static conv:MetricSeverityToBrushConverter.Instance}}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{Binding MemoryText}" Classes="subMetric" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="{Binding GpuText}" Classes="subMetric" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="4" Text="{Binding DiskText}" Classes="subMetric" FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="5" Text="{Binding PidText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Footer Shortcut Hints -->
+                <Border Grid.Row="3"
+                        Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,8,8"
+                        Padding="12,6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="Alt+←/→ Sort  •  ↑/↓ Select  •  Enter Detail" />
+                        <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="Esc / Ctrl+W Close" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

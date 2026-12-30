@@ -172,6 +172,44 @@ jobs:
           path: release-macos/
           retention-days: 14
 
+  package-linux-desktop:
+    name: Verify & Package Linux Desktop Host (x86_64 & aarch64)
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node.js (for OpenSpec CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Linux desktop verification harness
+        run: bash scripts/verify-linux.sh --skip-agent
+
+      - name: Package Linux x86_64 & aarch64 tar.gz, deb, and AppImage artifacts
+        env:
+          RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-linux-desktop
+          bash scripts/package-linux.sh --version "$RELEASE_VERSION" --arch x86_64 --output-dir release-linux-desktop
+          bash scripts/package-linux.sh --version "$RELEASE_VERSION" --arch aarch64 --output-dir release-linux-desktop
+          ls -lh release-linux-desktop
+
+      - name: Upload Linux desktop release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-desktop
+          path: release-linux-desktop/
+          retention-days: 14
+
   package-linux-agent:
     name: Verify & Package Linux Headless Agent (x86_64 & aarch64)
     needs: resolve-version
@@ -221,7 +259,7 @@ jobs:
 
   publish-release:
     name: Assemble Checksums & Publish Release
-    needs: [resolve-version, package-windows, package-macos, package-linux-agent]
+    needs: [resolve-version, package-windows, package-macos, package-linux-desktop, package-linux-agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -236,6 +274,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: release-macos
+          path: release-assets
+
+      - name: Download Linux desktop assets
+        uses: actions/download-artifact@v4
+        with:
+          name: release-linux-desktop
           path: release-assets
 
       - name: Download Linux agent assets
@@ -258,6 +302,12 @@ jobs:
             "Tessel-v${RELEASE_VERSION}-macOS-arm64.dmg"
             "Tessel-v${RELEASE_VERSION}-macOS-arm64.zip"
             "tessel-agent-v${RELEASE_VERSION}-macOS-arm64.tar.gz"
+            "Tessel-v${RELEASE_VERSION}-Linux-x86_64.tar.gz"
+            "Tessel-v${RELEASE_VERSION}-Linux-x86_64.deb"
+            "Tessel-v${RELEASE_VERSION}-Linux-x86_64.AppImage"
+            "Tessel-v${RELEASE_VERSION}-Linux-aarch64.tar.gz"
+            "Tessel-v${RELEASE_VERSION}-Linux-aarch64.deb"
+            "Tessel-v${RELEASE_VERSION}-Linux-aarch64.AppImage"
             "tessel-agent-v${RELEASE_VERSION}-Linux-x86_64.tar.gz"
             "tessel-agent-v${RELEASE_VERSION}-Linux-aarch64.tar.gz"
           )

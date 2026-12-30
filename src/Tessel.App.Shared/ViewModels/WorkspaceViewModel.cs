@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.Windows;
 using System.Windows.Input;
 using Tessel.App.Services;
 using Tessel.Core;
@@ -598,7 +597,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion.Trim();
         _settingsFilePath = !string.IsNullOrWhiteSpace(settingsFilePath)
             ? settingsFilePath
-            : (settingsStore as SettingsStore)?.FilePath ?? string.Empty;
+            : (settingsStore as IFileBackedSettingsStore)?.FilePath ?? string.Empty;
         _ownsLocalDashboard = ownsLocalDashboard;
         _dispatchToUi = dispatchToUi ?? DefaultDispatchToUi;
 
@@ -635,7 +634,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         var localPane = new DevicePaneViewModel(
             PaneWorkspaceEngine.LocalDeviceId,
             Environment.MachineName,
-            "WINDOWS",
+            WorkspaceRuntimeHooks.LocalOsTag,
             localDashboard,
             localProcessProvider,
             ownsDashboard: false,
@@ -683,7 +682,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
         EnsureRemotePanesMaterialized();
         SyncPaneFocusFlags();
-        ThemeManager.Apply(Settings.ThemeId, Settings.AccentId);
+        WorkspaceRuntimeHooks.ApplyTheme(Settings.ThemeId, Settings.AccentId);
         UpdateWindowViewportSize(Settings.WindowWidth, Math.Max(1.0, Settings.WindowHeight - 34.0));
         RefreshDeviceSelectorInventory();
 
@@ -1682,7 +1681,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
     private void ApplyPreferencesAndSave()
     {
-        ResolvedThemePalette palette = ThemeManager.Apply(Settings.ThemeId, Settings.AccentId);
+        ResolvedThemePalette palette = WorkspaceRuntimeHooks.ApplyTheme(Settings.ThemeId, Settings.AccentId);
         ThemeApplied?.Invoke(this, palette);
         OnPropertyChanged(nameof(UiScaleFactor));
 
@@ -2053,15 +2052,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
     private static void DefaultDispatchToUi(Action action)
     {
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is not null && !dispatcher.CheckAccess())
-        {
-            dispatcher.BeginInvoke(action);
-        }
-        else
-        {
-            action();
-        }
+        WorkspaceRuntimeHooks.DispatchToUi(action);
     }
 
     private sealed class NoOpSettingsStore(AppSettings settings) : ISettingsStore
