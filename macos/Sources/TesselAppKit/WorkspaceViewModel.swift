@@ -185,6 +185,8 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
     public let hasUpdateAvailable: Bool
     public let agentVersion: String?
     public let isPendingForget: Bool
+    public let sshUsername: String?
+    public let aliases: [String]
 
     public var isSavedRemote: Bool { kind == .savedRemote }
     public var isSshInstallEntry: Bool { kind == .discoveredLanSsh || kind == .manualSshInstall }
@@ -207,7 +209,9 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
         sshPort: Int = 22,
         hasUpdateAvailable: Bool = false,
         agentVersion: String? = nil,
-        isPendingForget: Bool = false
+        isPendingForget: Bool = false,
+        sshUsername: String? = nil,
+        aliases: [String]? = nil
     ) {
         self.kind = kind
         self.deviceId = deviceId
@@ -226,6 +230,8 @@ public struct DeviceSelectorItem: Identifiable, Equatable, Sendable {
         self.hasUpdateAvailable = hasUpdateAvailable
         self.agentVersion = agentVersion
         self.isPendingForget = isPendingForget
+        self.sshUsername = sshUsername ?? discoveredLanHost?.sshUsername
+        self.aliases = aliases ?? discoveredLanHost?.aliases ?? []
     }
 }
 
@@ -257,6 +263,8 @@ public final class DeviceSelectorViewModel: ObservableObject {
     @Published public private(set) var isDeployMode: Bool = false
     @Published public var isProbingOrPairing: Bool = false
     @Published public var isDeploying: Bool = false
+    @Published public private(set) var isScanningLan: Bool = false
+    @Published public private(set) var scanStatusText: String = ""
     @Published public var pendingInvertAxis: Bool = false
     @Published public private(set) var pairingHost: String = ""
     @Published public private(set) var pairingPort: Int = TesselWireConstants.defaultPort
@@ -279,6 +287,8 @@ public final class DeviceSelectorViewModel: ObservableObject {
     public private(set) var deployTargetDeviceId: String?
 
     public var isListMode: Bool { !isPairingMode && !isDeployMode }
+    public var hasScanStatus: Bool { !scanStatusText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var scanLanButtonText: String { isScanningLan ? "Scanning..." : "Scan LAN" }
     public var pairingEndpointText: String { "\(pairingHost):\(pairingPort)" }
     public var deployTitleText: String {
         deployIsUpdate
@@ -314,7 +324,9 @@ public final class DeviceSelectorViewModel: ObservableObject {
         connectedDeviceIds: [String],
         discoveredLanHosts: [DiscoveredLanHost] = [],
         agentVersionsByDeviceId: [String: String?] = [:],
-        appVersion: String = RemoteAgentDeployer.defaultAppVersion
+        appVersion: String = RemoteAgentDeployer.defaultAppVersion,
+        isScanning: Bool = false,
+        scanStatusText: String? = nil
     ) {
         self.savedDevices = savedDevices
         self.discoveredAgents = discoveredAgents
@@ -323,6 +335,8 @@ public final class DeviceSelectorViewModel: ObservableObject {
         self.connectedDeviceIds = Set(connectedDeviceIds)
         self.agentVersionsByDeviceId = agentVersionsByDeviceId
         self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
+        self.isScanningLan = isScanning
+        self.scanStatusText = scanStatusText ?? ""
         if let pending = pendingForgetDeviceId, !savedDevices.contains(where: { $0.deviceId == pending }) {
             pendingForgetDeviceId = nil
         }
@@ -403,7 +417,7 @@ public final class DeviceSelectorViewModel: ObservableObject {
         deployHost = host
         if let user = sshUsername?.trimmingCharacters(in: .whitespacesAndNewlines), !user.isEmpty {
             deployUsername = user
-        } else if deployUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        } else {
             deployUsername = NSUserName()
         }
         deploySshPortText = "\((1...65535).contains(sshPort) ? sshPort : 22)"
@@ -470,9 +484,20 @@ public final class DeviceSelectorViewModel: ObservableObject {
         var matchedDiscIds = Set<String>()
 
         var knownHosts = Set<String>()
+        func addKnownHostKey(_ raw: String) {
+            var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            while clean.hasSuffix(".") { clean.removeLast() }
+            guard !clean.isEmpty else { return }
+            let lower = clean.lowercased()
+            knownHosts.insert(lower)
+            if lower.hasSuffix(".local") && lower.count > 6 {
+                knownHosts.insert(String(lower.dropLast(6)))
+            }
+        }
+
         for saved in savedDevices {
-            knownHosts.insert(saved.host.lowercased())
-            knownHosts.insert(saved.displayName.lowercased())
+            addKnownHostKey(saved.host)
+            addKnownHostKey(saved.displayName)
             let rawId = saved.deviceId.hasPrefix("remote:") ? String(saved.deviceId.dropFirst(7)) : saved.deviceId
             let match = discById[rawId] ?? discByEndpoint["\(saved.host.lowercased()):\(saved.port)"]
             if let match { matchedDiscIds.insert(match.agentId) }
@@ -506,14 +531,15 @@ public final class DeviceSelectorViewModel: ObservableObject {
         }
 
         for agent in discoveredAgents {
-            knownHosts.insert(agent.host.lowercased())
-            knownHosts.insert(agent.displayName.lowercased())
+            addKnownHostKey(agent.host)
+            addKnownHostKey(agent.displayName)
             if matchedDiscIds.contains(agent.agentId) { continue }
+            let sourceLabel = agent.agentId.lowercased().hasPrefix("probed-") ? "LAN" : "Bonjour"
             let entry = DeviceSelectorItem(
                 kind: .discoveredLan,
                 deviceId: "remote:\(agent.agentId)",
                 displayName: agent.displayName,
-                subtitle: "\(agent.host):\(agent.port)  •  Bonjour",
+                subtitle: "\(agent.host):\(agent.port)  •  \(sourceLabel)",
                 osTag: agent.osKind.uppercased(),
                 statusBadge: "NEW",
                 isOpen: false,
@@ -526,14 +552,21 @@ public final class DeviceSelectorViewModel: ObservableObject {
         }
 
         for lanHost in discoveredLanHosts {
-            if knownHosts.contains(lanHost.host.lowercased()) || knownHosts.contains(lanHost.hostname.lowercased()) {
+            if matchesAnyKnownHost(lanHost, knownHosts: knownHosts) {
                 continue
+            }
+            let sourceLabel = lanHost.source.isEmpty ? "LAN" : lanHost.source
+            let endpointPart: String
+            if let user = lanHost.sshUsername, !user.isEmpty {
+                endpointPart = "\(user)@\(lanHost.host):\(lanHost.sshPort)"
+            } else {
+                endpointPart = "\(lanHost.host):\(lanHost.sshPort)"
             }
             let entry = DeviceSelectorItem(
                 kind: .discoveredLanSsh,
                 deviceId: "ssh:\(lanHost.host):\(lanHost.sshPort)",
                 displayName: lanHost.hostname,
-                subtitle: "\(lanHost.host):\(lanHost.sshPort)  •  Install Tessel Agent via SSH",
+                subtitle: "\(endpointPart)  •  \(sourceLabel)",
                 osTag: lanHost.osHint.uppercased(),
                 statusBadge: "INSTALL",
                 isOpen: false,
@@ -541,7 +574,9 @@ public final class DeviceSelectorViewModel: ObservableObject {
                 host: lanHost.host,
                 port: TesselWireConstants.defaultPort,
                 discoveredLanHost: lanHost,
-                sshPort: lanHost.sshPort
+                sshPort: lanHost.sshPort,
+                sshUsername: lanHost.sshUsername,
+                aliases: lanHost.aliases
             )
             if matches(entry, query: q) { items.append(entry) }
         }
@@ -561,18 +596,54 @@ public final class DeviceSelectorViewModel: ObservableObject {
                     host: ep.host,
                     port: ep.port
                 ))
+                let hasExactSsh = items.contains {
+                    $0.kind == .discoveredLanSsh && $0.host.caseInsensitiveCompare(ep.host) == .orderedSame
+                }
+                if !hasExactSsh {
+                    items.append(DeviceSelectorItem(
+                        kind: .manualSshInstall,
+                        deviceId: "ssh-manual:\(ep.host)",
+                        displayName: "Install Tessel Agent on \(ep.host) via SSH...",
+                        subtitle: "Deploy verified tessel-agent release over SSH & auto-pair",
+                        osTag: "SSH",
+                        statusBadge: "INSTALL",
+                        isOpen: false,
+                        requiresPairing: false,
+                        host: ep.host,
+                        port: ep.port,
+                        sshPort: 22
+                    ))
+                }
+            }
+        } else if let sshTarget = NetworkDiscoveryHelpers.parseManualSshTarget(q) {
+            let hasExplicitUserOrPort = (sshTarget.username?.isEmpty == false) || sshTarget.sshPort != 22
+            let exactExisting = !hasExplicitUserOrPort && items.contains { item in
+                (item.kind == .savedRemote || item.kind == .discoveredLanSsh) && (
+                    item.host.caseInsensitiveCompare(sshTarget.host) == .orderedSame ||
+                    item.displayName.caseInsensitiveCompare(sshTarget.host) == .orderedSame ||
+                    item.aliases.contains { $0.caseInsensitiveCompare(sshTarget.host) == .orderedSame }
+                )
+            }
+            if !exactExisting {
+                var targetLabel = (sshTarget.username?.isEmpty == false)
+                    ? "\(sshTarget.username!)@\(sshTarget.host)"
+                    : sshTarget.host
+                if sshTarget.sshPort != 22 {
+                    targetLabel += ":\(sshTarget.sshPort)"
+                }
                 items.append(DeviceSelectorItem(
                     kind: .manualSshInstall,
-                    deviceId: "ssh-manual:\(ep.host)",
-                    displayName: "Install Tessel Agent on \(ep.host) via SSH...",
+                    deviceId: "ssh-manual:\(targetLabel)",
+                    displayName: "Install Tessel Agent on \(targetLabel) via SSH...",
                     subtitle: "Deploy verified tessel-agent release over SSH & auto-pair",
                     osTag: "SSH",
                     statusBadge: "INSTALL",
                     isOpen: false,
                     requiresPairing: false,
-                    host: ep.host,
-                    port: ep.port,
-                    sshPort: 22
+                    host: sshTarget.host,
+                    port: TesselWireConstants.defaultPort,
+                    sshPort: sshTarget.sshPort,
+                    sshUsername: sshTarget.username
                 ))
             }
         }
@@ -586,12 +657,32 @@ public final class DeviceSelectorViewModel: ObservableObject {
         selectedDeviceId = items.first?.deviceId
     }
 
+    private func matchesAnyKnownHost(_ lanHost: DiscoveredLanHost, knownHosts: Set<String>) -> Bool {
+        if isKnown(lanHost.host, knownHosts: knownHosts) || isKnown(lanHost.hostname, knownHosts: knownHosts) {
+            return true
+        }
+        return lanHost.aliases.contains { isKnown($0, knownHosts: knownHosts) }
+    }
+
+    private func isKnown(_ raw: String, knownHosts: Set<String>) -> Bool {
+        var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasSuffix(".") { clean.removeLast() }
+        guard !clean.isEmpty else { return false }
+        let lower = clean.lowercased()
+        if knownHosts.contains(lower) { return true }
+        if lower.hasSuffix(".local") && lower.count > 6 {
+            return knownHosts.contains(String(lower.dropLast(6)))
+        }
+        return false
+    }
+
     private func matches(_ item: DeviceSelectorItem, query: String) -> Bool {
         if query.isEmpty { return true }
         return item.displayName.localizedCaseInsensitiveContains(query)
             || item.subtitle.localizedCaseInsensitiveContains(query)
             || item.osTag.localizedCaseInsensitiveContains(query)
             || item.deviceId.localizedCaseInsensitiveContains(query)
+            || item.aliases.contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
 
@@ -1124,6 +1215,18 @@ public final class WorkspaceViewModel: ObservableObject {
         refreshDeviceSelectorInventory()
         deviceSelector.resetForOpen()
         isDeviceSelectorOpen = true
+        Task { [weak self] in
+            await self?.triggerDiscoveryRefresh(fullSubnetScan: false)
+        }
+    }
+
+    public func scanLan() async {
+        await triggerDiscoveryRefresh(fullSubnetScan: true)
+    }
+
+    private func triggerDiscoveryRefresh(fullSubnetScan: Bool) async {
+        await discoveryService.refreshDiscovery(fullSubnetScan: fullSubnetScan)
+        refreshDeviceSelectorInventory()
     }
 
     public func openProcessPicker() async {
@@ -1491,7 +1594,8 @@ public final class WorkspaceViewModel: ObservableObject {
                 isUpdate: false,
                 targetDeviceId: nil,
                 osHint: item.osTag.caseInsensitiveCompare("WINDOWS") == .orderedSame ? "windows" : "linux",
-                targetVersion: appVersion
+                targetVersion: appVersion,
+                sshUsername: item.sshUsername ?? item.discoveredLanHost?.sshUsername
             )
             return
         }
@@ -1874,7 +1978,9 @@ public final class WorkspaceViewModel: ObservableObject {
             connectedDeviceIds: connectedIds,
             discoveredLanHosts: discoveryService.discoveredLanHosts,
             agentVersionsByDeviceId: versions,
-            appVersion: appVersion
+            appVersion: appVersion,
+            isScanning: discoveryService.isScanning,
+            scanStatusText: discoveryService.scanStatusText
         )
     }
 

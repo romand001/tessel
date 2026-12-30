@@ -38,7 +38,9 @@ public sealed class DeviceSelectorItemViewModel
         int sshPort = 22,
         bool hasUpdateAvailable = false,
         string? agentVersion = null,
-        bool isPendingForget = false)
+        bool isPendingForget = false,
+        string? sshUsername = null,
+        IReadOnlyList<string>? aliases = null)
     {
         Kind = kind;
         DeviceId = deviceId;
@@ -57,6 +59,8 @@ public sealed class DeviceSelectorItemViewModel
         HasUpdateAvailable = hasUpdateAvailable;
         AgentVersion = agentVersion;
         IsPendingForget = isPendingForget;
+        SshUsername = sshUsername ?? discoveredLanHost?.SshUsername;
+        Aliases = aliases ?? discoveredLanHost?.Aliases ?? Array.Empty<string>();
     }
 
     public DeviceSelectorEntryKind Kind { get; }
@@ -76,6 +80,8 @@ public sealed class DeviceSelectorItemViewModel
     public bool HasUpdateAvailable { get; }
     public string? AgentVersion { get; }
     public bool IsPendingForget { get; }
+    public string? SshUsername { get; }
+    public IReadOnlyList<string> Aliases { get; }
     public string ForgetButtonText => IsPendingForget ? "Sure?" : "✕";
 
     public bool IsSavedRemote => Kind == DeviceSelectorEntryKind.SavedRemote;
@@ -93,6 +99,8 @@ public sealed class DeviceSelectorViewModel : ObservableObject
     private bool _isDeployMode;
     private bool _isProbingOrPairing;
     private bool _isDeploying;
+    private bool _isScanningLan;
+    private string _scanStatusText = string.Empty;
     private bool _pendingInvertAxis;
     private string _pairingHost = string.Empty;
     private int _pairingPort = TesselWireConstants.DefaultPort;
@@ -201,6 +209,33 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         get => _isDeploying;
         set => SetProperty(ref _isDeploying, value);
     }
+
+    public bool IsScanningLan
+    {
+        get => _isScanningLan;
+        private set
+        {
+            if (SetProperty(ref _isScanningLan, value))
+            {
+                OnPropertyChanged(nameof(ScanLanButtonText));
+            }
+        }
+    }
+
+    public string ScanStatusText
+    {
+        get => _scanStatusText;
+        private set
+        {
+            if (SetProperty(ref _scanStatusText, value ?? string.Empty))
+            {
+                OnPropertyChanged(nameof(HasScanStatus));
+            }
+        }
+    }
+
+    public bool HasScanStatus => !string.IsNullOrWhiteSpace(_scanStatusText);
+    public string ScanLanButtonText => _isScanningLan ? "Scanning..." : "Scan LAN";
 
     public string DeployHost
     {
@@ -381,7 +416,7 @@ public sealed class DeviceSelectorViewModel : ObservableObject
     public bool HasPairingError => !string.IsNullOrWhiteSpace(_pairingError);
 
     /// <summary>
-    /// Refreshes the selector's backing inventory of saved devices, discovered LAN agents, and open panes.
+    /// Refreshes the selector's backing inventory of saved devices, discovered LAN agents, merged SSH hosts, and open panes.
     /// </summary>
     public void UpdateInventory(
         IReadOnlyList<SavedRemoteDevice> savedDevices,
@@ -390,7 +425,9 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         IEnumerable<string> connectedDeviceIds,
         IReadOnlyList<DiscoveredLanHost>? discoveredLanHosts = null,
         IReadOnlyDictionary<string, string?>? agentVersionsByDeviceId = null,
-        string appVersion = RemoteAgentDeployer.DefaultAppVersion)
+        string appVersion = RemoteAgentDeployer.DefaultAppVersion,
+        bool isScanning = false,
+        string? scanStatusText = null)
     {
         _savedDevices = savedDevices ?? Array.Empty<SavedRemoteDevice>();
         _discoveredAgents = discoveredAgents ?? Array.Empty<DiscoveredAgent>();
@@ -401,6 +438,8 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             ? new Dictionary<string, string?>(agentVersionsByDeviceId, StringComparer.Ordinal)
             : new Dictionary<string, string?>(StringComparer.Ordinal);
         _appVersion = string.IsNullOrWhiteSpace(appVersion) ? RemoteAgentDeployer.DefaultAppVersion : appVersion;
+        IsScanningLan = isScanning;
+        ScanStatusText = scanStatusText ?? string.Empty;
         if (_pendingForgetDeviceId is not null &&
             !_savedDevices.Any(d => string.Equals(d.DeviceId, _pendingForgetDeviceId, StringComparison.Ordinal)))
         {
@@ -502,14 +541,9 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         OnPropertyChanged(nameof(PendingForgetDeviceId));
         IsPairingMode = false;
         DeployHost = host ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(sshUsername))
-        {
-            DeployUsername = sshUsername.Trim();
-        }
-        else if (string.IsNullOrWhiteSpace(DeployUsername))
-        {
-            DeployUsername = Environment.UserName;
-        }
+        DeployUsername = !string.IsNullOrWhiteSpace(sshUsername)
+            ? sshUsername.Trim()
+            : Environment.UserName;
         DeploySshPortText = (sshPort is >= 1 and <= 65535 ? sshPort : 22).ToString();
         DeployAgentPortText = (agentPort is >= 1 and <= 65535 ? agentPort : TesselWireConstants.DefaultPort).ToString();
         DeployLocalArchivePath = string.Empty;
@@ -639,25 +673,38 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             }
         }
 
-        // 3. Newly discovered unpaired LAN agents (_tessel._tcp)
+        // 3. Newly discovered unpaired LAN agents (_tessel._tcp or port-probed TLS agents)
         var knownHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void AddKnownHostKey(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return;
+            string clean = raw.Trim().TrimEnd('.');
+            if (clean.Length == 0) return;
+            knownHosts.Add(clean);
+            if (clean.EndsWith(".local", StringComparison.OrdinalIgnoreCase) && clean.Length > 6)
+            {
+                knownHosts.Add(clean[..^6]);
+            }
+        }
+
         foreach (SavedRemoteDevice s in _savedDevices)
         {
-            knownHosts.Add(s.Host);
-            knownHosts.Add(s.DisplayName);
+            AddKnownHostKey(s.Host);
+            AddKnownHostKey(s.DisplayName);
         }
 
         foreach (DiscoveredAgent agent in _discoveredAgents)
         {
-            knownHosts.Add(agent.Host);
-            knownHosts.Add(agent.DisplayName);
+            AddKnownHostKey(agent.Host);
+            AddKnownHostKey(agent.DisplayName);
             if (matchedDiscoveredIds.Contains(agent.AgentId)) continue;
 
+            string agentSource = agent.AgentId.StartsWith("probed-", StringComparison.OrdinalIgnoreCase) ? "LAN" : "mDNS";
             var entry = new DeviceSelectorItemViewModel(
                 DeviceSelectorEntryKind.DiscoveredLan,
                 $"remote:{agent.AgentId}",
                 agent.DisplayName,
-                $"{agent.Host}:{agent.Port}  •  mDNS",
+                $"{agent.Host}:{agent.Port}  •  {agentSource}",
                 agent.OsKind.ToUpperInvariant(),
                 "NEW",
                 isOpen: false,
@@ -672,19 +719,25 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             }
         }
 
-        // 4. Bare LAN hosts discovered via _ssh._tcp (one-click SSH agent installation)
+        // 4. Merged SSH-installable hosts (~/.ssh/config, broadened mDNS, and on-demand LAN probes)
         foreach (DiscoveredLanHost lanHost in _discoveredLanHosts)
         {
-            if (knownHosts.Contains(lanHost.Host) || knownHosts.Contains(lanHost.Hostname))
+            if (MatchesAnyKnownHost(lanHost, knownHosts))
             {
                 continue;
             }
+
+            string sourceLabel = string.IsNullOrWhiteSpace(lanHost.Source) ? "LAN" : lanHost.Source;
+            string endpointPart = !string.IsNullOrWhiteSpace(lanHost.SshUsername)
+                ? $"{lanHost.SshUsername}@{lanHost.Host}:{lanHost.SshPort}"
+                : $"{lanHost.Host}:{lanHost.SshPort}";
+            string subtitle = $"{endpointPart}  •  {sourceLabel}";
 
             var entry = new DeviceSelectorItemViewModel(
                 DeviceSelectorEntryKind.DiscoveredLanSsh,
                 $"ssh:{lanHost.Host}:{lanHost.SshPort}",
                 lanHost.Hostname,
-                $"{lanHost.Host}:{lanHost.SshPort}  •  Install Tessel Agent via SSH",
+                subtitle,
                 lanHost.OsHint.ToUpperInvariant(),
                 "INSTALL",
                 isOpen: false,
@@ -692,7 +745,9 @@ public sealed class DeviceSelectorViewModel : ObservableObject
                 host: lanHost.Host,
                 port: TesselWireConstants.DefaultPort,
                 discoveredLanHost: lanHost,
-                sshPort: lanHost.SshPort);
+                sshPort: lanHost.SshPort,
+                sshUsername: lanHost.SshUsername,
+                aliases: lanHost.Aliases);
 
             if (MatchesQuery(entry, q))
             {
@@ -700,7 +755,7 @@ public sealed class DeviceSelectorViewModel : ObservableObject
             }
         }
 
-        // 5. Inline manual host[:port] connect AND SSH install options when search text parses as an endpoint
+        // 5. Inline manual host[:port] connect AND SSH install options (plus bare aliases & user@host[:port])
         if (RemoteEndpointHelpers.TryParseEndpoint(q, out string manualHost, out int manualPort))
         {
             bool exactSaved = _savedDevices.Any(s =>
@@ -719,18 +774,58 @@ public sealed class DeviceSelectorViewModel : ObservableObject
                     host: manualHost,
                     port: manualPort));
 
+                bool hasExactSshEntry = items.Any(i =>
+                    i.Kind == DeviceSelectorEntryKind.DiscoveredLanSsh &&
+                    string.Equals(i.Host, manualHost, StringComparison.OrdinalIgnoreCase));
+                if (!hasExactSshEntry)
+                {
+                    items.Add(new DeviceSelectorItemViewModel(
+                        DeviceSelectorEntryKind.ManualSshInstall,
+                        $"ssh-manual:{manualHost}",
+                        $"Install Tessel Agent on {manualHost} via SSH...",
+                        "Deploy verified tessel-agent release over SSH & auto-pair",
+                        "SSH",
+                        "INSTALL",
+                        isOpen: false,
+                        requiresPairing: false,
+                        host: manualHost,
+                        port: manualPort,
+                        sshPort: 22));
+                }
+            }
+        }
+        else if (NetworkDiscoveryHelpers.TryParseManualSshTarget(q, out ManualSshTarget sshTarget))
+        {
+            bool hasExplicitUserOrPort = !string.IsNullOrWhiteSpace(sshTarget.Username) || sshTarget.SshPort != 22;
+            bool exactExistingMatch = !hasExplicitUserOrPort && items.Any(i =>
+                i.Kind is DeviceSelectorEntryKind.SavedRemote or DeviceSelectorEntryKind.DiscoveredLanSsh &&
+                (string.Equals(i.Host, sshTarget.Host, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(i.DisplayName, sshTarget.Host, StringComparison.OrdinalIgnoreCase) ||
+                 i.Aliases.Any(a => string.Equals(a, sshTarget.Host, StringComparison.OrdinalIgnoreCase))));
+
+            if (!exactExistingMatch)
+            {
+                string targetLabel = !string.IsNullOrWhiteSpace(sshTarget.Username)
+                    ? $"{sshTarget.Username}@{sshTarget.Host}"
+                    : sshTarget.Host;
+                if (sshTarget.SshPort != 22)
+                {
+                    targetLabel = $"{targetLabel}:{sshTarget.SshPort}";
+                }
+
                 items.Add(new DeviceSelectorItemViewModel(
                     DeviceSelectorEntryKind.ManualSshInstall,
-                    $"ssh-manual:{manualHost}",
-                    $"Install Tessel Agent on {manualHost} via SSH...",
+                    $"ssh-manual:{targetLabel}",
+                    $"Install Tessel Agent on {targetLabel} via SSH...",
                     "Deploy verified tessel-agent release over SSH & auto-pair",
                     "SSH",
                     "INSTALL",
                     isOpen: false,
                     requiresPairing: false,
-                    host: manualHost,
-                    port: manualPort,
-                    sshPort: 22));
+                    host: sshTarget.Host,
+                    port: TesselWireConstants.DefaultPort,
+                    sshPort: sshTarget.SshPort,
+                    sshUsername: sshTarget.Username));
             }
         }
 
@@ -757,12 +852,44 @@ public sealed class DeviceSelectorViewModel : ObservableObject
         }
     }
 
+    private static bool MatchesAnyKnownHost(DiscoveredLanHost lanHost, HashSet<string> knownHosts)
+    {
+        if (IsKnown(lanHost.Host, knownHosts) || IsKnown(lanHost.Hostname, knownHosts))
+        {
+            return true;
+        }
+
+        if (lanHost.Aliases is not null)
+        {
+            foreach (string alias in lanHost.Aliases)
+            {
+                if (IsKnown(alias, knownHosts))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsKnown(string? raw, HashSet<string> knownHosts)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string clean = raw.Trim().TrimEnd('.');
+        if (knownHosts.Contains(clean)) return true;
+        return clean.EndsWith(".local", StringComparison.OrdinalIgnoreCase) &&
+               clean.Length > 6 &&
+               knownHosts.Contains(clean[..^6]);
+    }
+
     private static bool MatchesQuery(DeviceSelectorItemViewModel item, string query)
     {
         if (string.IsNullOrEmpty(query)) return true;
         return item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                item.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                item.OsTag.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-               item.DeviceId.Contains(query, StringComparison.OrdinalIgnoreCase);
+               item.DeviceId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               item.Aliases.Any(a => a.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 }

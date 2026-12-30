@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+### Added
+- **Layered Network Discovery:** Added `~/.ssh/config` host parsing, multi-NIC mDNS discovery (`_tessel._tcp` / `_ssh._tcp`), and on-demand LAN scanning in the Device Selector across Windows and macOS.
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

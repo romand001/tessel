@@ -22,6 +22,7 @@ public partial class DeviceSelectorModal : UserControl
     public event EventHandler<string>? ForgetDeviceRequested;
     public event EventHandler<string>? RepairDeviceRequested;
     public event EventHandler<string>? UpdateDeviceRequested;
+    public event EventHandler? ScanLanRequested;
     public event EventHandler? CloseRequested;
 
     public void FocusInput()
@@ -196,6 +197,13 @@ public partial class DeviceSelectorModal : UserControl
     private void OnConfirmDeployClick(object sender, RoutedEventArgs e)
     {
         ConfirmDeployRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnScanLanClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        ScanLanRequested?.Invoke(this, EventArgs.Empty);
+        FocusInput();
     }
 
     private void OnCancelDeployClick(object sender, RoutedEventArgs e)

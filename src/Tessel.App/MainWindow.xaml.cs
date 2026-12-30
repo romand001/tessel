@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         DeviceSelectorOverlay.ForgetDeviceRequested += OnDeviceSelectorForgetDevice;
         DeviceSelectorOverlay.RepairDeviceRequested += OnDeviceSelectorRepairDevice;
         DeviceSelectorOverlay.UpdateDeviceRequested += OnDeviceSelectorUpdateDevice;
+        DeviceSelectorOverlay.ScanLanRequested += OnDeviceSelectorScanLan;
         DeviceSelectorOverlay.CloseRequested += OnModalCloseRequested;
         ProcessPickerOverlay.ProcessSelected += OnPickerProcessSelected;
         ProcessPickerOverlay.CloseRequested += OnModalCloseRequested;
@@ -441,6 +442,12 @@ public partial class MainWindow : Window
     private void OnDeviceSelectorUpdateDevice(object? sender, string deviceId)
     {
         _workspace.OpenSshUpdateForDevice(deviceId);
+        DeviceSelectorOverlay.FocusInput();
+    }
+
+    private async void OnDeviceSelectorScanLan(object? sender, EventArgs e)
+    {
+        await _workspace.ScanLanAsync();
         DeviceSelectorOverlay.FocusInput();
     }
 

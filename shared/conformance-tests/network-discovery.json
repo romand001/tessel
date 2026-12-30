@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "sshConfigCases": [
+    {
+      "name": "mixed-lf-crlf-wildcards-match-and-multi-alias",
+      "content": "# Global defaults skipped\r\nHost *\r\n    ServerAliveInterval 60\r\n\r\nHost haos homeassistant 192.168.2.172\n    HostName 192.168.2.172\n    Port 22\n    User admin\n\nHost compute.local compute voice-gpu 192.168.2.228\r\n    HostName=192.168.2.228\r\n    User \"darie\"\r\n    User ignored-second-user\r\n\r\nMatch host *.corp.internal\n    HostName 10.99.0.1\n    User corp\n\nHost pve proxmox 192.168.2.50\n    HostName 192.168.2.50\n    User root\n    Port 2222\n\nHost *.lab !bastion.lab\n    User nobody\n\nHost 192.168.2.99\n    User backup\n    Port 99999\n",
+      "expected": [
+        {
+          "displayName": "haos",
+          "host": "192.168.2.172",
+          "username": "admin",
+          "port": 22,
+          "aliases": ["haos", "homeassistant", "192.168.2.172"]
+        },
+        {
+          "displayName": "compute.local",
+          "host": "192.168.2.228",
+          "username": "darie",
+          "port": 22,
+          "aliases": ["compute.local", "compute", "voice-gpu", "192.168.2.228"]
+        },
+        {
+          "displayName": "pve",
+          "host": "192.168.2.50",
+          "username": "root",
+          "port": 2222,
+          "aliases": ["pve", "proxmox", "192.168.2.50"]
+        },
+        {
+          "displayName": "192.168.2.99",
+          "host": "192.168.2.99",
+          "username": "backup",
+          "port": 22,
+          "aliases": ["192.168.2.99"]
+        }
+      ]
+    },
+    {
+      "name": "duplicate-host-port-first-wins",
+      "content": "Host nas\n    HostName 10.0.0.10\n    User first\nHost nas-dup\n    HostName 10.0.0.10\n    User second\nHost nas-altport\n    HostName 10.0.0.10\n    Port 2200\n    User alt\n",
+      "expected": [
+        {
+          "displayName": "nas",
+          "host": "10.0.0.10",
+          "username": "first",
+          "port": 22,
+          "aliases": ["nas"]
+        },
+        {
+          "displayName": "nas-altport",
+          "host": "10.0.0.10",
+          "username": "alt",
+          "port": 2200,
+          "aliases": ["nas-altport"]
+        }
+      ]
+    }
+  ],
+  "sshBannerCases": [
+    { "banner": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5", "expectedOsHint": "LINUX" },
+    { "banner": "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3", "expectedOsHint": "LINUX" },
+    { "banner": "SSH-2.0-dropbear_2022.83", "expectedOsHint": "LINUX" },
+    { "banner": "SSH-2.0-OpenSSH_for_Windows_9.5", "expectedOsHint": "WINDOWS" },
+    { "banner": "SSH-2.0-OpenSSH_9.8 Apple", "expectedOsHint": "MACOS" },
+    { "banner": "SSH-2.0-OpenSSH_9.8", "expectedOsHint": "SSH" },
+    { "banner": "HTTP/1.1 400 Bad Request", "expectedOsHint": "SSH" },
+    { "banner": "", "expectedOsHint": "SSH" }
+  ],
+  "arpTableCases": [
+    {
+      "name": "windows-arp-a",
+      "output": "\r\nInterface: 192.168.2.167 --- 0xf\r\n  Internet Address      Physical Address      Type\r\n  192.168.2.1           34-5d-9e-f9-87-20     dynamic\r\n  192.168.2.50          e8-97-44-10-b3-f5     dynamic\r\n  192.168.2.165         dc-a6-32-9c-9e-6f     dynamic\r\n  192.168.2.255         ff-ff-ff-ff-ff-ff     static\r\n  224.0.0.251           01-00-5e-00-00-fb     static\r\n  169.254.112.100       aa-bb-cc-dd-ee-ff     dynamic\r\n  127.0.0.1             00-00-00-00-00-00     static\r\n",
+      "expectedIps": ["192.168.2.1", "192.168.2.50", "192.168.2.165"]
+    },
+    {
+      "name": "macos-bsd-arp-an",
+      "output": "? (192.168.2.228) at bc:24:11:c9:4a:c9 on en0 ifscope [ethernet]\n? (192.168.2.50) at e8:97:44:10:b3:f5 on en0 ifscope [ethernet]\n? (192.168.2.99) at (incomplete) on en0 ifscope [ethernet]\n? (192.168.2.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]\n? (224.0.0.251) at 1:0:5e:0:0:fb on en0 ifscope permanent [ethernet]\n? (192.168.2.50) at e8:97:44:10:b3:f5 on en0 ifscope [ethernet]\n",
+      "expectedIps": ["192.168.2.50", "192.168.2.228"]
+    }
+  ],
+  "subnetEnumerationCases": [
+    {
+      "name": "slash-29-small-subnet",
+      "localIp": "192.168.10.2",
+      "subnetMask": "255.255.255.248",
+      "maxHosts": 254,
+      "expectedCount": 5,
+      "expectedFirst": "192.168.10.1",
+      "expectedLast": "192.168.10.6",
+      "mustNotContain": ["192.168.10.0", "192.168.10.2", "192.168.10.7"]
+    },
+    {
+      "name": "slash-24-full-subnet",
+      "localIp": "192.168.2.167",
+      "subnetMask": "255.255.255.0",
+      "maxHosts": 254,
+      "expectedCount": 253,
+      "expectedFirst": "192.168.2.1",
+      "expectedLast": "192.168.2.254",
+      "mustNotContain": ["192.168.2.0", "192.168.2.167", "192.168.2.255"]
+    },
+    {
+      "name": "slash-16-clamped-to-local-24",
+      "localIp": "10.0.5.12",
+      "subnetMask": "255.255.0.0",
+      "maxHosts": 254,
+      "expectedCount": 253,
+      "expectedFirst": "10.0.5.1",
+      "expectedLast": "10.0.5.254",
+      "mustNotContain": ["10.0.5.0", "10.0.5.12", "10.0.5.255"]
+    },
+    {
+      "name": "slash-31-rejected",
+      "localIp": "192.168.1.2",
+      "subnetMask": "255.255.255.254",
+      "maxHosts": 254,
+      "expectedCount": 0
+    },
+    {
+      "name": "slash-32-rejected",
+      "localIp": "192.168.1.2",
+      "subnetMask": "255.255.255.255",
+      "maxHosts": 254,
+      "expectedCount": 0
+    },
+    {
+      "name": "loopback-rejected",
+      "localIp": "127.0.0.1",
+      "subnetMask": "255.0.0.0",
+      "maxHosts": 254,
+      "expectedCount": 0
+    },
+    {
+      "name": "apipa-rejected",
+      "localIp": "169.254.112.100",
+      "subnetMask": "255.255.0.0",
+      "maxHosts": 254,
+      "expectedCount": 0
+    }
+  ],
+  "manualSshTargetCases": [
+    { "input": "pve", "valid": true, "host": "pve", "username": null, "sshPort": 22 },
+    { "input": "darie@compute", "valid": true, "host": "compute", "username": "darie", "sshPort": 22 },
+    { "input": "root@192.168.2.50:2222", "valid": true, "host": "192.168.2.50", "username": "root", "sshPort": 2222 },
+    { "input": "nas-01:2200", "valid": true, "host": "nas-01", "username": null, "sshPort": 2200 },
+    { "input": "admin@[fe80::1]:2222", "valid": true, "host": "fe80::1", "username": "admin", "sshPort": 2222 },
+    { "input": "p", "valid": false, "host": "", "username": null, "sshPort": 22 },
+    { "input": "local", "valid": false, "host": "", "username": null, "sshPort": 22 },
+    { "input": "bad host", "valid": false, "host": "", "username": null, "sshPort": 22 },
+    { "input": "pve:99999", "valid": false, "host": "", "username": null, "sshPort": 22 }
+  ],
+  "workstationNameCases": [
+    { "input": "raspberrypi [dc:a6:32:9c:9e:6f]", "expected": "raspberrypi" },
+    { "input": "homelab-nas.local [AA:BB:CC:DD:EE:FF]", "expected": "homelab-nas" },
+    { "input": "compute.local.", "expected": "compute" },
+    { "input": "plain-host", "expected": "plain-host" }
+  ],
+  "hostMergeCases": [
+    {
+      "name": "ssh-config-enriched-by-lan-probe-and-mdns",
+      "inputs": [
+        {
+          "hostname": "pve",
+          "host": "192.168.2.50",
+          "sshPort": 22,
+          "osHint": "SSH",
+          "sshUsername": "root",
+          "source": "SSH Config",
+          "aliases": ["pve", "proxmox", "192.168.2.50"]
+        },
+        {
+          "hostname": "192.168.2.50",
+          "host": "192.168.2.50",
+          "sshPort": 22,
+          "osHint": "LINUX",
+          "sshUsername": null,
+          "source": "LAN",
+          "aliases": []
+        },
+        {
+          "hostname": "raspberrypi",
+          "host": "192.168.2.165",
+          "sshPort": 22,
+          "osHint": "LINUX",
+          "sshUsername": null,
+          "source": "LAN",
+          "aliases": ["raspberrypi"]
+        },
+        {
+          "hostname": "respeaker",
+          "host": "192.168.2.165",
+          "sshPort": 22,
+          "osHint": "SSH",
+          "sshUsername": "darie",
+          "source": "SSH Config",
+          "aliases": ["respeaker", "pi", "192.168.2.165"]
+        }
+      ],
+      "expected": [
+        {
+          "hostname": "pve",
+          "host": "192.168.2.50",
+          "sshPort": 22,
+          "osHint": "LINUX",
+          "sshUsername": "root",
+          "source": "SSH Config • LAN",
+          "aliases": ["pve", "proxmox", "192.168.2.50"]
+        },
+        {
+          "hostname": "respeaker",
+          "host": "192.168.2.165",
+          "sshPort": 22,
+          "osHint": "LINUX",
+          "sshUsername": "darie",
+          "source": "SSH Config • LAN",
+          "aliases": ["respeaker", "pi", "192.168.2.165", "raspberrypi"]
+        }
+      ]
+    }
+  ]
+}

@@ -918,6 +918,34 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         RefreshDeviceSelectorInventory();
         DeviceSelector.ResetForOpen();
         IsDeviceSelectorOpen = true;
+        _ = TriggerDiscoveryRefreshAsync(fullSubnetScan: false);
+    }
+
+    /// <summary>
+    /// Runs an explicit user-triggered `/24` local subnet sweep to locate SSH hosts or Tessel agents
+    /// not yet present in `~/.ssh/config`, mDNS, or the local ARP cache.
+    /// </summary>
+    public Task ScanLanAsync(CancellationToken ct = default) =>
+        TriggerDiscoveryRefreshAsync(fullSubnetScan: true, ct);
+
+    private async Task TriggerDiscoveryRefreshAsync(bool fullSubnetScan, CancellationToken ct = default)
+    {
+        if (_disposed) return;
+        try
+        {
+            await _discoveryService.RefreshDiscoveryAsync(fullSubnetScan, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Non-fatal: discovery degrades cleanly when offline or blocked
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                _dispatchToUi(RefreshDeviceSelectorInventory);
+            }
+        }
     }
 
     public async Task OpenProcessPickerAsync(CancellationToken ct = default)
@@ -1304,7 +1332,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 isUpdate: false,
                 targetDeviceId: null,
                 osHint: item.OsTag.Equals("WINDOWS", StringComparison.OrdinalIgnoreCase) ? "windows" : "linux",
-                targetVersion: _appVersion);
+                targetVersion: _appVersion,
+                sshUsername: item.SshUsername ?? item.DiscoveredLanHost?.SshUsername);
             return;
         }
 
@@ -1974,7 +2003,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             connectedIds,
             _discoveryService.DiscoveredLanHosts,
             versions,
-            _appVersion);
+            _appVersion,
+            _discoveryService.IsScanning,
+            _discoveryService.ScanStatusText);
     }
 
     private void PersistWorkspaceLayout()

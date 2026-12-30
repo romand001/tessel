@@ -67,17 +67,24 @@ public protocol CredentialStoring: AnyObject {
     func deleteToken(deviceId: String)
 }
 
-/// Discovers Tessel headless agents advertising `_tessel._tcp` and SSH-capable LAN hosts (`_ssh._tcp`).
+/// Discovers Tessel headless agents advertising `_tessel._tcp` and SSH-capable hosts via `~/.ssh/config`,
+/// broadened Bonjour/mDNS, and on-demand ARP/subnet probing.
 public protocol DeviceDiscoveryProviding: AnyObject {
     var discoveredAgents: [DiscoveredAgent] { get }
     var discoveredLanHosts: [DiscoveredLanHost] { get }
+    var isScanning: Bool { get }
+    var scanStatusText: String? { get }
     var onDiscoveredAgentsChanged: (([DiscoveredAgent]) -> Void)? { get set }
     func start()
     func stop()
+    func refreshDiscovery(fullSubnetScan: Bool) async
 }
 
 public extension DeviceDiscoveryProviding {
     var discoveredLanHosts: [DiscoveredLanHost] { [] }
+    var isScanning: Bool { false }
+    var scanStatusText: String? { nil }
+    func refreshDiscovery(fullSubnetScan: Bool) async {}
 }
 
 /// Streaming TLS 1.3 tessel-wire/1 client connection to a single remote agent.

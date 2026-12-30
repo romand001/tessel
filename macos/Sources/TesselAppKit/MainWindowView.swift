@@ -70,6 +70,9 @@ public struct MainWindowView: View {
                             onUpdateDevice: { deviceId in
                                 workspace.openSshUpdateForDevice(deviceId)
                             },
+                            onScanLan: {
+                                Task { await workspace.scanLan() }
+                            },
                             onClose: { workspace.closeActiveModal() }
                         )
                     }
