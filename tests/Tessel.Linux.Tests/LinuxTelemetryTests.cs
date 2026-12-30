@@ -133,9 +133,13 @@ public sealed class LinuxTelemetryTests
             WriteFile(sys, Path.Combine("class", "hwmon", "hwmon1", "temp1_input"), "43000\n");
             WriteFile(sys, Path.Combine("class", "hwmon", "hwmon1", "temp1_label"), "nvme0n1 Composite\n");
 
-            // RAPL wraparound test: initial energy near max_energy_range_uj
-            WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "max_energy_range_uj"), "100000000\n");
-            WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "energy_uj"), "90000000\n");
+            // RAPL wraparound test: Linux sysfs uses ':' in directory names ('intel-rapl:0'), which NTFS forbids on Windows
+            bool canTestRaplColonDir = !OperatingSystem.IsWindows();
+            if (canTestRaplColonDir)
+            {
+                WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "max_energy_range_uj"), "100000000\n");
+                WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "energy_uj"), "90000000\n");
+            }
 
             // AMD integrated APU DRM (no GPU power sensor -> IsSharedPackagePower = true)
             WriteFile(sys, Path.Combine("class", "drm", "card0", "device", "vendor"), "0x1002\n");
@@ -180,11 +184,17 @@ public sealed class LinuxTelemetryTests
                     lo: 2000 20 0 0 0 0 0 0 2000 20 0 0 0 0 0 0
                 enp5s0: 2048576 200 0 0 0 0 0 0 1024288 100 0 0 0 0 0 0
                 """);
-            WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "energy_uj"), "25000000\n");
+            if (canTestRaplColonDir)
+            {
+                WriteFile(sys, Path.Combine("class", "powercap", "intel-rapl:0", "energy_uj"), "25000000\n");
+            }
 
             SystemTelemetrySnapshot tick2 = provider.SampleSync(overrideDeltaSeconds: 1.0);
             Assert.Equal(50.0, tick2.Cpu.TotalLoadPercent, precision: 2);
-            Assert.Equal(35.0, tick2.Cpu.PowerWatts!.Value, precision: 2);
+            if (canTestRaplColonDir)
+            {
+                Assert.Equal(35.0, tick2.Cpu.PowerWatts!.Value, precision: 2);
+            }
             Assert.Equal("AMD Radeon GPU", tick2.Gpu.Name);
             Assert.True(tick2.Gpu.IsSharedPackagePower);
             Assert.Equal(2200.0, tick2.Gpu.CoreClockMHz!.Value, precision: 2);
