@@ -1,0 +1,311 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:Tessel.Linux.App.Converters"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
+             x:Class="Tessel.Linux.App.Views.DeviceSelectorModal">
+
+    <Grid Background="{DynamicResource ModalScrimBrush}"
+          PointerPressed="OnBackdropPointerPressed">
+        <Border MaxWidth="640"
+                MaxHeight="520"
+                Margin="16,38,16,16"
+                VerticalAlignment="Top"
+                Background="{DynamicResource CardSurfaceBrush}"
+                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                PointerPressed="OnCardPointerPressed">
+            <Grid RowDefinitions="Auto,*,Auto">
+                <!-- List Mode: Search Input -->
+                <Border Grid.Row="0"
+                        Padding="12,10"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        IsVisible="{Binding IsListMode}">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right"
+                                Content="{Binding ScanLanButtonText}"
+                                Padding="10,4"
+                                Margin="8,0,0,0"
+                                FontSize="10.5"
+                                Focusable="False"
+                                IsEnabled="{Binding IsScanningLan, Converter={x:Static conv:InvertBoolConverter.Instance}}"
+                                ToolTip.Tip="Sweep local /24 network for SSH hosts and Tessel agents"
+                                Click="OnScanLanClick"
+                                Classes="pillToggle" />
+
+                        <TextBox x:Name="SearchTextBox"
+                                 Text="{Binding SearchQuery, Mode=TwoWay}"
+                                 Watermark="Search devices, SSH aliases, or enter host[:port]..."
+                                 Classes="obsidianInput" />
+                    </DockPanel>
+                </Border>
+
+                <!-- Pairing Mode Header -->
+                <Border Grid.Row="0"
+                        Padding="14,10"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        IsVisible="{Binding IsPairingMode}">
+                    <StackPanel>
+                        <TextBlock Text="PAIR REMOTE AGENT (TLS TOFU)"
+                                   Classes="mono"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SeverityNominalBrush}" />
+                        <TextBlock Text="{Binding PairingEndpointText}"
+                                   Classes="mono"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- SSH Install / Update Mode Header -->
+                <Border Grid.Row="0"
+                        Padding="14,10"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,0,0,1"
+                        IsVisible="{Binding IsDeployMode}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding DeployTitleText}"
+                                   Classes="mono"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SeverityNominalBrush}" />
+                        <TextBlock Text="Deploys SHA-256 verified tessel-agent via SSH (keeps tessel-wire/1 strictly read-only)"
+                                   Classes="muted"
+                                   FontSize="10.5"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Body: Device List OR Inline TOFU Pairing OR Inline SSH Deploy -->
+                <Grid Grid.Row="1">
+                    <!-- Device List -->
+                    <StackPanel IsVisible="{Binding IsListMode}">
+                        <TextBlock Text="{Binding ScanStatusText}"
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   FontSize="10.5"
+                                   Margin="12,8,12,0"
+                                   IsVisible="{Binding HasScanStatus}" />
+
+                        <TextBlock Text="Probing remote agent TLS certificate..."
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   FontSize="11"
+                                   Margin="12,8,12,0"
+                                   IsVisible="{Binding IsProbingOrPairing}" />
+
+                        <TextBlock Text="{Binding PairingError}"
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityHotBrush}"
+                                   FontSize="11"
+                                   Margin="12,8,12,0"
+                                   TextWrapping="Wrap"
+                                   IsVisible="{Binding HasPairingError}" />
+
+                        <ListBox x:Name="DeviceListBox"
+                                 ItemsSource="{Binding FilteredItems}"
+                                 SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="6"
+                                 MaxHeight="360"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 Focusable="False">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:DeviceSelectorItemViewModel">
+                                    <DockPanel Margin="2,1">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <Button Content="Update"
+                                                    Classes="pillToggle"
+                                                    Classes.warn="{Binding HasUpdateAvailable}"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,4,0"
+                                                    ToolTip.Tip="Update tessel-agent on this device via SSH"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowUpdateClick"
+                                                    IsVisible="{Binding IsSavedRemote}" />
+
+                                            <Button Content="Re-pair"
+                                                    Classes="pillToggle"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,4,0"
+                                                    ToolTip.Tip="Re-verify TLS fingerprint and pairing token"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowRepairClick"
+                                                    IsVisible="{Binding IsSavedRemote}" />
+
+                                            <Button Content="{Binding ForgetButtonText}"
+                                                    Classes="pillToggle"
+                                                    Classes.danger="{Binding IsPendingForget}"
+                                                    Padding="5,1"
+                                                    FontSize="9.5"
+                                                    Margin="0,0,6,0"
+                                                    ToolTip.Tip="Click twice (or press Delete twice) to forget saved device and delete stored token"
+                                                    Tag="{Binding}"
+                                                    Click="OnRowForgetClick"
+                                                    IsVisible="{Binding IsSavedRemote}" />
+
+                                            <Border Background="{DynamicResource CanvasBrush}"
+                                                    BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="3"
+                                                    Padding="5,1"
+                                                    Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding OsTag}" Classes="mono" FontSize="9.5" Foreground="{DynamicResource MutedTextBrush}" />
+                                            </Border>
+
+                                            <Border Background="{DynamicResource NominalFillBrush}"
+                                                    BorderBrush="{DynamicResource SeverityNominalBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="3"
+                                                    Padding="6,1">
+                                                <TextBlock Text="{Binding StatusBadge}" Classes="mono" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource SeverityNominalBrush}" />
+                                            </Border>
+                                        </StackPanel>
+
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" Classes="base" FontSize="12.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Subtitle}" Classes="mono" FontSize="10.5" Foreground="{DynamicResource MutedTextBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+
+                    <!-- Inline TOFU Fingerprint + Token Pairing Form -->
+                    <StackPanel Margin="14,12" IsVisible="{Binding IsPairingMode}">
+                        <TextBlock Text="VERIFY AGENT SHA-256 CERTIFICATE FINGERPRINT" Classes="muted" FontSize="10" />
+                        <Border Background="{DynamicResource CanvasBrush}"
+                                BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="4"
+                                Padding="10,8"
+                                Margin="0,4,0,12">
+                            <TextBlock Text="{Binding PairingFingerprintSha256}" Classes="mono" FontSize="11" Foreground="{DynamicResource PrimaryTextBrush}" TextWrapping="Wrap" />
+                        </Border>
+
+                        <TextBlock Text="AGENT PAIRING TOKEN" Classes="muted" FontSize="10" />
+                        <TextBox x:Name="TokenTextBox"
+                                 Text="{Binding PairingTokenInput, Mode=TwoWay}"
+                                 Classes="obsidianInput"
+                                 Margin="0,4,0,8" />
+
+                        <TextBlock Text="Verifying token over pinned TLS..."
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   FontSize="11"
+                                   Margin="0,0,0,8"
+                                   IsVisible="{Binding IsProbingOrPairing}" />
+
+                        <TextBlock Text="{Binding PairingError}"
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityHotBrush}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8"
+                                   IsVisible="{Binding HasPairingError}" />
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                            <Button Content="Cancel"
+                                    Classes="pillToggle"
+                                    Padding="10,4"
+                                    Margin="0,0,8,0"
+                                    Click="OnCancelPairingClick" />
+                            <Button Content="Trust &amp; Connect (Enter)"
+                                    Classes="pillToggle primary"
+                                    Padding="12,4"
+                                    IsEnabled="{Binding !IsProbingOrPairing}"
+                                    Click="OnConfirmPairingClick" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- Inline SSH Push-Install & Agent Update Form -->
+                    <StackPanel Margin="14,12" IsVisible="{Binding IsDeployMode}">
+                        <Grid ColumnDefinitions="2*,8,1.2*,8,70,8,80">
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="TARGET HOST" Classes="muted" FontSize="10" />
+                                <TextBox x:Name="DeployHostTextBox" Text="{Binding DeployHost, Mode=TwoWay}" Classes="obsidianInput" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="SSH USER" Classes="muted" FontSize="10" />
+                                <TextBox x:Name="DeployUserTextBox" Text="{Binding DeployUsername, Mode=TwoWay}" Classes="obsidianInput" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="SSH PORT" Classes="muted" FontSize="10" />
+                                <TextBox Text="{Binding DeploySshPortText, Mode=TwoWay}" Classes="obsidianInput" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="6">
+                                <TextBlock Text="AGENT PORT" Classes="muted" FontSize="10" />
+                                <TextBox Text="{Binding DeployAgentPortText, Mode=TwoWay}" Classes="obsidianInput" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="LOCAL AGENT ARCHIVE PATH (OPTIONAL — BLANK DOWNLOADS VERIFIED GITHUB RELEASE)"
+                                   Classes="muted"
+                                   FontSize="10"
+                                   Margin="0,10,0,0" />
+                        <TextBox Text="{Binding DeployLocalArchivePath, Mode=TwoWay}" Classes="obsidianInput" Margin="0,4,0,8" />
+
+                        <TextBlock Text="{Binding DeployStatusMessage}"
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityNominalBrush}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,6"
+                                   IsVisible="{Binding HasDeployStatus}" />
+
+                        <TextBlock Text="{Binding DeployError}"
+                                   Classes="mono"
+                                   Foreground="{DynamicResource SeverityHotBrush}"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,8"
+                                   IsVisible="{Binding HasDeployError}" />
+
+                        <DockPanel Margin="0,4,0,0">
+                            <Button DockPanel.Dock="Left"
+                                    Content="Copy One-Liner (No SSH)"
+                                    Classes="pillToggle"
+                                    Padding="10,4"
+                                    ToolTip.Tip="Copy standalone install/update command to clipboard"
+                                    Click="OnCopyOneLinerClick" />
+
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="Cancel"
+                                        Classes="pillToggle"
+                                        Padding="10,4"
+                                        Margin="0,0,8,0"
+                                        Click="OnCancelDeployClick" />
+                                <Button Content="{Binding DeployConfirmButtonText}"
+                                        Classes="pillToggle primary"
+                                        Padding="12,4"
+                                        IsEnabled="{Binding !IsDeploying}"
+                                        Click="OnConfirmDeployClick" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Footer Shortcut Hints -->
+                <Border Grid.Row="2"
+                        Background="{DynamicResource CanvasBrush}"
+                        BorderBrush="{DynamicResource HairlineBorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,8,8"
+                        Padding="12,6">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="↑/↓ Select  •  Enter Open/Install  •  Shift+Enter Flip Axis  •  Del Forget" />
+                        <TextBlock DockPanel.Dock="Right" HorizontalAlignment="Right" Classes="muted" FontFamily="{StaticResource MonoFontFamily}" FontSize="10.5" Text="Esc / Ctrl+W Close" />
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

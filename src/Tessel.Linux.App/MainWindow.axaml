@@ -1,0 +1,219 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Tessel.Linux.App.Controls"
+        xmlns:views="clr-namespace:Tessel.Linux.App.Views"
+        x:Class="Tessel.Linux.App.MainWindow"
+        Title="Tessel"
+        MinWidth="240"
+        MinHeight="320"
+        CanResize="True"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="32"
+        Background="{DynamicResource CanvasBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}"
+        Focusable="True">
+
+    <Border BorderBrush="{DynamicResource HairlineBorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource CanvasBrush}">
+        <Grid RowDefinitions="32,*">
+            <!-- Slim 32px Minimalist Titlebar: Pressable TESSEL Dropdown Menu on Left + Caption Buttons on Right -->
+            <Border x:Name="TitlebarBorder"
+                    Grid.Row="0"
+                    Background="{DynamicResource CanvasBrush}"
+                    BorderBrush="{DynamicResource HairlineBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="6,0,0,0"
+                    PointerPressed="OnTitlebarPointerPressed">
+                <Grid x:Name="TitlebarGrid" ColumnDefinitions="Auto,*,Auto">
+                    <!-- Left: Pressable TESSEL Brand Menu Button (collapses wordmark text in MiniStrip while logo remains clickable) -->
+                    <Button x:Name="TesselMenuButton"
+                            Grid.Column="0"
+                            Classes="obsidianBtn"
+                            Click="OnTesselMenuButtonClick"
+                            VerticalAlignment="Center"
+                            Padding="6,3"
+                            ToolTip.Tip="Tessel Menu">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <controls:TesselLogoMark x:Name="TitlebarLogoMark" Width="16" Height="16" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TesselWordmarkText"
+                                       Text="TESSEL"
+                                       Classes="mono"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       Margin="7,0,4,0"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding !IsWindowMiniStrip}" />
+                            <TextBlock Text="▾"
+                                       FontSize="9"
+                                       Foreground="{DynamicResource MutedTextBrush}"
+                                       Margin="2,0,0,0"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <!-- TESSEL App Dropdown Menu Popup -->
+                    <Popup x:Name="TesselMenuPopup"
+                           PlacementTarget="{Binding #TesselMenuButton}"
+                           Placement="BottomEdgeAlignedLeft"
+                           VerticalOffset="2"
+                           IsLightDismissEnabled="True">
+                        <Border Width="244"
+                                Background="{DynamicResource CardSurfaceBrush}"
+                                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="4">
+                            <StackPanel>
+                                <Button Classes="menuItem" Click="OnMenuCommandPaletteClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding CommandPaletteShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Command Palette" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Button Classes="menuItem" Click="OnMenuSettingsClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SettingsShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource SeverityNominalBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Settings" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
+
+                                <Button Classes="menuItem" Click="OnMenuDevicesClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding DevicesShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Devices" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Button Classes="menuItem" Click="OnMenuProcessesClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding ProcessesShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Processes" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Button Classes="menuItem" Click="OnMenuAlwaysOnTopClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding AlwaysOnTopShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Always on Top" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock Text=" ●"
+                                                       FontSize="10"
+                                                       Foreground="{DynamicResource SeverityNominalBrush}"
+                                                       VerticalAlignment="Center"
+                                                       IsVisible="{Binding AlwaysOnTop}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+
+                                <!-- Inline Sampling Cadence Selector -->
+                                <Border Padding="10,5">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Left" Text="Cadence" Classes="base" FontSize="11.5" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="0.5s" Classes="pillToggle" Classes.activeSoft="{Binding IsFastCadence}" Click="OnMenuCadenceClick" Tag="500" Padding="6,2" FontSize="10" Margin="0,0,2,0" />
+                                            <Button Content="1s" Classes="pillToggle" Classes.activeSoft="{Binding IsDefaultCadence}" Click="OnMenuCadenceClick" Tag="1000" Padding="6,2" FontSize="10" Margin="0,0,2,0" />
+                                            <Button Content="2s" Classes="pillToggle" Classes.activeSoft="{Binding IsSlowCadence}" Click="OnMenuCadenceClick" Tag="2000" Padding="6,2" FontSize="10" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource HairlineBorderBrush}" Margin="6,4" />
+
+                                <Button Classes="menuItem" Click="OnMenuCheckUpdatesClick">
+                                    <TextBlock Text="Check for Updates…" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                </Button>
+
+                                <Button Classes="menuItem" Click="OnMenuRestartClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RestartShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Restart Tessel" Classes="base" FontSize="12" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Button Classes="menuItem" Click="OnMenuQuitClick">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding QuitShortcutText}" Classes="mono" FontSize="10" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Quit Tessel" Classes="base" FontSize="12" Foreground="{DynamicResource SeverityHotBrush}" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
+                    <!-- Right: Window Caption Buttons (never clipped down to 240px) -->
+                    <StackPanel x:Name="TitlebarRightGroup"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Stretch">
+                        <Button x:Name="MinimizeButton"
+                                Content="─"
+                                Width="28"
+                                Classes="captionBtn"
+                                Click="OnMinimizeClick"
+                                ToolTip.Tip="Minimize" />
+                        <Button x:Name="MaximizeRestoreButton"
+                                Content="□"
+                                Width="28"
+                                Classes="captionBtn"
+                                Click="OnMaximizeRestoreClick"
+                                ToolTip.Tip="Maximize / Restore" />
+                        <Button x:Name="CloseButton"
+                                Content="✕"
+                                Width="30"
+                                Classes="closeCaptionBtn"
+                                Click="OnCloseClick"
+                                ToolTip.Tip="Close" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Main Telemetry Surface + Modal Overlays -->
+            <Grid Grid.Row="1">
+                <LayoutTransformControl>
+                    <LayoutTransformControl.LayoutTransform>
+                        <ScaleTransform ScaleX="{Binding UiScaleFactor}" ScaleY="{Binding UiScaleFactor}" />
+                    </LayoutTransformControl.LayoutTransform>
+
+                    <Grid>
+                        <!-- Single Local Pane Surface (zero pane header chrome) -->
+                        <Grid DataContext="{Binding LocalDashboard}"
+                              IsVisible="{Binding $parent[Window].DataContext.IsSingleLocalPane}">
+                            <views:BentoGridView IsVisible="{Binding !IsMiniStrip}" />
+                            <views:MiniStripView IsVisible="{Binding IsMiniStrip}" />
+                        </Grid>
+
+                        <!-- Multi-Pane / Remote Split-Tree Workspace Surface -->
+                        <views:WorkspacePaneHost x:Name="WorkspaceHost"
+                                                 IsVisible="{Binding ShowPaneHeaders}" />
+                    </Grid>
+                </LayoutTransformControl>
+
+                <views:DeviceSelectorModal x:Name="DeviceSelectorOverlay"
+                                           DataContext="{Binding DeviceSelector}"
+                                           IsVisible="{Binding $parent[Window].DataContext.IsDeviceSelectorOpen}" />
+
+                <views:ProcessPickerModal x:Name="ProcessPickerOverlay"
+                                          DataContext="{Binding ProcessPicker}"
+                                          IsVisible="{Binding $parent[Window].DataContext.IsPickerOpen}" />
+
+                <views:ProcessDetailModal x:Name="ProcessDetailOverlay"
+                                          DataContext="{Binding ProcessDetail}"
+                                          IsVisible="{Binding $parent[Window].DataContext.IsDetailOpen}" />
+
+                <views:CommandPaletteModal x:Name="CommandPaletteOverlay"
+                                           DataContext="{Binding CommandPalette}"
+                                           IsVisible="{Binding $parent[Window].DataContext.IsCommandPaletteOpen}" />
+
+                <views:SettingsModal x:Name="SettingsOverlay"
+                                     DataContext="{Binding SettingsModal}"
+                                     IsVisible="{Binding $parent[Window].DataContext.IsSettingsOpen}" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

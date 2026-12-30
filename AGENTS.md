@@ -1,6 +1,6 @@
 # Tessel — Agent Guide
 
-Pure native dual-platform hardware & process monitor: **Windows 10/11** (C# / WPF / .NET 10 LTS in `src/`) and **macOS 13+** (Swift / SwiftUI in `macos/`), synchronized via a shared design-token & conformance truth pack (`shared/`).
+Pure native triple-platform hardware & process monitor: **Windows 10/11** (C# / WPF / .NET 10 LTS in `src/`), **macOS 13+** (Swift / SwiftUI in `macos/`), and **Linux** (C# / Avalonia UI / .NET 10 LTS in `src/Tessel.Linux.*` + Rust headless agent in `agent/linux/`), synchronized via a shared design-token & conformance truth pack (`shared/`).
 
 ## Commands
 
@@ -43,6 +43,20 @@ swift run --package-path macos Tessel --mock-snapshot peak-npu-load
 bash scripts/package-macos.sh --output-dir dist-macos
 ```
 
+On Linux (`src/Tessel.Linux.*` & `agent/linux/`):
+
+```bash
+# Full Linux verification harness (Desktop build -warnaserror + Core & Avalonia Headless UI & /proc tests + OpenSpec + Rust agent)
+bash scripts/verify-linux.sh
+
+# Run Linux desktop host directly (unprivileged live or sensor-free mock snapshot)
+dotnet run --project src/Tessel.Linux.App
+dotnet run --project src/Tessel.Linux.App -- --mock-snapshot peak-npu-load
+
+# Package Linux .tar.gz, .deb, and .AppImage
+bash scripts/package-linux.sh --arch x86_64 --output-dir dist-linux
+```
+
 ## Architecture Map
 
 - `docs/SPEC_PROCESS.md` & `docs/spec-reviews/` — Simulated-company spec-submission, independent review, and verification sign-off records.
@@ -51,13 +65,18 @@ bash scripts/package-macos.sh --output-dir dist-macos
 - `openspec/changes/` — Active change proposals (`proposal.md`, `design.md`, delta `specs/`, `tasks.md`) and `archive/`.
 - `shared/` — Canonical cross-platform truth pack (`design-tokens.json`, `conformance-tests/*.json`, `mock-snapshots/*.json`) validated identically by C# and Swift tests.
 - `src/Tessel.Core/` — Pure, testable C# domain models, rolling ring buffers, responsive layout state, formatting helpers, mock snapshot loader, and process filter/sort logic (no WPF or Win32 dependencies).
-- `src/Tessel.App/` — Windows WPF UI (`Views/`, `Controls/`, `ViewModels/`, `Themes/`) and Windows telemetry providers (`Services/`).
+- `src/Tessel.App.Shared/` — Shared platform-agnostic MVVM ViewModels and cross-platform services reused by Windows (`Tessel.App`) and Linux (`Tessel.Linux.App`).
+- `src/Tessel.App/` — Windows WPF UI (`Views/`, `Controls/`, `Themes/`) and Windows platform services (`Services/`).
+- `src/Tessel.Linux.Telemetry/` — Native unprivileged Linux `/proc`, `/sys`, `hwmon`, `thermal_zone`, `intel-rapl`, DRM, and runtime `dlopen` NVML telemetry & process providers.
+- `src/Tessel.Linux.App/` — Native Linux Avalonia UI desktop host (`Views/`, `Controls/`, `Themes/`, `Services/`) supporting X11 and Wayland.
 - `tests/Tessel.Core.Tests/` — Headless xUnit test suite covering `Tessel.Core` and `shared/` conformance vectors.
 - `tests/Tessel.App.Tests/` — Non-elevated STA WPF/ViewModel/layout/settings/branding/provider smoke test suite.
+- `tests/Tessel.Linux.Tests/` — Headless `Avalonia.Headless.XUnit` Linux UI, synthetic & live `/proc` telemetry, and XDG/credential/updater service tests.
 - `macos/` — Native Swift / SwiftUI macOS 13+ Swift Package (`CTesselSensors`, `TesselCore`, `TesselAppKit`, `TesselApp`, `TesselCoreTests`, `TesselAppTests`).
-- `scripts/verify.ps1` & `scripts/verify-macos.sh` — Single deterministic quality gates for Windows and macOS.
-- `scripts/package.ps1` & `scripts/package-macos.sh` — Platform packaging scripts (`Tessel-Setup.exe` + `Tessel-Portable.zip`; `Tessel.app` + `Tessel-macOS.zip` + `Tessel-macOS.dmg`).
-- `.github/workflows/ci.yml` & `.github/workflows/release.yml` — Dual-platform CI parity gate and tag-triggered GitHub Release pipeline.
+- `agent/linux/` — Lightweight Rust Linux headless `tessel-agent` daemon (`tessel-wire/1` over TLS 1.3).
+- `scripts/verify.ps1`, `scripts/verify-macos.sh`, `scripts/verify-linux.sh` & `scripts/verify-linux-agent.sh` — Single deterministic quality gates for Windows, macOS, and Linux.
+- `scripts/package.ps1`, `scripts/package-macos.sh` & `scripts/package-linux.sh` — Platform packaging scripts (`Tessel-Setup.exe` + `Tessel-Portable.zip`; `Tessel.app` + `Tessel-macOS.zip` + `Tessel-macOS.dmg`; Linux `.tar.gz` + `.deb` + `.AppImage`).
+- `.github/workflows/ci.yml` & `.github/workflows/release.yml` — Triple-platform CI parity gate and tag-triggered GitHub Release pipeline.
 
 ## Workflow
 

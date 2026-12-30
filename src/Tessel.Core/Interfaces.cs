@@ -48,6 +48,15 @@ public interface ISettingsStore
 }
 
 /// <summary>
+/// Optional extension implemented by file-backed <see cref="ISettingsStore"/> implementations
+/// so the UI can reveal the active settings file without coupling to a platform-specific store type.
+/// </summary>
+public interface IFileBackedSettingsStore : ISettingsStore
+{
+    string FilePath { get; }
+}
+
+/// <summary>
 /// Live lifecycle state of a remote Tessel agent connection.
 /// </summary>
 public enum RemoteConnectionState

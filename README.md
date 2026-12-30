@@ -16,7 +16,7 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-MIT-38BDF8.svg" alt="MIT License" />
   </a>
-  <img src="https://img.shields.io/badge/Desktop-Windows%2010%2F11%20%7C%20macOS%2013%2B-0E1014?logo=windows&logoColor=38BDF8" alt="Desktop: Windows 10/11 and macOS 13+" />
+  <img src="https://img.shields.io/badge/Desktop-Windows%2010%2F11%20%7C%20macOS%2013%2B%20%7C%20Linux-0E1014?logo=linux&logoColor=38BDF8" alt="Desktop: Windows 10/11, macOS 13+, and Linux" />
   <img src="https://img.shields.io/badge/Headless%20Agent-Linux%20(Rust)%20%7C%20macOS%20%7C%20Windows-0E1014?logo=linux&logoColor=818CF8" alt="Headless Agent: Linux, macOS, Windows" />
 </p>
 
@@ -35,11 +35,11 @@ When you run autonomous coding agents, parallel test suites, CI builds, Docker s
 - **Watch every machine side-by-side:** Open your local workstation alongside remote Linux build servers, Mac mini CI nodes, and Windows GPU rigs in a keyboard-driven binary split-tree workspace (`Ctrl+N` / `Cmd+N`).
 - **Spot bottlenecks in one glance:** See if an agent swarm is pegging all cores, stalling on a single thread, leaking memory, saturating NVMe/network I/O, or thermally throttling—without scrolling or clicking through tabs.
 - **Inspect remote processes on demand:** Focus any local or remote pane and hit `Ctrl+P` / `Cmd+P` to filter running processes (`claude`, `cargo`, `dotnet`, `node`, `python`, `docker`, etc.) and open a live read-only detail inspector.
-- **Near-zero footprint everywhere:** Native **C# / WPF (.NET 10)** on Windows, native **Swift / SwiftUI** on macOS, and lightweight **Rust / Swift / C#** headless agents that drop to **~0% idle CPU** when no viewer is connected.
+- **Near-zero footprint everywhere:** Native **C# / WPF (.NET 10)** on Windows, native **Swift / SwiftUI** on macOS, native **C# / Avalonia UI (.NET 10)** on Linux, and lightweight **Rust / Swift / C#** headless agents that drop to **~0% idle CPU** when no viewer is connected.
 
 ```mermaid
 flowchart LR
-    subgraph Desk["Your Workstation (Windows / macOS)"]
+    subgraph Desk["Your Workstation (Windows / macOS / Linux)"]
         UI["Tessel Desktop App<br/>Multi-Pane Split Workspace<br/>Obsidian Telemetry UI"]
     end
 
@@ -98,7 +98,7 @@ Every machine—local or remote—renders inside Tessel's zero-scroll **Bento Gr
 - **Secure Headless `tessel-agent` & `tessel-wire/1` Protocol:**
   - **Native per OS:** Rust on Linux (`/proc`, `/sys`, `hwmon`, DRM, RAPL), Swift on macOS (unprivileged `Mach`, `sysctl`, `IOKit`, `AppleSMC`, `IOReport`, `IOHID`), and C# on Windows (`PawnIO`/LHM, WMI, PDH).
   - **Demand-Driven & Strictly Read-Only:** Agents suspend hardware polling when zero viewers are connected and only sample processes while a Process Picker/Detail modal is open. No remote kill, shell, or mutation endpoints exist.
-  - **TLS 1.3 + SHA-256 TOFU Pinning:** Every agent generates a self-signed TLS identity and random pairing token on first boot. Tessel pins the agent's leaf certificate SHA-256 fingerprint on first connect, authenticates via constant-time token verification, and stores tokens in **Windows DPAPI** or **macOS Keychain** (never plaintext JSON).
+  - **TLS 1.3 + SHA-256 TOFU Pinning:** Every agent generates a self-signed TLS identity and random pairing token on first boot. Tessel pins the agent's leaf certificate SHA-256 fingerprint on first connect, authenticates via constant-time token verification, and stores tokens in **Windows DPAPI**, **macOS Keychain**, or **Linux FreeDesktop Secret Service** (`0600` AES-256-GCM fallback) — never plaintext JSON.
   - **LAN Auto-Discovery + Tailscale/VPN Ready:** Advertises non-secret `_tessel._tcp.local.` mDNS records on local networks, and supports typing any `host[:port]` (such as a Tailscale IP like `100.64.1.12` or `ci-box.local:7483`) directly into `Ctrl+N` / `Cmd+N`.
 - **Silicon Die CPU Heatmap:**
   - Per-core and per-thread utilization mapped along a monotonic linear-RGB luminance ramp (deep slate &rarr; cyan &rarr; amber &rarr; hot coral) with `>= 4.5:1` WCAG text contrast.
@@ -137,6 +137,21 @@ Prebuilt desktop binaries and `SHA256SUMS.txt` are published on **[GitHub Releas
 > xattr -cr /Applications/Tessel.app
 > ```
 
+### Linux (`x86_64` & `aarch64`, X11 & Wayland)
+
+1. **AppImage (Portable, Recommended):** Download `Tessel-v<version>-Linux-x86_64.AppImage` (or `aarch64`), verify `SHA256SUMS.txt`, and run:
+   ```bash
+   chmod +x Tessel-v<version>-Linux-x86_64.AppImage
+   ./Tessel-v<version>-Linux-x86_64.AppImage
+   ```
+2. **Debian / Ubuntu (`.deb`):** Download `Tessel-v<version>-Linux-x86_64.deb` (or `aarch64`) and install:
+   ```bash
+   sudo apt install ./Tessel-v<version>-Linux-x86_64.deb
+   ```
+3. **Portable Tarball (`.tar.gz`):** Extract `Tessel-v<version>-Linux-x86_64.tar.gz` and run `./Tessel`.
+
+> **Unprivileged Native Linux Telemetry:** Tessel for Linux runs completely **unprivileged** — no `sudo` or kernel modules required. It reads `/proc`, `/sys` (`cpufreq`, `hwmon`, `thermal_zone`, `powercap/intel-rapl`, `power_supply`, `drm`, `accel`), and dynamically loads NVIDIA NVML (`libnvidia-ml.so.1`) at runtime when installed. Settings persist in `~/.config/tessel/settings.json` (`$XDG_CONFIG_HOME/tessel/settings.json`), and remote pairing tokens use FreeDesktop Secret Service (`secret-tool`) with an AES-256-GCM `0600` encrypted fallback.
+
 ---
 
 ## Monitoring Remote Machines (`tessel-agent`)
@@ -168,10 +183,10 @@ Supported CLI flags & environment overrides on all three platforms:
 
 ### 2. Pair & Split in Tessel
 
-1. In Tessel, press **`Ctrl+N`** (Windows) or **`Cmd+N`** (macOS) to open the **Device Selector**.
+1. In Tessel, press **`Ctrl+N`** (Windows / Linux) or **`Cmd+N`** (macOS) to open the **Device Selector**.
 2. Pick an auto-discovered LAN machine, or type any Tailscale/VPN/LAN endpoint such as `100.64.1.12` or `build-box.local:7483` and press **`Enter`** (or **`Shift+Enter`** to flip the split axis).
 3. Verify the **SHA-256 certificate fingerprint** printed by `tessel-agent`, paste the **pairing token**, and press **`Enter`**.
-4. Tessel pins the certificate, saves the token in Windows DPAPI / macOS Keychain, and opens a live split pane—remembering your multi-machine workspace automatically across restarts.
+4. Tessel pins the certificate, saves the token in Windows DPAPI / macOS Keychain / Linux FreeDesktop Secret Service, and opens a live split pane—remembering your multi-machine workspace automatically across restarts.
 
 ---
 
@@ -179,7 +194,7 @@ Supported CLI flags & environment overrides on all three platforms:
 
 ### Workspace & Multi-Pane Controls
 
-| Action | Windows | macOS |
+| Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open Device Selector (connect / split / focus machine) | `Ctrl+N` | `Cmd+N` |
 | Open / split selected device (flip split axis) | `Enter` (`Shift+Enter`) | `Enter` (`Shift+Enter`) |
@@ -192,7 +207,7 @@ Supported CLI flags & environment overrides on all three platforms:
 
 ### Process Palette (Scoped to Focused Pane)
 
-| Action | Windows | macOS |
+| Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | Open / focus Process Picker | `Ctrl+P` | `Cmd+P` |
 | Cycle Process Picker sort column | `Alt+Left` / `Alt+Right` | `Option+Left` / `Option+Right` |
@@ -210,7 +225,7 @@ Tessel degrades any missing or unsupported sensor cleanly to `—` without crash
 | --- | --- | --- |
 | **Windows Desktop & Agent (`x64`)** | AMD Ryzen (including Ryzen AI / Strix Point) & Intel Core aggregate + per-core/thread load, clocks, temp, wattage; NVIDIA / AMD (`Shared (APU)`) / Intel GPU; dynamic DXCore NPU; storage & network I/O | Requires Administrator + signed PawnIO for MSR/SMU temps & power. CPUs with >64 logical threads and asymmetric Intel Hybrid core grouping use simplified thread distribution. Storage/GPU PDH counters currently use English counter names (may read `0 B/s` on non-English Windows locales). `win-arm64` packaging is not yet provided. |
 | **macOS Desktop & Agent (`Apple Silicon`)** | Unprivileged per-core E/P load, Activity Monitor-aligned memory, GPU utilization & unified memory, storage/network I/O, battery wattage, `AppleSMC` fans/power, `IOHID` temps, `IOReport` CPU/GPU/ANE energy | Prebuilt releases target `arm64` (Apple Silicon). Live Apple Silicon CPU/GPU clock MHz from `IOReport` DVFS states is not yet implemented (`—`). Intel Macs can build from source, though SMC CPU/GPU wattage keys (`PCPC`/`PCPG`) are not yet read. |
-| **Linux Headless Agent (`x86_64` / `aarch64`)** | Unprivileged `/proc` & `/sys` CPU topology/per-core loads/clocks, memory, disk I/O & active %, active NIC & link speed, `hwmon` temperatures & fans, Intel/AMD RAPL package power, battery, AMD/Intel DRM sysfs GPU metrics, on-demand `/proc` processes | **Known gap:** NVIDIA GPUs on Linux (NVML / `nvidia-smi`) are not yet queried and display `—`. Virtualized/cloud VMs without `hwmon`/RAPL expose available CPU/RAM/Disk/Net/Process telemetry and degrade missing hardware sensors cleanly to `—`. |
+| **Linux Desktop Host & Headless Agent (`x86_64` / `aarch64`)** | Unprivileged `/proc` & `/sys` CPU topology/per-core loads/clocks, memory, disk I/O & active %, active NIC & link speed, `hwmon` & `thermal_zone` temperatures & fans, Intel/AMD RAPL package power, battery, NVIDIA GPUs via runtime `dlopen` `libnvidia-ml.so.1` (including per-PID GPU %), AMD/Intel DRM sysfs GPUs (including shared APU power), Intel VPU / AMD XDNA NPU (`/sys/class/accel`), and on-demand `/proc` processes | Desktop host supports X11 and Wayland (note: strict Wayland compositors may restrict programmatic window coordinates or global Always-on-Top). Virtualized/cloud VMs without `hwmon`/RAPL/GPUs expose available CPU/RAM/Disk/Net/Process telemetry and degrade missing hardware sensors cleanly to `—`. |
 
 Seeing `—` for sensors on your hardware? Please file a **[Hardware Compatibility Report](https://github.com/romand001/tessel/issues/new?template=hardware_compatibility.yml)**!
 
@@ -260,15 +275,27 @@ swift run --package-path macos tessel-agent --port 7483
 bash scripts/package-macos.sh --output-dir dist-macos
 ```
 
-### Linux Headless Agent (Terminal)
+### Linux Desktop Host & Headless Agent (Terminal)
 
-**Prerequisites:** Rust toolchain (`rustc` / `cargo`, edition 2021).
+**Prerequisites:** [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (Desktop Host), [Node.js 22+](https://nodejs.org/) (OpenSpec validation), and Rust toolchain (`rustc` / `cargo`, edition 2021, for Headless Agent).
 
 ```bash
-# Run full Linux agent verification suite (-D warnings, CBOR conformance, TLS 1.3 loopback, /proc smoke)
+# Run full Linux verification suite (Desktop build -warnaserror, Core + Avalonia Headless UI + /proc telemetry tests, OpenSpec, and Rust agent)
+bash scripts/verify-linux.sh
+
+# Run live unprivileged Linux desktop host
+dotnet run --project src/Tessel.Linux.App
+
+# Run sensor-free mock mode with a shared fixture
+dotnet run --project src/Tessel.Linux.App -- --mock-snapshot peak-npu-load
+
+# Package Linux .tar.gz, .deb, and .AppImage into dist-linux/
+bash scripts/package-linux.sh --arch x86_64 --output-dir dist-linux
+
+# Run Rust headless agent verification only
 bash scripts/verify-linux-agent.sh
 
-# Build optimized release binary
+# Build optimized Rust headless agent binary
 cargo build --manifest-path agent/linux/Cargo.toml --release
 ```
 
@@ -280,12 +307,16 @@ cargo build --manifest-path agent/linux/Cargo.toml --release
 tessel/
 ├── src/
 │   ├── Tessel.Core/               # Pure C# domain logic, Bento packing, PaneWorkspaceEngine, CBOR & tessel-wire/1
+│   ├── Tessel.App.Shared/         # Shared pure-C# MVVM ViewModels & services reused by Windows and Linux hosts
 │   ├── Tessel.Windows.Telemetry/  # Shared Windows PawnIO/LHM, WMI, PDH & process telemetry providers
 │   ├── Tessel.App/                # Native Windows WPF multi-pane desktop UI
-│   └── Tessel.Agent/              # Native Windows headless tessel-agent daemon
+│   ├── Tessel.Agent/              # Native Windows headless tessel-agent daemon
+│   ├── Tessel.Linux.Telemetry/    # Native unprivileged Linux /proc, /sys, hwmon, RAPL, DRM & runtime NVML providers
+│   └── Tessel.Linux.App/          # Native Linux Avalonia UI multi-pane desktop host (X11 & Wayland)
 ├── tests/
 │   ├── Tessel.Core.Tests/         # Headless domain, shared conformance & TLS 1.3 loopback xUnit suite
-│   └── Tessel.App.Tests/          # Non-elevated STA WPF, multi-pane workspace, settings & smoke tests
+│   ├── Tessel.App.Tests/          # Non-elevated STA WPF, multi-pane workspace, settings & smoke tests
+│   └── Tessel.Linux.Tests/        # Avalonia Headless UI, synthetic & live /proc telemetry, and Linux service tests
 ├── macos/
 │   ├── Sources/CTesselSensors/    # Unprivileged C/Obj-C Mach/sysctl/IOKit/SMC/IOReport/IOHID bridge
 │   ├── Sources/TesselCore/        # Pure Swift mirror of Tessel.Core (packing, workspace, CBOR, wire)

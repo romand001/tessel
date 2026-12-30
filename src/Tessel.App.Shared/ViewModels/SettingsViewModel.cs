@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using System.Windows.Input;
 using Tessel.Core;
 
@@ -175,7 +176,11 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public string AppVersion { get; }
-    public string PlatformSummary => $"Windows ({Environment.OSVersion.Version}) • .NET {Environment.Version}";
+    public string PlatformSummary => OperatingSystem.IsLinux()
+        ? $"Linux ({RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}) • .NET {Environment.Version}"
+        : OperatingSystem.IsMacOS()
+            ? $"macOS ({Environment.OSVersion.Version}) • .NET {Environment.Version}"
+            : $"Windows ({Environment.OSVersion.Version}) • .NET {Environment.Version}";
 
     public ObservableCollection<ShortcutRowViewModel> ShortcutRows { get; } = new();
 
@@ -284,7 +289,11 @@ public sealed class SettingsViewModel : ObservableObject
             if (_startupService.TrySetEnabled(value, out string? err))
             {
                 _settings.LaunchOnStartup = value;
-                StartupStatusMessage = value ? "Scheduled elevated logon task enabled." : "Startup task removed.";
+                StartupStatusMessage = OperatingSystem.IsLinux()
+                    ? (value ? "XDG autostart entry enabled." : "XDG autostart entry removed.")
+                    : OperatingSystem.IsMacOS()
+                        ? (value ? "LaunchAgent startup enabled." : "LaunchAgent startup removed.")
+                        : (value ? "Scheduled elevated logon task enabled." : "Startup task removed.");
                 _onPreferencesChanged();
             }
             else

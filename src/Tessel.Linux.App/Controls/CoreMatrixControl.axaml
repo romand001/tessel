@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Tessel.Linux.App.Controls"
+             xmlns:conv="clr-namespace:Tessel.Linux.App.Converters"
+             xmlns:core="clr-namespace:Tessel.Core;assembly=Tessel.Core"
+             xmlns:vm="clr-namespace:Tessel.App.ViewModels;assembly=Tessel.App.Shared"
+             x:Class="Tessel.Linux.App.Controls.CoreMatrixControl"
+             x:Name="Root">
+
+    <Grid>
+        <!-- Full Silicon Die Heatmap Grid Mode -->
+        <Grid RowDefinitions="Auto,*"
+              IsVisible="{Binding !IsSpectrumMode, ElementName=Root}">
+
+            <!-- Compact Header with Physical | Logical Toggle -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding SummaryText, ElementName=Root}"
+                           Classes="muted"
+                           FontSize="10.5"
+                           VerticalAlignment="Center"
+                           IsVisible="{Binding (controls:BentoPackingPanel.DensityTier), RelativeSource={RelativeSource Self}, Converter={x:Static conv:TileDensityToBoolConverter.Instance}, ConverterParameter=NotMicro}" />
+
+                <Viewbox Grid.Column="1"
+                         StretchDirection="DownOnly"
+                         HorizontalAlignment="Right"
+                         VerticalAlignment="Center">
+                    <Border Background="{DynamicResource CanvasBrush}"
+                            BorderBrush="{DynamicResource HairlineBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="2">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Physical"
+                                    Classes="pillToggle"
+                                    Classes.activeSoft="{Binding CoreDisplayMode, ElementName=Root, Converter={x:Static conv:CoreModeEqualsConverter.Instance}, ConverterParameter=Physical}"
+                                    Command="{Binding SetDisplayModeCommand, ElementName=Root}"
+                                    CommandParameter="{x:Static core:CoreDisplayMode.Physical}"
+                                    Padding="6,2"
+                                    FontSize="10" />
+                            <Button Content="Logical"
+                                    Classes="pillToggle"
+                                    Classes.activeSoft="{Binding CoreDisplayMode, ElementName=Root, Converter={x:Static conv:CoreModeEqualsConverter.Instance}, ConverterParameter=Logical}"
+                                    Command="{Binding SetDisplayModeCommand, ElementName=Root}"
+                                    CommandParameter="{x:Static core:CoreDisplayMode.Logical}"
+                                    Padding="6,2"
+                                    FontSize="10" />
+                        </StackPanel>
+                    </Border>
+                </Viewbox>
+            </Grid>
+
+            <!-- Tightly Packed Luminous Intensity Heatmap Grid -->
+            <ItemsControl x:Name="MatrixItemsControl"
+                          Grid.Row="1"
+                          ItemsSource="{Binding Cores, ElementName=Root}"
+                          ClipToBounds="True">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="{Binding ComputedColumns, ElementName=Root}"
+                                     Rows="{Binding ComputedRows, ElementName=Root}" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:CoreTileViewModel">
+                        <Border Margin="1.5"
+                                CornerRadius="3"
+                                BorderThickness="1"
+                                Background="{Binding HeatmapVisual.FillColor, Converter={x:Static conv:HeatmapRgbToBrushConverter.Instance}}"
+                                BorderBrush="{Binding HeatmapVisual.BorderColor, Converter={x:Static conv:HeatmapRgbToBrushConverter.Instance}}"
+                                ToolTip.Tip="{Binding TooltipText}"
+                                ClipToBounds="True">
+                            <Grid>
+                                <!-- Inner luminous peak glow stroke -->
+                                <Border CornerRadius="2"
+                                        BorderThickness="1.5"
+                                        BorderBrush="{Binding HeatmapVisual.BorderColor, Converter={x:Static conv:HeatmapRgbToBrushConverter.Instance}}"
+                                        Opacity="{Binding HeatmapVisual.GlowOpacity}"
+                                        IsHitTestVisible="False" />
+
+                                <Viewbox StretchDirection="DownOnly"
+                                         Margin="3,2"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Center">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Label}"
+                                                   Classes="mono"
+                                                   FontSize="9.5"
+                                                   Opacity="0.88"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{Binding HeatmapVisual.TextColor, Converter={x:Static conv:HeatmapRgbToBrushConverter.Instance}}" />
+                                        <TextBlock Text="{Binding LoadText}"
+                                                   Classes="mono"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Center"
+                                                   Foreground="{Binding HeatmapVisual.TextColor, Converter={x:Static conv:HeatmapRgbToBrushConverter.Instance}}" />
+                                    </StackPanel>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Grid>
+
+        <!-- Compact Bar-Spectrum Mode (< 380px Mini Strip) -->
+        <controls:CoreSpectrumControl Cores="{Binding Cores, ElementName=Root}"
+                                      IsVisible="{Binding IsSpectrumMode, ElementName=Root}" />
+    </Grid>
+</UserControl>

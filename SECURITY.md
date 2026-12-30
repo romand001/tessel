@@ -26,9 +26,13 @@ Tessel is a native desktop hardware monitor designed for transparency and minima
   - Read-only in 0.x (beta): Tessel does not terminate processes, modify clocks/voltages, or write to hardware control registers.
 - **macOS unprivileged execution:**
   - The native Swift/SwiftUI macOS app runs entirely as a standard user with **no root privileges, no kernel extensions (KEXT/DriverKit), and no privileged helper daemon**.
+- **Linux unprivileged execution:**
+  - The native .NET 10 / Avalonia Linux desktop app and Rust headless agent run completely unprivileged reading `/proc`, `/sys`, and optional runtime `dlopen` NVIDIA NVML (`libnvidia-ml.so.1`) with **no `sudo`, no `setuid` helpers, and no custom kernel modules**.
+  - Remote agent pairing tokens are stored in FreeDesktop Secret Service (`secret-tool`, passed over stdin) with an owner-only (`0600`) AES-256-GCM encrypted fallback (`$XDG_DATA_HOME/tessel/credentials.enc`) — never plaintext in `settings.json`.
 - **Local-only settings storage:**
   - Windows: `%LocalAppData%\Tessel\settings.json`
   - macOS: `~/Library/Application Support/Tessel/settings.json`
+  - Linux: `$XDG_CONFIG_HOME/tessel/settings.json` (default `~/.config/tessel/settings.json`)
 
 ## Verifying Release Integrity
 
@@ -40,9 +44,11 @@ Get-FileHash .\Tessel-v0.2.0-Windows-x64-Setup.exe -Algorithm SHA256
 # Compare with the matching line in SHA256SUMS.txt
 ```
 
-**macOS (Terminal):**
+**macOS / Linux (Terminal):**
 ```bash
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing
+# or on Linux:
+sha256sum -c SHA256SUMS.txt --ignore-missing
 ```
 
 > **Unsigned binaries:** Prebuilt GitHub Release binaries are not currently signed with a commercial Authenticode or Apple Developer ID certificate. Windows SmartScreen and macOS Gatekeeper may warn on first launch; verify `SHA256SUMS.txt` or build directly from source if you prefer full local provenance.

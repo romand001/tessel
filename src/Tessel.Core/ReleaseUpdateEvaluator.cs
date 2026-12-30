@@ -20,6 +20,8 @@ public static class ReleaseUpdateEvaluator
         {
             "windows-x64" => $"Tessel-v{cleanVer}-Windows-x64-Setup.exe",
             "macos-arm64" => $"Tessel-v{cleanVer}-macOS-arm64.dmg",
+            "linux-x64" => $"Tessel-v{cleanVer}-Linux-x86_64.AppImage",
+            "linux-arm64" => $"Tessel-v{cleanVer}-Linux-aarch64.AppImage",
             _ => throw new ArgumentException($"Unsupported update platform '{platformKey}'.", nameof(platformKey))
         };
     }
