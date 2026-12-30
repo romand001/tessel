@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
+### Fixed
+- **Windows In-Place Upgrade `.NET` Resolution Loop:** Added `[InstallDelete]` cleanup and `CloseApplications=force` in `packaging/Tessel.iss` to remove stale pre-0.7.0 self-contained runtime artifacts (`hostfxr.dll`, `hostpolicy.dll`, `coreclr.dll`, `Tessel.r2r.dll`, WinRT/WinForms DLLs, `*.pdb`, `createdump.exe`, and satellite localization directories) before installing the framework-dependent payload, preventing leftover `hostfxr.dll` files from hijacking `.NET 10` apphost discovery on `Tessel.exe` and `Tessel.SensorService.exe`.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

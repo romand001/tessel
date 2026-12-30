@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.7.0"
+  #define AppVersion "0.7.1"
 #endif
 #ifndef PublishDir
   #define PublishDir "..\dist\_staging\publish-installer"
@@ -33,6 +33,7 @@ SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
 PrivilegesRequiredOverridesAllowed=commandline
+CloseApplications=force
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -40,6 +41,30 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "sensorservice"; Description: "Install Tessel Hardware Sensor Service (instant PawnIO sensors without UAC prompts)"; GroupDescription: "Hardware Sensors:"; Check: IsAdminInstallMode
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; Purge stale files from earlier Tessel installs (especially pre-0.7.0 self-contained
+; .NET runtime binaries such as hostfxr.dll, hostpolicy.dll, coreclr.dll, and Tessel.r2r.dll).
+; A leftover hostfxr.dll beside a framework-dependent Tessel.exe hijacks .NET apphost
+; resolution into {app} and causes an endless "You must install or update .NET" error loop.
+Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\*.pdb"
+Type: files; Name: "{app}\createdump.exe"
+Type: files; Name: "{app}\Tessel*.deps.json"
+Type: files; Name: "{app}\Tessel*.runtimeconfig.json"
+Type: filesandordirs; Name: "{app}\cs"
+Type: filesandordirs; Name: "{app}\de"
+Type: filesandordirs; Name: "{app}\es"
+Type: filesandordirs; Name: "{app}\fr"
+Type: filesandordirs; Name: "{app}\it"
+Type: filesandordirs; Name: "{app}\ja"
+Type: filesandordirs; Name: "{app}\ko"
+Type: filesandordirs; Name: "{app}\pl"
+Type: filesandordirs; Name: "{app}\pt-BR"
+Type: filesandordirs; Name: "{app}\ru"
+Type: filesandordirs; Name: "{app}\tr"
+Type: filesandordirs; Name: "{app}\zh-Hans"
+Type: filesandordirs; Name: "{app}\zh-Hant"
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -175,8 +200,12 @@ begin
   if IsAdminInstallMode then
   begin
     Log('Stopping existing TesselSensorService before file update/uninstall...');
-    Exec(ExpandConstant('{sys}\sc.exe'), 'stop TesselSensorService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Sleep(400);
+    if Exec(ExpandConstant('{sys}\sc.exe'), 'stop TesselSensorService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      // Allow the service process time to flush hardware handles only when a running service was actually stopped
+      if ResultCode = 0 then
+        Sleep(1000);
+    end;
   end;
 end;
 

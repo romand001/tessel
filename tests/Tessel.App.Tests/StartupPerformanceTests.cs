@@ -512,6 +512,34 @@ public sealed class StartupPerformanceTests
         }
     }
 
+    [Fact]
+    public void WindowsInstaller_PurgesStaleSelfContainedRuntimeFilesOnUpgrade()
+    {
+        // Regression guard: upgrading from a pre-0.7.0 self-contained install to a framework-dependent
+        // install must purge stale DLLs (especially hostfxr.dll) so the .NET apphost resolves the
+        // system-wide .NET 10 runtime instead of looking inside {app} and prompting endlessly.
+        string repoRoot = LocateRepoRoot();
+        string iss = File.ReadAllText(Path.Combine(repoRoot, "packaging", "Tessel.iss"));
+
+        Assert.Contains("CloseApplications=force", iss, StringComparison.Ordinal);
+        Assert.Contains("[InstallDelete]", iss, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\*.dll\"", iss, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\*.pdb\"", iss, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\createdump.exe\"", iss, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\Tessel*.deps.json\"", iss, StringComparison.Ordinal);
+        Assert.Contains("Type: files; Name: \"{app}\\Tessel*.runtimeconfig.json\"", iss, StringComparison.Ordinal);
+
+        string[] legacyCultureDirs = ["cs", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "tr", "zh-Hans", "zh-Hant"];
+        foreach (string dir in legacyCultureDirs)
+        {
+            Assert.Contains($"Type: filesandordirs; Name: \"{{app}}\\{dir}\"", iss, StringComparison.Ordinal);
+        }
+
+        // Preserve Inno Setup's own uninstaller metadata and never wipe the entire {app} tree indiscriminately
+        Assert.DoesNotContain("Name: \"{app}\\*\"", iss, StringComparison.Ordinal);
+        Assert.DoesNotContain("Name: \"{app}\\unins", iss, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static string LocateRepoRoot()
     {
         string? dir = AppContext.BaseDirectory;

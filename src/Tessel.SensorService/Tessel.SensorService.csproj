@@ -9,8 +9,8 @@
     <Nullable>enable</Nullable>
     <Product>Tessel Hardware Sensor Service</Product>
     <Title>Tessel Hardware Sensor Service</Title>
-    <Version>0.7.0</Version>
-    <FileVersion>0.7.0.0</FileVersion>
+    <Version>0.7.1</Version>
+    <FileVersion>0.7.1.0</FileVersion>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
 

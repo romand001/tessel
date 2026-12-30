@@ -147,7 +147,7 @@ public enum SshOsProbeOutcome
 public static class RemoteAgentDeployer
 {
     public const string DefaultReleaseRepo = "romand001/tessel";
-    public const string DefaultAppVersion = "0.7.0";
+    public const string DefaultAppVersion = "0.7.1";
 
     /// <summary>
     /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
