@@ -23,6 +23,9 @@ dotnet test tests/Tessel.App.Tests
 powershell -ExecutionPolicy Bypass -File scripts/package.ps1
 powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -FrameworkDependent -OutputDir dist-fd
 
+# Bump SemVer across all 13 manifests & promote CHANGELOG.md (patch | minor | major | X.Y.Z)
+powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 patch
+
 # OpenSpec commands (use npx.cmd on Windows PowerShell 5.1)
 npx.cmd -y @fission-ai/openspec list
 npx.cmd -y @fission-ai/openspec status --change <change-id>
@@ -74,7 +77,8 @@ bash scripts/package-linux.sh --arch x86_64 --output-dir dist-linux
 - `tests/Tessel.Linux.Tests/` — Headless `Avalonia.Headless.XUnit` Linux UI, synthetic & live `/proc` telemetry, and XDG/credential/updater service tests.
 - `macos/` — Native Swift / SwiftUI macOS 13+ Swift Package (`CTesselSensors`, `TesselCore`, `TesselAppKit`, `TesselApp`, `TesselCoreTests`, `TesselAppTests`).
 - `agent/linux/` — Lightweight Rust Linux headless `tessel-agent` daemon (`tessel-wire/1` over TLS 1.3).
-- `scripts/verify.ps1`, `scripts/verify-macos.sh`, `scripts/verify-linux.sh` & `scripts/verify-linux-agent.sh` — Single deterministic quality gates for Windows, macOS, and Linux.
+- `scripts/verify.ps1`, `scripts/verify-macos.sh`, `scripts/verify-linux.sh`, `scripts/verify-linux-agent.sh` & `scripts/check-version-parity.sh` — Single deterministic quality gates (including cross-platform SemVer parity) for Windows, macOS, and Linux.
+- `scripts/bump-version.ps1` & `scripts/bump-version.sh` — Synchronized SemVer version bumper across all 13 Windows/macOS/Linux/agent manifests and `CHANGELOG.md`.
 - `scripts/package.ps1`, `scripts/package-macos.sh` & `scripts/package-linux.sh` — Platform packaging scripts (`Tessel-Setup.exe` + `Tessel-Portable.zip`; `Tessel.app` + `Tessel-macOS.zip` + `Tessel-macOS.dmg`; Linux `.tar.gz` + `.deb` + `.AppImage`).
 - `.github/workflows/ci.yml` & `.github/workflows/release.yml` — Triple-platform CI parity gate and tag-triggered GitHub Release pipeline.
 
@@ -85,6 +89,14 @@ bash scripts/package-linux.sh --arch x86_64 --output-dir dist-linux
 3. Put pure non-UI logic in `src/Tessel.Core` (C#) and `macos/Sources/TesselCore` (Swift) with headless conformance tests, and cover UI/ViewModel/provider smoke behavior in `tests/Tessel.App.Tests` and `macos/Tests/TesselAppTests`.
 4. Run `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` (and `bash scripts/verify-macos.sh` / macOS CI for macOS or `shared/` changes) before finishing any task.
 5. Complete Independent Verification (`Verification Status: PASSED` in `docs/spec-reviews/<change-id>.md`) before archiving the change via `openspec-archive-change` (merging delta specs into `openspec/specs/`) and re-running `scripts/verify.ps1`.
+6. **Semantic Versioning & Changelog (mandatory on every user-facing merge to `main`):**
+   - While working on a change, record user-facing changes under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog format).
+   - Before merging any user-facing change to `main`, bump the SemVer version across all 13 manifests and promote `## [Unreleased]` into `## [X.Y.Z] - YYYY-MM-DD` using `scripts/bump-version.ps1 <patch|minor|major>` (Windows) or `bash scripts/bump-version.sh <patch|minor|major>` (macOS/Linux):
+     - `fix:` / `perf:` → `patch` (`0.x.Y+1`)
+     - `feat:` → `minor` (`0.X+1.0`; breaking changes also bump `minor` while `< 1.0.0`, or `major` once `>= 1.0.0`)
+     - Pure non-user-facing chores (`chore:`, `docs:`, `test:`, `ci:`) do not require a version bump.
+   - All verification harnesses (`scripts/verify.ps1`, `scripts/verify-linux.sh`, `scripts/verify-macos.sh`) enforce strict cross-platform version parity and require `CHANGELOG.md` to contain `## [Unreleased]` plus a `## [<Version>]` entry.
+   - When merging a bumped version to `main`, create and push the matching annotated release tag (`git tag -a vX.Y.Z -m "Tessel vX.Y.Z (Beta)" && git push origin vX.Y.Z`) so `.github/workflows/release.yml` publishes the synchronized triple-platform GitHub Release.
 
 ## Environment & Hardware Gotchas
 

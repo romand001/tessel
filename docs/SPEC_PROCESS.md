@@ -29,6 +29,7 @@ This repository follows a structured, repeatable specification-submission and ve
 3. **Stage 3 — Implementation & Automated Tests**
    - Engineers implement the change in small, milestone-aligned increments, placing pure domain logic in `src/Tessel.Core` (C#) and `macos/Sources/TesselCore` (Swift), platform UI/telemetry in `src/Tessel.App` (Windows) and `macos/Sources/{CTesselSensors,TesselAppKit,TesselApp}` (macOS), and shared parity truth artifacts in `shared/` (`design-tokens.json`, `conformance-tests/*.json`, `mock-snapshots/*.json`).
    - Automated tests are built alongside production code per `design.md` (`tests/Tessel.Core.Tests`, `tests/Tessel.App.Tests`, `macos/Tests/TesselCoreTests`, `macos/Tests/TesselAppTests`).
+   - Document user-facing changes under `## [Unreleased]` in `CHANGELOG.md` during implementation.
    - `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` (Windows) and `bash scripts/verify-macos.sh` / `.github/workflows/ci.yml` (`macos-15` Apple Silicon runner) must remain green (`exit 0`).
 
 4. **Stage 4 — Independent Verification Gate**
@@ -40,6 +41,7 @@ This repository follows a structured, repeatable specification-submission and ve
    - Reconcile all remaining checkboxes in `openspec/changes/<change-id>/tasks.md`.
    - Archive the verified change via `openspec-archive-change` (moving it to `openspec/changes/archive/YYYY-MM-DD-<change-id>/` and syncing delta specs into `openspec/specs/`), and update `Archive Status: ARCHIVED` in `docs/spec-reviews/<change-id>.md`.
    - Alternatively, when `openspec/changes/archive/` must remain untouched (e.g., preserving historical archives), sync delta specs into `openspec/specs/` via `openspec-sync-specs` while keeping the change active with `Spec Review Status: APPROVED`, `Verification Status: PASSED`, and `Archive Status: NOT_ARCHIVED_PER_SCOPE` in `docs/spec-reviews/<change-id>.md`.
+   - For any user-facing change (`feat:`, `fix:`, `perf:`), run `scripts/bump-version.ps1 <patch|minor|major>` (Windows) or `bash scripts/bump-version.sh <patch|minor|major>` (macOS/Linux) to bump all 13 manifests in lockstep and promote `CHANGELOG.md`'s `## [Unreleased]` entries into `## [X.Y.Z] - YYYY-MM-DD`, then tag and push `vX.Y.Z` after merging to `main`.
    - Run `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` one final time and confirm exit `0`.
 
 ## 3. Documenting Test Development & Design Decisions in OpenSpec
@@ -59,3 +61,4 @@ This repository follows a structured, repeatable specification-submission and ve
 3. Verifies `docs/SPEC_PROCESS.md` exists.
 4. Checks every active change directory in `openspec/changes/` (excluding `archive`): if `tasks.md` has any completed (`[x]`) task, requires a matching `docs/spec-reviews/<change-id>.md`.
 5. Checks every archived change directory in `openspec/changes/archive/` (stripping any leading `YYYY-MM-DD-` prefix): requires `docs/spec-reviews/<change-id>.md` to exist and contain both `Spec Review Status: APPROVED` and `Verification Status: PASSED`.
+6. Enforces the **Version Parity Gate** (across `scripts/verify.ps1`, `scripts/verify-linux.sh`, and `scripts/verify-macos.sh`): validates that `src/Tessel.App/Tessel.App.csproj` holds a valid SemVer `<Version>`, that all 13 Windows/macOS/Linux/agent manifests and packaging fallbacks match it exactly, and that `CHANGELOG.md` contains both `## [Unreleased]` and `## [<Version>]`.

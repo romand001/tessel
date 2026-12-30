@@ -27,4 +27,7 @@ swift build --package-path "$MACOS_DIR" --product tessel-agent
 echo "==> Running TesselCoreTests + TesselAppTests (including shared conformance & TLS loopback)..."
 swift test --package-path "$MACOS_DIR" --verbose
 
+echo "==> Checking Version Parity Gate..."
+bash "$REPO_ROOT/scripts/check-version-parity.sh"
+
 echo "==> All macOS verification checks passed."

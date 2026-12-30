@@ -79,6 +79,70 @@ try {
         }
     }
 
+    Write-Host "==> Checking Version Parity Gate..." -ForegroundColor Cyan
+    function Get-VersionMatch {
+        param([string]$RelPath, [string]$Pattern)
+        if (-not (Test-Path $RelPath)) {
+            Write-Error "Version Parity Gate failed: missing '$RelPath'."
+            exit 1
+        }
+        $raw = [System.IO.File]::ReadAllText((Resolve-Path $RelPath))
+        $m = [regex]::Match($raw, $Pattern)
+        if (-not $m.Success) {
+            Write-Error "Version Parity Gate failed: pattern not found in '$RelPath'."
+            exit 1
+        }
+        return $m.Groups[1].Value.Trim()
+    }
+
+    $canonicalVer = Get-VersionMatch "src/Tessel.App/Tessel.App.csproj" '<Version>([^<]+)</Version>'
+    if ($canonicalVer -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+        Write-Error "Version Parity Gate failed: '$canonicalVer' is not valid SemVer."
+        exit 1
+    }
+    $expectedFileVer = "$(($canonicalVer -split '-')[0]).0"
+
+    $versionChecks = @(
+        @("src/Tessel.App/Tessel.App.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.App/Tessel.App.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
+        @("src/Tessel.App/app.manifest", (Get-VersionMatch "src/Tessel.App/app.manifest" '<assemblyIdentity\s+version="([^"]+)"\s+name="Tessel\.App"\s*/>'), $expectedFileVer),
+        @("src/Tessel.Linux.App/Tessel.Linux.App.csproj <Version>", (Get-VersionMatch "src/Tessel.Linux.App/Tessel.Linux.App.csproj" '<Version>([^<]+)</Version>'), $canonicalVer),
+        @("src/Tessel.Linux.App/Tessel.Linux.App.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.Linux.App/Tessel.Linux.App.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
+        @("src/Tessel.Agent/Tessel.Agent.csproj <Version>", (Get-VersionMatch "src/Tessel.Agent/Tessel.Agent.csproj" '<Version>([^<]+)</Version>'), $canonicalVer),
+        @("src/Tessel.Agent/Tessel.Agent.csproj <FileVersion>", (Get-VersionMatch "src/Tessel.Agent/Tessel.Agent.csproj" '<FileVersion>([^<]+)</FileVersion>'), $expectedFileVer),
+        @("src/Tessel.Core/RemoteAgentDeployer.cs", (Get-VersionMatch "src/Tessel.Core/RemoteAgentDeployer.cs" 'public const string DefaultAppVersion = "([^"]+)";'), $canonicalVer),
+        @("macos/Sources/TesselCore/RemoteAgentDeployer.swift", (Get-VersionMatch "macos/Sources/TesselCore/RemoteAgentDeployer.swift" 'public static let defaultAppVersion = "([^"]+)"'), $canonicalVer),
+        @("agent/linux/Cargo.toml", (Get-VersionMatch "agent/linux/Cargo.toml" '(?m)^\[package\]\r?\nname = "tessel-agent"\r?\nversion = "([^"]+)"'), $canonicalVer),
+        @("agent/linux/Cargo.lock", (Get-VersionMatch "agent/linux/Cargo.lock" '(?m)^\[\[package\]\]\r?\nname = "tessel-agent"\r?\nversion = "([^"]+)"'), $canonicalVer),
+        @("packaging/Tessel.iss", (Get-VersionMatch "packaging/Tessel.iss" '#define AppVersion "([^"]+)"'), $canonicalVer),
+        @("scripts/package.ps1", (Get-VersionMatch "scripts/package.ps1" '\$Version = "([^"]+)"'), $canonicalVer),
+        @("scripts/package-macos.sh", (Get-VersionMatch "scripts/package-macos.sh" 'VERSION="\$\{VERSION:-([^}]+)\}"'), $canonicalVer),
+        @("scripts/package-linux.sh", (Get-VersionMatch "scripts/package-linux.sh" 'VERSION="\$\{VERSION:-([^}]+)\}"'), $canonicalVer),
+        @(".github/workflows/release.yml", (Get-VersionMatch ".github/workflows/release.yml" 'RAW_VERSION="\$\{RAW_VERSION:-([^}]+)\}"'), $canonicalVer)
+    )
+
+    $versionMismatches = @()
+    foreach ($chk in $versionChecks) {
+        if ($chk[1] -ne $chk[2]) {
+            $versionMismatches += "  - $($chk[0]): found '$($chk[1])', expected '$($chk[2])'"
+        }
+    }
+    if ($versionMismatches.Count -gt 0) {
+        Write-Error ("Version Parity Gate failed (canonical version is $canonicalVer). Run scripts/bump-version.ps1 ${canonicalVer}:`n" + ($versionMismatches -join "`n"))
+        exit 1
+    }
+
+    $changelogRaw = [System.IO.File]::ReadAllText((Resolve-Path "CHANGELOG.md"))
+    if ($changelogRaw -notmatch '(?m)^## \[Unreleased\]') {
+        Write-Error "Version Parity Gate failed: CHANGELOG.md is missing '## [Unreleased]'."
+        exit 1
+    }
+    $escapedVer = [regex]::Escape($canonicalVer)
+    if ($changelogRaw -notmatch "(?m)^## \[$escapedVer\]") {
+        Write-Error "Version Parity Gate failed: CHANGELOG.md is missing a '## [$canonicalVer]' section."
+        exit 1
+    }
+    Write-Host "==> Version Parity Gate passed (v$canonicalVer synchronized across all 13 manifests & CHANGELOG.md)." -ForegroundColor Green
+
     Write-Host "==> All verification checks passed." -ForegroundColor Green
 }
 finally {

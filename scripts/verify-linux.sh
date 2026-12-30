@@ -90,6 +90,9 @@ if [[ -d "openspec/changes/archive" ]]; then
   done
 fi
 
+echo "==> Checking Version Parity Gate..."
+bash "$REPO_ROOT/scripts/check-version-parity.sh"
+
 if [[ "$SKIP_AGENT" == "false" ]]; then
   echo "==> Running Linux headless agent verification harness..."
   bash "$REPO_ROOT/scripts/verify-linux-agent.sh"
