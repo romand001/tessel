@@ -943,6 +943,8 @@ public final class WorkspaceViewModel: ObservableObject {
     private let settingsFilePath: String
     private var panesByDeviceId: [String: DevicePaneViewModel] = [:]
     private var activeProcessPane: DevicePaneViewModel?
+    private var activeDeployTask: Task<RemoteDeployResult, Never>?
+    private var activeDeployRunId: UUID?
     private var cancellables: Set<AnyCancellable> = []
 
     private var windowWidth: Double = 1240.0
@@ -1187,6 +1189,7 @@ public final class WorkspaceViewModel: ObservableObject {
     }
 
     public func stopAll() {
+        cancelSshDeploy()
         discoveryService.stop()
         localDashboard.stopPolling()
         trayIconService.setVisible(false)
@@ -1282,7 +1285,7 @@ public final class WorkspaceViewModel: ObservableObject {
                 return
             }
             if deviceSelector.isDeployMode {
-                deviceSelector.cancelDeployStep()
+                cancelSshDeploy()
                 return
             }
             isDeviceSelectorOpen = false
@@ -1659,8 +1662,18 @@ public final class WorkspaceViewModel: ObservableObject {
         )
     }
 
+    /// Cancels any in-flight SSH deploy subprocess and exits deploy mode cleanly.
+    public func cancelSshDeploy() {
+        activeDeployRunId = nil
+        activeDeployTask?.cancel()
+        activeDeployTask = nil
+        deviceSelector.cancelDeployStep()
+    }
+
     @discardableResult
     public func confirmSshDeploy() async -> Bool {
+        guard !deviceSelector.isDeploying else { return false }
+
         let host = deviceSelector.deployHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty else {
             deviceSelector.deployError = "Enter a target hostname or IP address."
@@ -1675,6 +1688,8 @@ public final class WorkspaceViewModel: ObservableObject {
         deviceSelector.deployError = ""
         deviceSelector.deployStatusMessage = "Connecting to \(host) via SSH..."
 
+        let runId = UUID()
+        activeDeployRunId = runId
         let req = RemoteDeployRequest(
             host: host,
             username: deviceSelector.deployUsername.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -1684,11 +1699,23 @@ public final class WorkspaceViewModel: ObservableObject {
             localArchivePath: localArchive.isEmpty ? nil : localArchive
         )
 
-        let result = await deployerService.deployViaSsh(request: req) { [weak self] msg in
-            Task { @MainActor [weak self] in
-                self?.deviceSelector.deployStatusMessage = msg
+        let service = deployerService
+        let deployTask = Task<RemoteDeployResult, Never> { [weak self] in
+            await service.deployViaSsh(request: req) { msg in
+                Task { @MainActor [weak self] in
+                    guard let self, self.activeDeployRunId == runId else { return }
+                    self.deviceSelector.deployStatusMessage = msg
+                }
             }
         }
+        activeDeployTask = deployTask
+        let result = await deployTask.value
+
+        guard activeDeployRunId == runId else {
+            return false
+        }
+        activeDeployRunId = nil
+        activeDeployTask = nil
         deviceSelector.isDeploying = false
 
         guard result.success else {

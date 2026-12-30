@@ -19,6 +19,7 @@ public partial class DeviceSelectorModal : UserControl
     public event EventHandler<(DeviceSelectorItemViewModel Item, bool InvertAxis)>? ItemActivated;
     public event EventHandler? ConfirmPairingRequested;
     public event EventHandler? ConfirmDeployRequested;
+    public event EventHandler? CancelDeployRequested;
     public event EventHandler<string>? ForgetDeviceRequested;
     public event EventHandler<string>? RepairDeviceRequested;
     public event EventHandler<string>? UpdateDeviceRequested;
@@ -85,7 +86,7 @@ public partial class DeviceSelectorModal : UserControl
 
         if (vm.IsDeployMode)
         {
-            if (actualKey == Key.Enter)
+            if (actualKey == Key.Enter && !vm.IsDeploying)
             {
                 ConfirmDeployRequested?.Invoke(this, EventArgs.Empty);
                 e.Handled = true;
@@ -208,6 +209,13 @@ public partial class DeviceSelectorModal : UserControl
 
     private void OnCancelDeployClick(object sender, RoutedEventArgs e)
     {
+        if (CancelDeployRequested is not null)
+        {
+            CancelDeployRequested.Invoke(this, EventArgs.Empty);
+            FocusInput();
+            return;
+        }
+
         if (DataContext is DeviceSelectorViewModel vm)
         {
             vm.CancelDeployStep();

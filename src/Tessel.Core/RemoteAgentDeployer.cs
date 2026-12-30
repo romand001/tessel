@@ -131,13 +131,108 @@ public interface IRemoteAgentDeployerService
 }
 
 /// <summary>
+/// Classified result of the initial `uname -s` SSH OS detection probe.
+/// </summary>
+public enum SshOsProbeOutcome
+{
+    Posix,
+    Windows,
+    TransportError
+}
+
+/// <summary>
 /// Pure helper building verified GitHub Release URLs, parsing `SHA256SUMS.txt` and `tessel-agent status`,
 /// and generating POSIX SSH install/update scripts and copyable one-liners.
 /// </summary>
 public static class RemoteAgentDeployer
 {
     public const string DefaultReleaseRepo = "romand001/tessel";
-    public const string DefaultAppVersion = "0.5.0";
+    public const string DefaultAppVersion = "0.5.1";
+
+    /// <summary>
+    /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
+    /// Includes `-n` so OpenSSH never attempts to read from stdin in headless/GUI processes.
+    /// </summary>
+    public static string[] BuildSshProbeArguments(int sshPort, string userHost) =>
+        BuildSshCommandArguments(sshPort, userHost, disableStdin: true, "uname -s");
+
+    /// <summary>
+    /// Builds hardened OpenSSH arguments for executing a remote command with optional `-n` stdin redirect
+    /// and keepalive timeouts to prevent half-open hangs.
+    /// </summary>
+    public static string[] BuildSshCommandArguments(
+        int sshPort,
+        string userHost,
+        bool disableStdin,
+        params string[] remoteArgs)
+    {
+        int clampedPort = sshPort is >= 1 and <= 65535 ? sshPort : 22;
+        var args = new List<string>(13 + remoteArgs.Length);
+        if (disableStdin)
+        {
+            args.Add("-n");
+        }
+        args.Add("-p");
+        args.Add(clampedPort.ToString(CultureInfo.InvariantCulture));
+        args.Add("-o");
+        args.Add("BatchMode=yes");
+        args.Add("-o");
+        args.Add("StrictHostKeyChecking=accept-new");
+        args.Add("-o");
+        args.Add("ConnectTimeout=10");
+        args.Add("-o");
+        args.Add("ServerAliveInterval=5");
+        args.Add("-o");
+        args.Add("ServerAliveCountMax=3");
+        args.Add(userHost);
+        foreach (string remoteArg in remoteArgs)
+        {
+            args.Add(remoteArg);
+        }
+        return args.ToArray();
+    }
+
+    /// <summary>
+    /// Builds hardened OpenSSH `scp` arguments for uploading a local agent archive.
+    /// </summary>
+    public static string[] BuildScpUploadArguments(int sshPort, string localArchivePath, string remoteSpec)
+    {
+        int clampedPort = sshPort is >= 1 and <= 65535 ? sshPort : 22;
+        return
+        [
+            "-P", clampedPort.ToString(CultureInfo.InvariantCulture),
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=accept-new",
+            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=5",
+            "-o", "ServerAliveCountMax=3",
+            localArchivePath,
+            remoteSpec
+        ];
+    }
+
+    /// <summary>
+    /// Classifies the outcome of the `uname -s` SSH OS probe into POSIX, Windows, or SSH transport failure.
+    /// OpenSSH exits with code 255 (and local launch failures return negative codes) on transport/auth errors,
+    /// whereas Windows shells reject `uname` with non-255 exit codes (e.g., 1 or 9009) or MSYS/Cygwin output.
+    /// </summary>
+    public static SshOsProbeOutcome ClassifyOsProbeResult(int exitCode, string? stdout, string? stderr)
+    {
+        if (exitCode < 0 || exitCode == 255)
+        {
+            return SshOsProbeOutcome.TransportError;
+        }
+
+        string output = stdout ?? string.Empty;
+        if (exitCode == 0 &&
+            (output.Contains("Linux", StringComparison.OrdinalIgnoreCase) ||
+             output.Contains("Darwin", StringComparison.OrdinalIgnoreCase)))
+        {
+            return SshOsProbeOutcome.Posix;
+        }
+
+        return SshOsProbeOutcome.Windows;
+    }
 
     /// <summary>
     /// Resolves the canonical GitHub Release filename for a standalone headless `tessel-agent` binary.
@@ -465,6 +560,9 @@ public static class RemoteAgentDeployer
 /// </summary>
 public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
 {
+    public static readonly TimeSpan DefaultProbeTimeout = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan DefaultCommandTimeout = TimeSpan.FromSeconds(120);
+
     public async Task<RemoteDeployResult> DeployViaSshAsync(
         RemoteDeployRequest request,
         IProgress<string>? progress = null,
@@ -482,14 +580,37 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
 
         // Probe whether the remote SSH host is POSIX (Linux/macOS) or Windows OpenSSH
         progress?.Report($"Detecting target OS on {userHost} via SSH...");
-        (int probeExit, string probeOut, _) = await RunProcessAsync(
+        (int probeExit, string probeOut, string probeErr, bool probeTimedOut) = await RunProcessAsync(
             "ssh",
-            ["-p", sshPort.ToString(CultureInfo.InvariantCulture), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "uname -s"],
+            RemoteAgentDeployer.BuildSshProbeArguments(sshPort, userHost),
             stdinPayload: null,
+            DefaultProbeTimeout,
             ct).ConfigureAwait(false);
-        bool isWindowsTarget = probeExit != 0 ||
-            (!probeOut.Contains("Linux", StringComparison.OrdinalIgnoreCase) &&
-             !probeOut.Contains("Darwin", StringComparison.OrdinalIgnoreCase));
+
+        if (probeTimedOut)
+        {
+            return new RemoteDeployResult(
+                false,
+                $"Timed out detecting target OS on {userHost} via SSH after {(int)DefaultProbeTimeout.TotalSeconds}s.",
+                null,
+                probeErr);
+        }
+
+        SshOsProbeOutcome probeOutcome = RemoteAgentDeployer.ClassifyOsProbeResult(probeExit, probeOut, probeErr);
+        if (probeOutcome == SshOsProbeOutcome.TransportError)
+        {
+            string reason = string.IsNullOrWhiteSpace(probeErr)
+                ? $"SSH exited with code {probeExit}."
+                : probeErr.Trim();
+            string raw = string.IsNullOrWhiteSpace(probeErr) ? probeOut : probeErr;
+            return new RemoteDeployResult(
+                false,
+                $"SSH connection failed while detecting target OS on {userHost}: {reason}",
+                null,
+                raw);
+        }
+
+        bool isWindowsTarget = probeOutcome == SshOsProbeOutcome.Windows;
 
         string? uploadedRemotePath = null;
         if (!string.IsNullOrWhiteSpace(request.LocalArchivePath))
@@ -504,11 +625,20 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
                 ? $"tessel-agent-upload-{Guid.NewGuid():N}.{ext}"
                 : $"/tmp/tessel-agent-upload-{Guid.NewGuid():N}.{ext}";
             progress?.Report($"Uploading local archive to {userHost}...");
-            (int scpExit, string scpOut, string scpErr) = await RunProcessAsync(
+            (int scpExit, string scpOut, string scpErr, bool scpTimedOut) = await RunProcessAsync(
                 "scp",
-                ["-P", sshPort.ToString(CultureInfo.InvariantCulture), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", request.LocalArchivePath, $"{userHost}:{uploadedRemotePath}"],
+                RemoteAgentDeployer.BuildScpUploadArguments(sshPort, request.LocalArchivePath, $"{userHost}:{uploadedRemotePath}"),
                 stdinPayload: null,
+                DefaultCommandTimeout,
                 ct).ConfigureAwait(false);
+            if (scpTimedOut)
+            {
+                return new RemoteDeployResult(
+                    false,
+                    $"SCP upload to {userHost} timed out after {(int)DefaultCommandTimeout.TotalSeconds}s.",
+                    null,
+                    scpErr);
+            }
             if (scpExit != 0)
             {
                 string msg = string.IsNullOrWhiteSpace(scpErr) ? scpOut : scpErr;
@@ -520,6 +650,7 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
         int exitCode;
         string stdout;
         string stderr;
+        bool installTimedOut;
 
         if (isWindowsTarget)
         {
@@ -529,10 +660,15 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
                 request.ReleaseRepo,
                 uploadedRemotePath);
             string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(psScript));
-            (exitCode, stdout, stderr) = await RunProcessAsync(
+            (exitCode, stdout, stderr, installTimedOut) = await RunProcessAsync(
                 "ssh",
-                ["-p", sshPort.ToString(CultureInfo.InvariantCulture), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+                RemoteAgentDeployer.BuildSshCommandArguments(
+                    sshPort,
+                    userHost,
+                    disableStdin: true,
+                    "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded),
                 stdinPayload: null,
+                DefaultCommandTimeout,
                 ct).ConfigureAwait(false);
         }
         else
@@ -542,14 +678,23 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
                 request.AgentPort,
                 request.ReleaseRepo,
                 uploadedRemotePath);
-            (exitCode, stdout, stderr) = await RunProcessAsync(
+            (exitCode, stdout, stderr, installTimedOut) = await RunProcessAsync(
                 "ssh",
-                ["-p", sshPort.ToString(CultureInfo.InvariantCulture), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "sh", "-s"],
+                RemoteAgentDeployer.BuildSshCommandArguments(sshPort, userHost, disableStdin: false, "sh", "-s"),
                 stdinPayload: script,
+                DefaultCommandTimeout,
                 ct).ConfigureAwait(false);
         }
 
         string combined = string.IsNullOrWhiteSpace(stderr) ? stdout : $"{stdout}\n{stderr}".Trim();
+        if (installTimedOut)
+        {
+            return new RemoteDeployResult(
+                false,
+                $"SSH install/update on {userHost} timed out after {(int)DefaultCommandTimeout.TotalSeconds}s.",
+                null,
+                combined);
+        }
         if (exitCode != 0)
         {
             string reason = string.IsNullOrWhiteSpace(stderr) ? $"SSH exited with code {exitCode}." : stderr.Trim();
@@ -567,19 +712,27 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
             : new RemoteDeployResult(true, $"Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.{fallbackNote}", null, combined);
     }
 
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunProcessAsync(
+    /// <summary>
+    /// Runs an external process with redirected stdin/stdout/stderr, bounded timeout, and full
+    /// process-tree cleanup on timeout or cancellation. Always redirects stdin (closing immediately
+    /// when <paramref name="stdinPayload"/> is null) so GUI apps without a console never hand OpenSSH
+    /// a null <c>STD_INPUT_HANDLE</c>.
+    /// </summary>
+    public static async Task<(int ExitCode, string Stdout, string Stderr, bool TimedOut)> RunProcessAsync(
         string fileName,
         string[] args,
         string? stdinPayload,
+        TimeSpan timeout,
         CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
             FileName = fileName,
             UseShellExecute = false,
-            RedirectStandardInput = stdinPayload is not null,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
             CreateNoWindow = true
         };
         foreach (string arg in args) psi.ArgumentList.Add(arg);
@@ -591,19 +744,61 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
         }
         catch (Exception ex)
         {
-            return (-1, string.Empty, $"Failed to start '{fileName}': {ex.Message}");
+            return (-1, string.Empty, $"Failed to start '{fileName}': {ex.Message}", false);
         }
 
-        if (stdinPayload is not null)
+        using var stepCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stepCts.CancelAfter(timeout);
+        CancellationToken stepCt = stepCts.Token;
+
+        // Start draining stdout/stderr before writing stdin to avoid pipe-buffer deadlocks
+        Task<string> outTask = proc.StandardOutput.ReadToEndAsync(stepCt);
+        Task<string> errTask = proc.StandardError.ReadToEndAsync(stepCt);
+
+        try
         {
-            await proc.StandardInput.WriteAsync(stdinPayload.AsMemory(), ct).ConfigureAwait(false);
-            await proc.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+            // Stream stdin payload or close immediately so non-interactive ssh/scp receives EOF
+            if (stdinPayload is not null)
+            {
+                try
+                {
+                    await proc.StandardInput.WriteAsync(stdinPayload.AsMemory(), stepCt).ConfigureAwait(false);
+                    await proc.StandardInput.FlushAsync(stepCt).ConfigureAwait(false);
+                }
+                catch (IOException)
+                {
+                    // Child exited early before reading all stdin; continue to read exit code and stderr
+                }
+            }
             proc.StandardInput.Close();
-        }
 
-        Task<string> outTask = proc.StandardOutput.ReadToEndAsync(ct);
-        Task<string> errTask = proc.StandardError.ReadToEndAsync(ct);
-        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-        return (proc.ExitCode, await outTask.ConfigureAwait(false), await errTask.ConfigureAwait(false));
+            await proc.WaitForExitAsync(stepCt).ConfigureAwait(false);
+            return (proc.ExitCode, await outTask.ConfigureAwait(false), await errTask.ConfigureAwait(false), false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Kill the entire child tree so timed-out or canceled ssh/scp processes are never orphaned
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Process already exited before Kill ran
+            }
+
+            _ = outTask.ContinueWith(_ => { }, TaskScheduler.Default);
+            _ = errTask.ContinueWith(_ => { }, TaskScheduler.Default);
+
+            if (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            return (-2, string.Empty, $"Timed out after {(int)Math.Ceiling(timeout.TotalSeconds)}s waiting for '{fileName}'.", true);
+        }
     }
 }

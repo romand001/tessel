@@ -224,6 +224,103 @@ public sealed class RemoteLoopbackTests
         Assert.Contains("tessel-agent-v1.2.0-Windows-x64.zip", winOneLiner);
     }
 
+    [Fact]
+    public void SshDeployerArgumentsAndOsProbeClassificationAreHardened()
+    {
+        // OS probe uses -n so OpenSSH never reads stdin in GUI apps, plus keepalive timeouts
+        string[] probeArgs = RemoteAgentDeployer.BuildSshProbeArguments(2222, "darie@compute.local");
+        Assert.Equal("-n", probeArgs[0]);
+        Assert.Contains("2222", probeArgs);
+        Assert.Contains("BatchMode=yes", probeArgs);
+        Assert.Contains("ConnectTimeout=10", probeArgs);
+        Assert.Contains("ServerAliveInterval=5", probeArgs);
+        Assert.Contains("ServerAliveCountMax=3", probeArgs);
+        Assert.Equal("darie@compute.local", probeArgs[^2]);
+        Assert.Equal("uname -s", probeArgs[^1]);
+
+        // POSIX stdin-streamed install omits -n while Windows encoded PowerShell keeps -n
+        string[] posixArgs = RemoteAgentDeployer.BuildSshCommandArguments(22, "darie@compute.local", disableStdin: false, "sh", "-s");
+        Assert.DoesNotContain("-n", posixArgs);
+        Assert.Equal("sh", posixArgs[^2]);
+        Assert.Equal("-s", posixArgs[^1]);
+
+        string[] winArgs = RemoteAgentDeployer.BuildSshCommandArguments(22, "admin@winbox", disableStdin: true, "powershell", "-EncodedCommand", "AAA");
+        Assert.Equal("-n", winArgs[0]);
+
+        string[] scpArgs = RemoteAgentDeployer.BuildScpUploadArguments(2222, "local.tar.gz", "darie@compute.local:/tmp/a.tar.gz");
+        Assert.Equal("-P", scpArgs[0]);
+        Assert.Equal("2222", scpArgs[1]);
+        Assert.Contains("ServerAliveInterval=5", scpArgs);
+
+        // Classify POSIX, Windows, and OpenSSH transport errors (255 / negative) accurately
+        Assert.Equal(SshOsProbeOutcome.Posix, RemoteAgentDeployer.ClassifyOsProbeResult(0, "Linux\n", string.Empty));
+        Assert.Equal(SshOsProbeOutcome.Posix, RemoteAgentDeployer.ClassifyOsProbeResult(0, "Darwin\n", string.Empty));
+        Assert.Equal(SshOsProbeOutcome.Windows, RemoteAgentDeployer.ClassifyOsProbeResult(1, string.Empty, "'uname' is not recognized"));
+        Assert.Equal(SshOsProbeOutcome.Windows, RemoteAgentDeployer.ClassifyOsProbeResult(9009, string.Empty, "'uname' is not recognized"));
+        Assert.Equal(SshOsProbeOutcome.Windows, RemoteAgentDeployer.ClassifyOsProbeResult(0, "MINGW64_NT-10.0\n", string.Empty));
+        Assert.Equal(SshOsProbeOutcome.TransportError, RemoteAgentDeployer.ClassifyOsProbeResult(255, string.Empty, "Permission denied (publickey)."));
+        Assert.Equal(SshOsProbeOutcome.TransportError, RemoteAgentDeployer.ClassifyOsProbeResult(-1, string.Empty, "Failed to start 'ssh'"));
+    }
+
+    [Fact]
+    public async Task SshDeployerRunProcessAsync_ClosesNullStdinAndEnforcesTimeoutAndCancellation()
+    {
+        bool isWindows = OperatingSystem.IsWindows();
+        string shell = isWindows ? "cmd.exe" : "/bin/sh";
+
+        // 1. Null stdin payload closes stdin immediately so a child reading stdin gets EOF instead of hanging
+        string[] eofArgs = isWindows
+            ? ["/c", "findstr .*"]
+            : ["-c", "cat"];
+        (int eofExit, string eofOut, _, bool eofTimedOut) = await SshRemoteAgentDeployerService.RunProcessAsync(
+            shell,
+            eofArgs,
+            stdinPayload: null,
+            timeout: TimeSpan.FromSeconds(5),
+            ct: CancellationToken.None);
+        Assert.False(eofTimedOut);
+        Assert.Equal(string.Empty, eofOut.Trim());
+        Assert.True(eofExit is 0 or 1);
+
+        // 2. Non-null stdin payload streams cleanly and exits
+        string[] echoArgs = isWindows
+            ? ["/c", "findstr .*"]
+            : ["-c", "cat"];
+        (int echoExit, string echoOut, _, bool echoTimedOut) = await SshRemoteAgentDeployerService.RunProcessAsync(
+            shell,
+            echoArgs,
+            stdinPayload: "hello-tessel\n",
+            timeout: TimeSpan.FromSeconds(5),
+            ct: CancellationToken.None);
+        Assert.False(echoTimedOut);
+        Assert.Equal(0, echoExit);
+        Assert.Contains("hello-tessel", echoOut);
+
+        // 3. Stalled child process hits step timeout promptly and is killed cleanly
+        string[] sleepArgs = isWindows
+            ? ["/c", "ping -n 10 127.0.0.1 >nul"]
+            : ["-c", "sleep 10"];
+        (int timeoutExit, _, string timeoutErr, bool timedOut) = await SshRemoteAgentDeployerService.RunProcessAsync(
+            shell,
+            sleepArgs,
+            stdinPayload: null,
+            timeout: TimeSpan.FromMilliseconds(250),
+            ct: CancellationToken.None);
+        Assert.True(timedOut);
+        Assert.Equal(-2, timeoutExit);
+        Assert.Contains("Timed out", timeoutErr);
+
+        // 4. Caller CancellationToken cancels and terminates the child promptly
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            SshRemoteAgentDeployerService.RunProcessAsync(
+                shell,
+                sleepArgs,
+                stdinPayload: null,
+                timeout: TimeSpan.FromSeconds(10),
+                ct: cts.Token));
+    }
+
     private static SystemTelemetrySnapshot CreateSampleSnapshot() => new(
         TimestampUtc: DateTimeOffset.UtcNow,
         Uptime: TimeSpan.FromHours(2),

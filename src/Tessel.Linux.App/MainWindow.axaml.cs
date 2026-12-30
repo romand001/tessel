@@ -89,6 +89,7 @@ public partial class MainWindow : Window
         DeviceSelectorOverlay.ItemActivated += OnDeviceSelectorItemActivated;
         DeviceSelectorOverlay.ConfirmPairingRequested += OnDeviceSelectorConfirmPairing;
         DeviceSelectorOverlay.ConfirmDeployRequested += OnDeviceSelectorConfirmDeploy;
+        DeviceSelectorOverlay.CancelDeployRequested += OnDeviceSelectorCancelDeploy;
         DeviceSelectorOverlay.ForgetDeviceRequested += OnDeviceSelectorForgetDevice;
         DeviceSelectorOverlay.RepairDeviceRequested += OnDeviceSelectorRepairDevice;
         DeviceSelectorOverlay.UpdateDeviceRequested += OnDeviceSelectorUpdateDevice;
@@ -567,6 +568,11 @@ public partial class MainWindow : Window
         bool ok = await _workspace.ConfirmSshDeployAsync();
         if (ok && !_workspace.IsDeviceSelectorOpen) Focus();
         else DeviceSelectorOverlay.FocusInput();
+    }
+
+    private void OnDeviceSelectorCancelDeploy(object? sender, EventArgs e)
+    {
+        _workspace.CancelSshDeploy();
     }
 
     private void OnDeviceSelectorForgetDevice(object? sender, string deviceId)

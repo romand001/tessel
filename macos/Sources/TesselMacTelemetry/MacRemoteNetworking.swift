@@ -1705,9 +1705,77 @@ private final class ProbeCertBox: @unchecked Sendable {
     }
 }
 
+private final class ProcessRunState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var timedOut = false
+    private var canceled = false
+    private var finished = false
+    private var process: Process?
+
+    func attach(_ process: Process) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if canceled {
+            return false
+        }
+        self.process = process
+        return true
+    }
+
+    func markFinished() {
+        lock.lock()
+        finished = true
+        lock.unlock()
+    }
+
+    func cancel(asTimeout: Bool) {
+        lock.lock()
+        let shouldTerminate = !finished
+        if shouldTerminate {
+            if asTimeout { timedOut = true } else { canceled = true }
+        }
+        let target = shouldTerminate ? process : nil
+        lock.unlock()
+        if let target, target.isRunning {
+            target.terminate()
+        }
+    }
+
+    func statusFlags() -> (timedOut: Bool, canceled: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (timedOut, canceled)
+    }
+}
+
+private final class FileHandleBox: @unchecked Sendable {
+    let handle: FileHandle
+    init(_ handle: FileHandle) { self.handle = handle }
+}
+
+private final class DataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = Data()
+
+    func set(_ data: Data) {
+        lock.lock()
+        value = data
+        lock.unlock()
+    }
+
+    func get() -> Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
 /// Live macOS SSH/SCP deployer invoking `/usr/bin/ssh` and `/usr/bin/scp` via `Process`
-/// (with stdin script streaming so there are no local shell quoting hazards).
+/// (with stdin script streaming, null stdin when non-interactive, concurrent pipe draining, and bounded timeouts).
 public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing, @unchecked Sendable {
+    public static let defaultProbeTimeoutSeconds: TimeInterval = 20.0
+    public static let defaultCommandTimeoutSeconds: TimeInterval = 120.0
+
     public init() {}
 
     public func deployViaSsh(
@@ -1723,14 +1791,42 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
         let userHost = trimmedUser.isEmpty ? trimmedHost : "\(trimmedUser)@\(trimmedHost)"
         let sshPort = (1...65535).contains(request.sshPort) ? request.sshPort : 22
 
+        // Probe whether the remote SSH host is POSIX (Linux/macOS) or Windows OpenSSH
         onProgress?("Detecting target OS on \(userHost) via SSH...")
         let probe = await Self.runProcess(
             executable: "/usr/bin/ssh",
-            arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "uname -s"],
-            stdin: nil
+            arguments: RemoteAgentDeployer.buildSshProbeArguments(sshPort: sshPort, userHost: userHost),
+            stdin: nil,
+            timeoutSeconds: Self.defaultProbeTimeoutSeconds
         )
-        let isWindowsTarget = probe.exitCode != 0
-            || (!probe.stdout.localizedCaseInsensitiveContains("Linux") && !probe.stdout.localizedCaseInsensitiveContains("Darwin"))
+        if probe.canceled {
+            return RemoteDeployResult(success: false, summary: "SSH deployment canceled.", status: nil, rawOutput: "")
+        }
+        if probe.timedOut {
+            return RemoteDeployResult(
+                success: false,
+                summary: "Timed out detecting target OS on \(userHost) via SSH after \(Int(Self.defaultProbeTimeoutSeconds))s.",
+                status: nil,
+                rawOutput: probe.stderr
+            )
+        }
+
+        let probeOutcome = RemoteAgentDeployer.classifyOsProbeResult(
+            exitCode: probe.exitCode,
+            stdout: probe.stdout,
+            stderr: probe.stderr
+        )
+        if probeOutcome == .transportError {
+            let trimmedErr = probe.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let reason = trimmedErr.isEmpty ? "SSH exited with code \(probe.exitCode)." : trimmedErr
+            return RemoteDeployResult(
+                success: false,
+                summary: "SSH connection failed while detecting target OS on \(userHost): \(reason)",
+                status: nil,
+                rawOutput: trimmedErr.isEmpty ? probe.stdout : probe.stderr
+            )
+        }
+        let isWindowsTarget = (probeOutcome == .windows)
 
         var uploadedRemotePath: String? = nil
         if let localPath = request.localArchivePath?.trimmingCharacters(in: .whitespacesAndNewlines), !localPath.isEmpty {
@@ -1743,9 +1839,25 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
             onProgress?("Uploading local archive to \(userHost)...")
             let scpRes = await Self.runProcess(
                 executable: "/usr/bin/scp",
-                arguments: ["-P", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", localPath, "\(userHost):\(remotePath)"],
-                stdin: nil
+                arguments: RemoteAgentDeployer.buildScpUploadArguments(
+                    sshPort: sshPort,
+                    localArchivePath: localPath,
+                    remoteSpec: "\(userHost):\(remotePath)"
+                ),
+                stdin: nil,
+                timeoutSeconds: Self.defaultCommandTimeoutSeconds
             )
+            if scpRes.canceled {
+                return RemoteDeployResult(success: false, summary: "SSH deployment canceled.", status: nil, rawOutput: "")
+            }
+            if scpRes.timedOut {
+                return RemoteDeployResult(
+                    success: false,
+                    summary: "SCP upload to \(userHost) timed out after \(Int(Self.defaultCommandTimeoutSeconds))s.",
+                    status: nil,
+                    rawOutput: scpRes.stderr
+                )
+            }
             if scpRes.exitCode != 0 {
                 let msg = scpRes.stderr.isEmpty ? scpRes.stdout : scpRes.stderr
                 return RemoteDeployResult(success: false, summary: "SCP upload failed (exit \(scpRes.exitCode)): \(msg.trimmingCharacters(in: .whitespacesAndNewlines))", status: nil, rawOutput: msg)
@@ -1754,7 +1866,7 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
         }
 
         onProgress?("Installing/updating tessel-agent v\(request.targetVersion) on \(userHost) via SSH...")
-        let sshRes: (exitCode: Int32, stdout: String, stderr: String)
+        let sshRes: (exitCode: Int32, stdout: String, stderr: String, timedOut: Bool, canceled: Bool)
         if isWindowsTarget {
             let psScript = RemoteAgentDeployer.buildWindowsSshPowerShellScript(
                 version: request.targetVersion,
@@ -1765,8 +1877,14 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
             let encoded = (psScript.data(using: .utf16LittleEndian) ?? Data()).base64EncodedString()
             sshRes = await Self.runProcess(
                 executable: "/usr/bin/ssh",
-                arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-                stdin: nil
+                arguments: RemoteAgentDeployer.buildSshCommandArguments(
+                    sshPort: sshPort,
+                    userHost: userHost,
+                    disableStdin: true,
+                    remoteArgs: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded]
+                ),
+                stdin: nil,
+                timeoutSeconds: Self.defaultCommandTimeoutSeconds
             )
         } else {
             let script = RemoteAgentDeployer.buildPosixSshInstallScript(
@@ -1777,12 +1895,30 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
             )
             sshRes = await Self.runProcess(
                 executable: "/usr/bin/ssh",
-                arguments: ["-p", "\(sshPort)", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", userHost, "sh", "-s"],
-                stdin: script
+                arguments: RemoteAgentDeployer.buildSshCommandArguments(
+                    sshPort: sshPort,
+                    userHost: userHost,
+                    disableStdin: false,
+                    remoteArgs: ["sh", "-s"]
+                ),
+                stdin: script,
+                timeoutSeconds: Self.defaultCommandTimeoutSeconds
             )
         }
 
+        if sshRes.canceled {
+            return RemoteDeployResult(success: false, summary: "SSH deployment canceled.", status: nil, rawOutput: "")
+        }
+
         let combined = sshRes.stderr.isEmpty ? sshRes.stdout : "\(sshRes.stdout)\n\(sshRes.stderr)".trimmingCharacters(in: .whitespacesAndNewlines)
+        if sshRes.timedOut {
+            return RemoteDeployResult(
+                success: false,
+                summary: "SSH install/update on \(userHost) timed out after \(Int(Self.defaultCommandTimeoutSeconds))s.",
+                status: nil,
+                rawOutput: combined
+            )
+        }
         if sshRes.exitCode != 0 {
             let reason = sshRes.stderr.isEmpty ? "SSH exited with code \(sshRes.exitCode)." : sshRes.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             return RemoteDeployResult(success: false, summary: "SSH install/update failed: \(reason)", status: nil, rawOutput: combined)
@@ -1799,41 +1935,96 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
         return RemoteDeployResult(success: true, summary: "Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.\(fallbackNote)", status: nil, rawOutput: combined)
     }
 
-    private static func runProcess(executable: String, arguments: [String], stdin: String?) async -> (exitCode: Int32, stdout: String, stderr: String) {
-        await Task.detached(priority: .userInitiated) {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: executable)
-            proc.arguments = arguments
+    private static func runProcess(
+        executable: String,
+        arguments: [String],
+        stdin: String?,
+        timeoutSeconds: TimeInterval
+    ) async -> (exitCode: Int32, stdout: String, stderr: String, timedOut: Bool, canceled: Bool) {
+        let state = ProcessRunState()
+        return await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                if Task.isCancelled {
+                    return (-3, "", "SSH deployment canceled.", false, true)
+                }
 
-            let outPipe = Pipe()
-            let errPipe = Pipe()
-            proc.standardOutput = outPipe
-            proc.standardError = errPipe
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: executable)
+                proc.arguments = arguments
 
-            let inPipe = Pipe()
-            if stdin != nil {
-                proc.standardInput = inPipe
-            }
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
 
-            do {
-                try proc.run()
-            } catch {
-                return (-1, "", "Failed to start \(executable): \(error.localizedDescription)")
-            }
+                // Attach a pipe when streaming stdin, or /dev/null so non-interactive ssh/scp sees immediate EOF
+                let inPipe = Pipe()
+                if stdin != nil {
+                    proc.standardInput = inPipe
+                } else {
+                    proc.standardInput = FileHandle.nullDevice
+                }
 
-            if let payload = stdin, let data = payload.data(using: .utf8) {
-                inPipe.fileHandleForWriting.write(data)
-                try? inPipe.fileHandleForWriting.close()
-            }
+                guard state.attach(proc) else {
+                    return (-3, "", "SSH deployment canceled.", false, true)
+                }
 
-            proc.waitUntilExit()
-            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            return (
-                proc.terminationStatus,
-                String(data: outData, encoding: .utf8) ?? "",
-                String(data: errData, encoding: .utf8) ?? ""
-            )
-        }.value
+                do {
+                    try proc.run()
+                } catch {
+                    state.markFinished()
+                    return (-1, "", "Failed to start \(executable): \(error.localizedDescription)", false, false)
+                }
+
+                // Enforce bounded timeout so stalled SSH/SCP subprocesses are terminated cleanly
+                let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
+                timer.schedule(deadline: .now() + timeoutSeconds)
+                timer.setEventHandler {
+                    state.cancel(asTimeout: true)
+                }
+                timer.resume()
+
+                // Drain stdout and stderr concurrently before waiting to prevent pipe-buffer deadlocks
+                let outBox = DataBox()
+                let errBox = DataBox()
+                let group = DispatchGroup()
+                let outHandleBox = FileHandleBox(outPipe.fileHandleForReading)
+                let errHandleBox = FileHandleBox(errPipe.fileHandleForReading)
+
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    outBox.set(outHandleBox.handle.readDataToEndOfFile())
+                    group.leave()
+                }
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    errBox.set(errHandleBox.handle.readDataToEndOfFile())
+                    group.leave()
+                }
+
+                if let payload = stdin, let data = payload.data(using: .utf8) {
+                    inPipe.fileHandleForWriting.write(data)
+                    try? inPipe.fileHandleForWriting.close()
+                }
+
+                proc.waitUntilExit()
+                state.markFinished()
+                timer.cancel()
+                group.wait()
+
+                let flags = state.statusFlags()
+                let stdout = String(data: outBox.get(), encoding: .utf8) ?? ""
+                let stderr = String(data: errBox.get(), encoding: .utf8) ?? ""
+                if flags.canceled {
+                    return (-3, stdout, stderr, false, true)
+                }
+                if flags.timedOut {
+                    return (-2, stdout, stderr.isEmpty ? "Timed out after \(Int(timeoutSeconds))s waiting for \(executable)." : stderr, true, false)
+                }
+                return (proc.terminationStatus, stdout, stderr, false, false)
+            }.value
+        } onCancel: {
+            state.cancel(asTimeout: false)
+        }
     }
 }

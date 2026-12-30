@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
+### Fixed
+- **SSH Agent Deployment Reliability:** Prevented GUI OpenSSH OS-detection hangs, added per-step timeouts, and wired live deployment cancellation.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

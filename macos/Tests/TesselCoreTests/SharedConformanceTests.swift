@@ -704,6 +704,41 @@ final class SharedConformanceTests: XCTestCase {
         }
     }
 
+    func testSshDeployerArgumentsAndOsProbeClassification() {
+        let probeArgs = RemoteAgentDeployer.buildSshProbeArguments(sshPort: 2222, userHost: "darie@compute.local")
+        XCTAssertEqual(probeArgs.first, "-n")
+        XCTAssertTrue(probeArgs.contains("2222"))
+        XCTAssertTrue(probeArgs.contains("BatchMode=yes"))
+        XCTAssertTrue(probeArgs.contains("ConnectTimeout=10"))
+        XCTAssertTrue(probeArgs.contains("ServerAliveInterval=5"))
+        XCTAssertTrue(probeArgs.contains("ServerAliveCountMax=3"))
+        XCTAssertEqual(probeArgs.last, "uname -s")
+
+        let posixArgs = RemoteAgentDeployer.buildSshCommandArguments(
+            sshPort: 22,
+            userHost: "darie@compute.local",
+            disableStdin: false,
+            remoteArgs: ["sh", "-s"]
+        )
+        XCTAssertFalse(posixArgs.contains("-n"))
+
+        let scpArgs = RemoteAgentDeployer.buildScpUploadArguments(
+            sshPort: 2222,
+            localArchivePath: "local.tar.gz",
+            remoteSpec: "darie@compute.local:/tmp/a.tar.gz"
+        )
+        XCTAssertEqual(scpArgs[0], "-P")
+        XCTAssertEqual(scpArgs[1], "2222")
+        XCTAssertTrue(scpArgs.contains("ServerAliveInterval=5"))
+
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: 0, stdout: "Linux\n", stderr: ""), .posix)
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: 0, stdout: "Darwin\n", stderr: ""), .posix)
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: 1, stdout: "", stderr: "'uname' is not recognized"), .windows)
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: 0, stdout: "MINGW64_NT-10.0\n", stderr: ""), .windows)
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: 255, stdout: "", stderr: "Permission denied"), .transportError)
+        XCTAssertEqual(RemoteAgentDeployer.classifyOsProbeResult(exitCode: -1, stdout: "", stderr: "Failed to start"), .transportError)
+    }
+
     func testDesignTokensThemesAndAccentsMatchThemeCatalog() throws {
         let root = try Self.loadJSON("design-tokens.json")
         let themes = root["themes"] as! [String: [String: Any]]

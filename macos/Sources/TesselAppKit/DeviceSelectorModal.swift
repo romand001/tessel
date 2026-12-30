@@ -9,6 +9,7 @@ public struct DeviceSelectorModal: View {
     public let onActivateItem: (DeviceSelectorItem, Bool) -> Void
     public let onConfirmPairing: () -> Void
     public let onConfirmDeploy: () -> Void
+    public let onCancelDeploy: (() -> Void)?
     public let onForgetDevice: (String) -> Void
     public let onRepairDevice: (String) -> Void
     public let onUpdateDevice: (String) -> Void
@@ -23,6 +24,7 @@ public struct DeviceSelectorModal: View {
         onActivateItem: @escaping (DeviceSelectorItem, Bool) -> Void,
         onConfirmPairing: @escaping () -> Void,
         onConfirmDeploy: @escaping () -> Void = {},
+        onCancelDeploy: (() -> Void)? = nil,
         onForgetDevice: @escaping (String) -> Void = { _ in },
         onRepairDevice: @escaping (String) -> Void = { _ in },
         onUpdateDevice: @escaping (String) -> Void = { _ in },
@@ -33,6 +35,7 @@ public struct DeviceSelectorModal: View {
         self.onActivateItem = onActivateItem
         self.onConfirmPairing = onConfirmPairing
         self.onConfirmDeploy = onConfirmDeploy
+        self.onCancelDeploy = onCancelDeploy
         self.onForgetDevice = onForgetDevice
         self.onRepairDevice = onRepairDevice
         self.onUpdateDevice = onUpdateDevice
@@ -407,7 +410,9 @@ public struct DeviceSelectorModal: View {
             }
 
             fieldBox(label: "LOCAL ARCHIVE PATH (OPTIONAL — BLANK DOWNLOADS GITHUB RELEASE)", text: $viewModel.deployLocalArchivePath)
-                .onSubmit { onConfirmDeploy() }
+                .onSubmit {
+                    if !viewModel.isDeploying { onConfirmDeploy() }
+                }
 
             if !viewModel.deployStatusMessage.isEmpty {
                 Text(viewModel.deployStatusMessage)
@@ -437,7 +442,10 @@ public struct DeviceSelectorModal: View {
 
                 Spacer()
 
-                Button("Cancel") { viewModel.cancelDeployStep() }
+                Button("Cancel") {
+                    if let onCancelDeploy { onCancelDeploy() }
+                    else { viewModel.cancelDeployStep() }
+                }
                     .buttonStyle(.plain)
                     .font(ObsidianTheme.monoFont(size: 11))
                     .foregroundColor(ObsidianTheme.secondaryText)
