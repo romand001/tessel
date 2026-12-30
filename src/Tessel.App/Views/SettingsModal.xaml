@@ -26,14 +26,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
         </Style>
 
-        <Style x:Key="SettingsCheckBoxStyle" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-            <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Margin" Value="0,4" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-
         <Style x:Key="SettingsSectionHeadingStyle" TargetType="TextBlock" BasedOn="{StaticResource BaseTextStyle}">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -265,24 +257,48 @@
                                     </Button>
                                 </WrapPanel>
 
-                                <TextBlock Text="WINDOW &amp; LIFECYCLE" Style="{StaticResource SettingsLabelStyle}" />
-                                <CheckBox Content="Always on Top (float window above other apps)"
-                                          IsChecked="{Binding AlwaysOnTop}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <CheckBox Content="Restore multi-pane workspace layout on launch"
-                                          IsChecked="{Binding RestoreWorkspaceLayout}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <CheckBox Content="Launch Tessel on system startup (elevated logon task)"
-                                          IsChecked="{Binding LaunchOnStartup}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <TextBlock Text="{Binding StartupStatusMessage}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource MutedTextBrush}"
-                                           Margin="22,0,0,4"
-                                           Visibility="{Binding HasStartupStatusMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-                                <CheckBox Content="Minimize to System Tray (clicking Close hides to tray; quit via Tray / Menu)"
-                                          IsChecked="{Binding MinimizeToTray}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
+                                <TextBlock Text="WINDOW &amp; LIFECYCLE" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                    <StackPanel>
+                                        <ToggleButton IsChecked="{Binding AlwaysOnTop}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Always on Top" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Float window above other applications" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding RestoreWorkspaceLayout}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Restore workspace layout on launch" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Reopen multi-pane splits and remote tabs automatically" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding LaunchOnStartup}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Launch Tessel on system startup" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Register an elevated Windows logon scheduled task" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <TextBlock Text="{Binding StartupStatusMessage}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                   Margin="12,0,12,8"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{Binding HasStartupStatusMessage, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding MinimizeToTray}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Minimize to System Tray" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Clicking Close hides to tray; quit via Tray or TESSEL menu" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Border>
 
                                 <TextBlock Text="RESET" Style="{StaticResource SettingsLabelStyle}" Margin="0,18,0,6" />
                                 <Button Content="Reset All Settings to Defaults"
@@ -453,13 +469,26 @@
                                     </Button>
                                 </WrapPanel>
 
-                                <TextBlock Text="VISUAL EFFECTS" Style="{StaticResource SettingsLabelStyle}" />
-                                <CheckBox Content="Show translucent sparkline area fill"
-                                          IsChecked="{Binding ShowSparklineFill}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <CheckBox Content="Show luminous peak glow on Silicon Die heatmap cells"
-                                          IsChecked="{Binding ShowHeatmapGlow}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
+                                <TextBlock Text="VISUAL EFFECTS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                    <StackPanel>
+                                        <ToggleButton IsChecked="{Binding ShowSparklineFill}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Translucent sparkline area fill" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Shade the region beneath telemetry history curves" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding ShowHeatmapGlow}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Silicon Die peak luminance glow" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Highlight hot CPU cores with a luminous edge aura" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- 3. TELEMETRY -->
@@ -611,9 +640,9 @@
                                         <ColumnDefinition Width="70" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="Temp Warm (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, UpdateSourceTrigger=LostFocus}" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" Margin="0,0,12,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding WarmTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
                                     <TextBlock Grid.Column="2" Text="Temp Hot (°C):" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotTempC, UpdateSourceTrigger=LostFocus}" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" />
+                                    <TextBox Grid.Column="3" Text="{Binding HotTempC, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
                                 </Grid>
                                 <Grid Margin="0,2,0,4">
                                     <Grid.ColumnDefinitions>
@@ -623,20 +652,20 @@
                                         <ColumnDefinition Width="70" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Text="Load Warm (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, UpdateSourceTrigger=LostFocus}" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" Margin="0,0,12,0" />
+                                    <TextBox Grid.Column="1" Text="{Binding WarmLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" Margin="0,0,12,0" />
                                     <TextBlock Grid.Column="2" Text="Load Hot (%):" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
-                                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, UpdateSourceTrigger=LostFocus}" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" />
+                                    <TextBox Grid.Column="3" Text="{Binding HotLoadPercent, UpdateSourceTrigger=LostFocus}" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
                                 </Grid>
 
-                                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Style="{StaticResource SettingsLabelStyle}" />
+                                <TextBlock Text="VISIBLE DASHBOARD TILES (GLOBAL)" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
                                 <WrapPanel>
-                                    <CheckBox Content="CPU" IsChecked="{Binding ShowCpuTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="GPU" IsChecked="{Binding ShowGpuTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="Memory" IsChecked="{Binding ShowMemoryTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="Storage" IsChecked="{Binding ShowStorageTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="Network" IsChecked="{Binding ShowNetworkTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
-                                    <CheckBox Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Style="{StaticResource SettingsCheckBoxStyle}" Margin="0,4,14,4" />
+                                    <ToggleButton Content="CPU" IsChecked="{Binding ShowCpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="GPU" IsChecked="{Binding ShowGpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="Memory" IsChecked="{Binding ShowMemoryTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="Thermals &amp; Power" IsChecked="{Binding ShowThermalsPowerTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="Storage" IsChecked="{Binding ShowStorageTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="Network" IsChecked="{Binding ShowNetworkTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
+                                    <ToggleButton Content="NPU (when present)" IsChecked="{Binding ShowNpuTile}" Style="{StaticResource ObsidianToggleChipStyle}" />
                                 </WrapPanel>
                                 <TextBlock Text="{Binding TileGuardMessage}"
                                            FontSize="11"
@@ -653,30 +682,57 @@
                                            TextWrapping="Wrap"
                                            Margin="0,0,0,10" />
 
-                                <CheckBox Content="Enable OS-native notifications"
-                                          IsChecked="{Binding NotificationsEnabled}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
+                                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                    <ToggleButton IsChecked="{Binding NotificationsEnabled}"
+                                                  Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                        <StackPanel>
+                                            <TextBlock Text="Enable OS-native notifications" Style="{StaticResource SettingTitleTextStyle}" />
+                                            <TextBlock Text="Master switch for desktop alert delivery" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                        </StackPanel>
+                                    </ToggleButton>
+                                </Border>
 
-                                <TextBlock Text="ALERT TRIGGERS" Style="{StaticResource SettingsLabelStyle}" />
-                                <CheckBox Content="Thermal alert when CPU or GPU temperature reaches threshold"
-                                          IsChecked="{Binding NotifyOnThermalAlert}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <StackPanel Orientation="Horizontal" Margin="22,2,0,6">
-                                    <TextBlock Text="Thermal alert threshold (°C):" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                    <TextBox Text="{Binding ThermalAlertTempC, UpdateSourceTrigger=LostFocus}" Width="64" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" />
-                                </StackPanel>
-
-                                <CheckBox Content="Remote device disconnect alert"
-                                          IsChecked="{Binding NotifyOnRemoteDisconnect}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <CheckBox Content="App update available alert"
-                                          IsChecked="{Binding NotifyOnAppUpdate}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
+                                <TextBlock Text="ALERT TRIGGERS" Style="{StaticResource SettingsLabelStyle}" Margin="0,12,0,6" />
+                                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                    <StackPanel>
+                                        <ToggleButton IsChecked="{Binding NotifyOnThermalAlert}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Thermal threshold alert" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Notify when CPU or GPU temperature reaches the threshold below" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Grid Margin="12,0,12,9">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Thermal alert threshold (°C)" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" />
+                                            <TextBox Grid.Column="1" Text="{Binding ThermalAlertTempC, UpdateSourceTrigger=LostFocus}" Width="68" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
+                                        </Grid>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding NotifyOnRemoteDisconnect}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Remote device disconnect" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Notify when a connected remote agent drops offline" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding NotifyOnAppUpdate}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="App update available" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Notify when a newer verified Tessel release is found" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Border>
 
                                 <TextBlock Text="COOLDOWN" Style="{StaticResource SettingsLabelStyle}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,2,0,12">
                                     <TextBlock Text="Minimum seconds between repeated alerts:" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11.5" Margin="0,0,8,0" />
-                                    <TextBox Text="{Binding NotificationCooldownSeconds, UpdateSourceTrigger=LostFocus}" Width="70" Background="{DynamicResource SecondarySurfaceBrush}" Foreground="{DynamicResource PrimaryTextBrush}" BorderBrush="{DynamicResource HairlineBorderBrush}" Padding="6,3" />
+                                    <TextBox Text="{Binding NotificationCooldownSeconds, UpdateSourceTrigger=LostFocus}" Width="70" Style="{StaticResource ObsidianTextBoxStyle}" FontSize="11.5" Padding="6,3" />
                                 </StackPanel>
 
                                 <Button Content="Send Test Notification"
@@ -701,10 +757,8 @@
                                 </Grid>
 
                                 <TextBox Text="{Binding ShortcutSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                         Background="{DynamicResource SecondarySurfaceBrush}"
-                                         Foreground="{DynamicResource PrimaryTextBrush}"
-                                         CaretBrush="{DynamicResource SeverityNominalBrush}"
-                                         BorderBrush="{DynamicResource HairlineBorderBrush}"
+                                         Style="{StaticResource ObsidianTextBoxStyle}"
+                                         FontSize="12"
                                          Padding="8,5"
                                          Margin="0,0,0,8" />
 
@@ -809,12 +863,25 @@
                                     </StackPanel>
                                 </Border>
 
-                                <CheckBox Content="Automatically check for updates on launch"
-                                          IsChecked="{Binding AutoCheckUpdates}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
-                                <CheckBox Content="Include prerelease builds (beta / release candidates)"
-                                          IsChecked="{Binding IncludePrereleases}"
-                                          Style="{StaticResource SettingsCheckBoxStyle}" />
+                                <Border Style="{StaticResource SettingsGroupCardStyle}">
+                                    <StackPanel>
+                                        <ToggleButton IsChecked="{Binding AutoCheckUpdates}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Check for updates on launch" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Query GitHub Releases in the background when Tessel starts" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <Border Style="{StaticResource SettingsRowDividerStyle}" />
+                                        <ToggleButton IsChecked="{Binding IncludePrereleases}"
+                                                      Style="{StaticResource ObsidianToggleSwitchStyle}">
+                                            <StackPanel>
+                                                <TextBlock Text="Include prerelease builds" Style="{StaticResource SettingTitleTextStyle}" />
+                                                <TextBlock Text="Opt in to beta and release-candidate builds" Style="{StaticResource SettingDescriptionTextStyle}" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Border>
 
                                 <TextBlock Text="{Binding UpdateStatusText}"
                                            FontSize="11.5"

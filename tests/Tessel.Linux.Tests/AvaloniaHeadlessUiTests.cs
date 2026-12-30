@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Logging;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -323,6 +325,158 @@ public sealed class AvaloniaHeadlessUiTests
         }
         finally
         {
+            AvaloniaThemeManager.Apply(ThemePresetId.ObsidianDark, AccentPresetId.Cyan);
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task SettingsModal_UsesModernObsidianSwitchesAndChipsWithZeroLegacyCheckBoxes()
+    {
+        var logSink = new LayoutCycleCapturingSink();
+        ILogSink? previousSink = Logger.Sink;
+        Logger.Sink = logSink;
+
+        var settingsStore = new InMemorySettingsStore(new AppSettings());
+        using var dash = new DashboardViewModel(
+            new FakeTelemetryProvider(() => TelemetryFixtures.CreateSnapshot()),
+            new FakeProcessTelemetryProvider(),
+            settingsStore,
+            autoStartPolling: false);
+        await dash.SampleOnceAsync();
+
+        using var ws = new WorkspaceViewModel(
+            dash,
+            dash.ProcessProvider,
+            settingsStore,
+            new InMemoryCredentialStore(),
+            new NullDeviceDiscoveryService(),
+            new FakeRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            notificationService: new RecordingNotificationService(),
+            startupService: new RecordingStartupService(),
+            trayIconService: new RecordingTrayService(),
+            lifecycleService: new RecordingLifecycleService());
+
+        var window = new MainWindow(ws);
+        window.Show();
+        try
+        {
+            ResizeAndLayout(window, 1100, 760);
+            ws.OpenSettings(SettingsTabId.General);
+
+            // Walk all 6 tabs so every tab's controls materialize cleanly
+            var observedSwitches = new HashSet<ToggleButton>();
+            var observedChips = new HashSet<ToggleButton>();
+
+            foreach (SettingsTabId tab in Enum.GetValues<SettingsTabId>())
+            {
+                ws.SettingsModal.SelectTab(tab);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+
+                // Assert zero legacy CheckBox controls exist anywhere in SettingsModal
+                Assert.Empty(window.SettingsOverlay.GetLogicalDescendants().OfType<CheckBox>());
+                Assert.Empty(window.SettingsOverlay.GetVisualDescendants().OfType<CheckBox>());
+
+                foreach (ToggleButton tb in window.SettingsOverlay.GetVisualDescendants().OfType<ToggleButton>())
+                {
+                    if (!tb.IsEffectivelyVisible) continue;
+
+                    if (tb.Classes.Contains("obsidianSwitch"))
+                    {
+                        observedSwitches.Add(tb);
+                        Border track = Assert.Single(tb.GetVisualDescendants().OfType<Border>(), b => b.Name == "SwitchTrack");
+                        Border thumb = Assert.Single(tb.GetVisualDescendants().OfType<Border>(), b => b.Name == "SwitchThumb");
+
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackWidth, track.Width);
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackHeight, track.Height);
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchTrackCornerRadius, track.CornerRadius.TopLeft);
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchThumbDiameter, thumb.Width);
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchThumbDiameter, thumb.Height);
+                        Assert.Equal(ObsidianControlTokens.ToggleSwitchThumbInset, track.Padding.Left);
+                    }
+                    else if (tb.Classes.Contains("obsidianChip"))
+                    {
+                        observedChips.Add(tb);
+                        Border chipBorder = Assert.Single(tb.GetVisualDescendants().OfType<Border>(), b => b.Name == "ChipBorder");
+                        Border chipDot = Assert.Single(tb.GetVisualDescendants().OfType<Border>(), b => b.Name == "ChipIndicator");
+
+                        Assert.Equal(ObsidianControlTokens.ToggleChipCornerRadius, chipBorder.CornerRadius.TopLeft);
+                        Assert.Equal(ObsidianControlTokens.ToggleChipIndicatorDiameter, chipDot.Width);
+                        Assert.Equal(ObsidianControlTokens.ToggleChipIndicatorDiameter, chipDot.Height);
+                    }
+                }
+            }
+
+            // Confirm exact modern boolean control counts across all tabs
+            Assert.Equal(12, observedSwitches.Count);
+            Assert.Equal(7, observedChips.Count);
+
+            // Verify interactive switch toggling and dynamic theme/accent color updates
+            ws.SettingsModal.SelectTab(SettingsTabId.General);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            ToggleButton alwaysOnTopSwitch = window.SettingsOverlay.GetVisualDescendants()
+                .OfType<ToggleButton>()
+                .First(tb => tb.IsEffectivelyVisible && tb.Classes.Contains("obsidianSwitch"));
+            alwaysOnTopSwitch.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(ws.SettingsModal.AlwaysOnTop);
+
+            // Switch theme & accent live and confirm active switch track & thumb brushes update immediately
+            Border alwaysOnTopTrack = Assert.Single(alwaysOnTopSwitch.GetVisualDescendants().OfType<Border>(), b => b.Name == "SwitchTrack");
+            Border alwaysOnTopThumb = Assert.Single(alwaysOnTopSwitch.GetVisualDescendants().OfType<Border>(), b => b.Name == "SwitchThumb");
+
+            ws.SettingsModal.SetThemeCommand.Execute("DaylightLight");
+            ws.SettingsModal.SetAccentCommand.Execute("Emerald");
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(ThemePresetId.DaylightLight, AvaloniaThemeManager.CurrentPalette.ThemeId);
+            Assert.Equal(Color.Parse(AvaloniaThemeManager.CurrentPalette.AccentHex), Assert.IsType<ISolidColorBrush>(alwaysOnTopTrack.Background, exactMatch: false).Color);
+            Assert.Equal(Color.Parse(AvaloniaThemeManager.CurrentPalette.CardSurfaceHex), Assert.IsType<ISolidColorBrush>(alwaysOnTopThumb.Background, exactMatch: false).Color);
+
+            ws.SettingsModal.SetThemeCommand.Execute("HighContrast");
+            ws.SettingsModal.SetAccentCommand.Execute("Rose");
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(Color.Parse(AvaloniaThemeManager.CurrentPalette.AccentHex), Assert.IsType<ISolidColorBrush>(alwaysOnTopTrack.Background, exactMatch: false).Color);
+            Assert.Equal(Color.Parse(AvaloniaThemeManager.CurrentPalette.CardSurfaceHex), Assert.IsType<ISolidColorBrush>(alwaysOnTopThumb.Background, exactMatch: false).Color);
+
+            // Verify interactive chip toggling and >=1 visible tile guard snapback
+            ws.SettingsModal.SelectTab(SettingsTabId.Telemetry);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var tileChips = window.SettingsOverlay.GetVisualDescendants()
+                .OfType<ToggleButton>()
+                .Where(tb => tb.IsEffectivelyVisible && tb.Classes.Contains("obsidianChip"))
+                .ToList();
+            Assert.Equal(7, tileChips.Count);
+
+            // Disable 5 core tiles (GPU, Memory, Thermals & Power, Storage, Network) via UI chips
+            foreach (ToggleButton chip in tileChips.Where(c => c.Content is string label && label != "CPU" && !label.StartsWith("NPU", StringComparison.Ordinal)))
+            {
+                chip.IsChecked = false;
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            // Attempting to turn off the final visible core tile (CPU) snaps back to checked
+            ToggleButton cpuChip = tileChips.Single(c => Equals(c.Content, "CPU"));
+            cpuChip.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(cpuChip.IsChecked);
+            Assert.True(ws.SettingsModal.ShowCpuTile);
+            Assert.True(ws.SettingsModal.HasTileGuardMessage);
+
+            Assert.Empty(logSink.LayoutCycleWarnings);
+        }
+        finally
+        {
+            Logger.Sink = previousSink;
             AvaloniaThemeManager.Apply(ThemePresetId.ObsidianDark, AccentPresetId.Cyan);
             window.Close();
         }

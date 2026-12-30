@@ -1,6 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Tessel.App.ViewModels;
 using Tessel.Core;
 
@@ -134,4 +136,35 @@ public partial class SettingsModal : UserControl
 
     private void OnDialogPointerPressed(object? sender, PointerPressedEventArgs e) =>
         e.Handled = true;
+
+    /// <summary>
+    /// Re-synchronizes a dashboard tile chip when <see cref="SettingsViewModel"/> rejects hiding the last visible core tile.
+    /// </summary>
+    private void OnTileChipIsCheckedChanged(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton chip || chip.Tag is not DashboardTileId tileId) return;
+
+        // Check on the next UI pass after Avalonia finishes its TwoWay binding push
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext is not SettingsViewModel vm) return;
+
+            bool expected = tileId switch
+            {
+                DashboardTileId.Cpu => vm.ShowCpuTile,
+                DashboardTileId.Gpu => vm.ShowGpuTile,
+                DashboardTileId.Memory => vm.ShowMemoryTile,
+                DashboardTileId.ThermalsPower => vm.ShowThermalsPowerTile,
+                DashboardTileId.Storage => vm.ShowStorageTile,
+                DashboardTileId.Network => vm.ShowNetworkTile,
+                DashboardTileId.Npu => vm.ShowNpuTile,
+                _ => true
+            };
+
+            if (chip.IsChecked != expected)
+            {
+                chip.IsChecked = expected;
+            }
+        });
+    }
 }

@@ -7,7 +7,7 @@ Presents all live hardware telemetry on a single resizable, zero-scroll WPF page
 ## Requirements
 
 ### Requirement: Obsidian Telemetry Visual System
-The dashboard MUST default to the dark-first Obsidian Telemetry theme with restrained functional accents that shift toward amber/coral as load or temperature enters elevated ranges, while supporting live switching across built-in theme presets, accent color overrides, UI scale presets, and sparkline/heatmap display toggles from `ThemeCatalog`.
+The dashboard and all in-window modals MUST default to the dark-first Obsidian Telemetry theme with restrained functional accents shifting toward amber/coral at elevated ranges, supporting live theme, accent, UI scale, and display toggles from `ThemeCatalog`. All interactive controls across surfaces and modals MUST use custom Obsidian styling bound dynamically to `ThemeCatalog` tokens rather than unstyled default OS/framework form controls.
 
 #### Scenario: Normal vs elevated thermal readout
 - **WHEN** a hardware temperature transitions from nominal range into warm or hot thresholds (default `70°C`/`85°C` or user-configured custom thresholds)
@@ -19,7 +19,11 @@ The dashboard MUST default to the dark-first Obsidian Telemetry theme with restr
 
 #### Scenario: User switches theme preset or accent color live
 - **WHEN** the user changes theme preset (`Obsidian Dark`, `Midnight Slate`, `Daylight Light`, `High Contrast`) or accent color (`Cyan`, `Indigo`, `Emerald`, `Amber`, `Rose`) in Settings → Appearance or via the Command Palette
-- **THEN** dashboard surfaces, borders, text hierarchy, and nominal accents update immediately across all visible tiles and modals without restarting
+- **THEN** dashboard surfaces, borders, text hierarchy, interactive controls, and nominal accents update immediately across all visible tiles and modals without restarting
+
+#### Scenario: Interactive controls in Settings and modals avoid unstyled framework chrome
+- **WHEN** any modal such as Settings, Command Palette, Device Selector, or Process Picker is rendered under any built-in theme preset and accent color
+- **THEN** boolean toggles, chip selectors, buttons, and text inputs render exclusively with custom Obsidian Telemetry templates matching `shared/design-tokens.json` geometry and dynamic palette/accent brushes, with zero stock Aero2, uncustomized Fluent, or bare system-checkbox chrome
 
 ### Requirement: Luminous Intensity Heatmap ("Silicon Die" Grid) for CPU Cores
 The CPU card MUST render per-core and per-thread utilization as a tightly packed Luminous Intensity Heatmap ("Silicon Die" grid) that brightens smoothly along a continuous linear-RGB luminance curve (deep charcoal/slate -> crisp cyan -> warm amber -> hot coral glow), showing each cell's label and load percentage with `>= 4.5:1` WCAG text contrast, adaptive hover tooltips (load, clock, plus per-core temperature and/or per-core wattage when exposed), and Physical Core vs. Logical Thread toggling.

@@ -269,12 +269,179 @@
         <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
     </Style>
 
-    <!-- CheckBox in Settings -->
-    <Style Selector="CheckBox.settingsCheck">
+    <!-- Settings Group Surface, Dividers, and Row Typography -->
+    <Style Selector="Border.settingsGroup">
+        <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="ClipToBounds" Value="True" />
+        <Setter Property="Margin" Value="0,2,0,4" />
+    </Style>
+
+    <Style Selector="Border.settingsDivider">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource HairlineBorderBrush}" />
+        <Setter Property="Margin" Value="12,0" />
+    </Style>
+
+    <Style Selector="TextBlock.settingTitle">
+        <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style Selector="TextBlock.settingDesc">
+        <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,1,0,0" />
+    </Style>
+
+    <!-- Modern Obsidian Pill Toggle Switch (full-row clickable, synchronized with shared/design-tokens.json controls.toggleSwitch) -->
+    <Style Selector="ToggleButton.obsidianSwitch">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="5" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Margin" Value="0,3" />
+        <Setter Property="Padding" Value="12,9" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="SwitchRow"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <ContentPresenter x:Name="SwitchContent"
+                                          Grid.Column="0"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,14,0" />
+                        <Border x:Name="SwitchTrack"
+                                Grid.Column="1"
+                                Width="34"
+                                Height="18"
+                                CornerRadius="9"
+                                Background="{DynamicResource CanvasBrush}"
+                                BorderBrush="{DynamicResource ActiveBorderBrush}"
+                                BorderThickness="1"
+                                Padding="2"
+                                VerticalAlignment="Center">
+                            <Border x:Name="SwitchThumb"
+                                    Width="12"
+                                    Height="12"
+                                    CornerRadius="6"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Background="{DynamicResource MutedTextBrush}"
+                                    RenderTransform="translateX(0px)">
+                                <Border.Transitions>
+                                    <Transitions>
+                                        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+                                    </Transitions>
+                                </Border.Transitions>
+                            </Border>
+                        </Border>
+                    </Grid>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:pointerover /template/ Border#SwitchThumb">
+        <Setter Property="Background" Value="{DynamicResource SecondaryTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:checked /template/ Border#SwitchTrack">
+        <Setter Property="Background" Value="{DynamicResource SeverityNominalBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:checked /template/ Border#SwitchThumb">
+        <Setter Property="Background" Value="{DynamicResource CardSurfaceBrush}" />
+        <Setter Property="RenderTransform" Value="translateX(16px)" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:checked:pointerover /template/ Border#SwitchThumb">
+        <Setter Property="Background" Value="{DynamicResource CardSurfaceBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianSwitch:disabled">
+        <Setter Property="Opacity" Value="0.45" />
+    </Style>
+
+    <!-- Modern Obsidian Selectable Toggle Chip (synchronized with shared/design-tokens.json controls.toggleChip) -->
+    <Style Selector="ToggleButton.obsidianChip">
+        <Setter Property="Background" Value="{DynamicResource SecondarySurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource HairlineBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="5" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedTextBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource UiFontFamily}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Margin" Value="0,0,6,6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="True" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border x:Name="ChipBorder"
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="{TemplateBinding CornerRadius}"
+                        Padding="{TemplateBinding Padding}">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Border x:Name="ChipIndicator"
+                                Width="6"
+                                Height="6"
+                                CornerRadius="3"
+                                Background="{DynamicResource ActiveBorderBrush}"
+                                VerticalAlignment="Center" />
+                        <ContentPresenter x:Name="ChipContent"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="ToggleButton.obsidianChip:pointerover">
+        <Setter Property="Background" Value="{DynamicResource ElevatedSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ActiveBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianChip:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianChip:checked">
+        <Setter Property="Background" Value="{DynamicResource NominalFillBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianChip:checked:pointerover">
+        <Setter Property="Background" Value="{DynamicResource NominalFillBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource SeverityNominalBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.obsidianChip:checked /template/ Border#ChipIndicator">
+        <Setter Property="Background" Value="{DynamicResource SeverityNominalBrush}" />
     </Style>
 
     <!-- Dark ToolTip -->

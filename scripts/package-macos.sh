@@ -8,7 +8,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MACOS_DIR="$REPO_ROOT/macos"
 OUTPUT_DIR="$REPO_ROOT/dist-macos"
 VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' "$REPO_ROOT/src/Tessel.App/Tessel.App.csproj" 2>/dev/null | head -n 1 | tr -d '[:space:]')"
-VERSION="${VERSION:-0.5.1}"
+VERSION="${VERSION:-0.6.0}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in

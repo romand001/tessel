@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Changed
+- **Modernized Settings Controls:** Replaced legacy checkboxes with modern pill toggle switches and hardened Settings UI conformance tests across Windows, macOS, and Linux.
+
 ## [0.5.1] - 2026-12-30
 
 ### Fixed

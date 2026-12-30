@@ -36,6 +36,12 @@ public sealed class WpfThemeAndLayoutTests
             Assert.IsType<Style>(dict["BentoCardStyle"]);
             Assert.IsType<Style>(dict["MiniStripRowStyle"]);
             Assert.IsType<Style>(dict["ObsidianTextBoxStyle"]);
+            Assert.IsType<Style>(dict["SettingsGroupCardStyle"]);
+            Assert.IsType<Style>(dict["SettingsRowDividerStyle"]);
+            Assert.IsType<Style>(dict["SettingTitleTextStyle"]);
+            Assert.IsType<Style>(dict["SettingDescriptionTextStyle"]);
+            Assert.IsType<Style>(dict["ObsidianToggleSwitchStyle"]);
+            Assert.IsType<Style>(dict["ObsidianToggleChipStyle"]);
         });
     }
 
