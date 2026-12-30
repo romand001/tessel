@@ -2,13 +2,16 @@ using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Tessel.App.Services;
 using Tessel.App.ViewModels;
 using Tessel.Core;
+using Tessel.Linux.App.Converters;
 using Tessel.Linux.App.Services;
 using Tessel.Linux.App.Views;
 using Tessel.Linux.Telemetry;
@@ -26,6 +29,17 @@ public partial class MainWindow : Window
     private readonly DashboardViewModel _viewModel;
     private readonly bool _ownsWorkspace;
     private Rect _lastNormalBounds;
+
+    // Lazily materialized dashboard surfaces & modal overlays to minimize startup construction and binding cost
+    private BentoGridView? _bentoGridView;
+    private MiniStripView? _miniStripView;
+    private DeviceSelectorModal? _deviceSelectorOverlay;
+    private ProcessPickerModal? _processPickerOverlay;
+    private ProcessDetailModal? _processDetailOverlay;
+    private CommandPaletteModal? _commandPaletteOverlay;
+    private SettingsModal? _settingsOverlay;
+    private CancellationTokenSource? _prewarmCts;
+    private bool _prewarmScheduled;
 
     public MainWindow()
         : this(CreateDefaultWorkspace(), ownsWorkspace: true)
@@ -54,6 +68,7 @@ public partial class MainWindow : Window
 
         DataContext = _workspace;
         _workspace.PropertyChanged += OnWorkspacePropertyChanged;
+        _viewModel.PropertyChanged += OnLocalDashboardPropertyChanged;
         _workspace.ThemeApplied += OnWorkspaceThemeApplied;
         _workspace.ShowWindowRequested += OnWorkspaceShowWindowRequested;
         _workspace.ResetWindowBoundsRequested += OnWorkspaceResetWindowBoundsRequested;
@@ -79,37 +94,106 @@ public partial class MainWindow : Window
         TrySetTopmost(_workspace.AlwaysOnTop);
         _workspace.UpdateWindowViewportSize(clamped.Width, Math.Max(1.0, clamped.Height - 34.0));
 
+        // Materialize only the active single-pane surface (BentoGridView or MiniStripView) for instant first paint
+        EnsureActiveSingleLocalView();
+        SyncOpenModals();
+
         PositionChanged += OnWindowPositionChanged;
         SizeChanged += OnWindowSizeChanged;
         Closing += OnWindowClosing;
         AddHandler(KeyDownEvent, OnWindowTunnelKeyDown, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnWindowTunnelPointerMoved, RoutingStrategies.Tunnel);
         AddHandler(PointerPressedEvent, OnWindowTunnelPointerPressed, RoutingStrategies.Tunnel);
-
-        DeviceSelectorOverlay.ItemActivated += OnDeviceSelectorItemActivated;
-        DeviceSelectorOverlay.ConfirmPairingRequested += OnDeviceSelectorConfirmPairing;
-        DeviceSelectorOverlay.ConfirmDeployRequested += OnDeviceSelectorConfirmDeploy;
-        DeviceSelectorOverlay.CancelDeployRequested += OnDeviceSelectorCancelDeploy;
-        DeviceSelectorOverlay.ForgetDeviceRequested += OnDeviceSelectorForgetDevice;
-        DeviceSelectorOverlay.RepairDeviceRequested += OnDeviceSelectorRepairDevice;
-        DeviceSelectorOverlay.UpdateDeviceRequested += OnDeviceSelectorUpdateDevice;
-        DeviceSelectorOverlay.ScanLanRequested += OnDeviceSelectorScanLan;
-        DeviceSelectorOverlay.CloseRequested += OnModalCloseRequested;
-        ProcessPickerOverlay.ProcessSelected += OnPickerProcessSelected;
-        ProcessPickerOverlay.CloseRequested += OnModalCloseRequested;
-        ProcessDetailOverlay.CloseRequested += OnModalCloseRequested;
-        CommandPaletteOverlay.CommandActivated += OnCommandPaletteActivated;
-        CommandPaletteOverlay.CloseRequested += OnModalCloseRequested;
-        SettingsOverlay.CloseRequested += OnModalCloseRequested;
     }
 
     public DashboardViewModel ViewModel => _viewModel;
     public WorkspaceViewModel Workspace => _workspace;
 
+    // Lazy overlay accessors preserve test compatibility while keeping startup modal instantiation at zero
+    internal DeviceSelectorModal DeviceSelectorOverlay => EnsureDeviceSelectorOverlay();
+    internal ProcessPickerModal ProcessPickerOverlay => EnsureProcessPickerOverlay();
+    internal ProcessDetailModal ProcessDetailOverlay => EnsureProcessDetailOverlay();
+    internal CommandPaletteModal CommandPaletteOverlay => EnsureCommandPaletteOverlay();
+    internal SettingsModal SettingsOverlay => EnsureSettingsOverlay();
+
+    internal bool HasAnyMaterializedModal =>
+        _deviceSelectorOverlay is not null ||
+        _processPickerOverlay is not null ||
+        _processDetailOverlay is not null ||
+        _commandPaletteOverlay is not null ||
+        _settingsOverlay is not null;
+
+    internal bool AreAllModalsMaterialized =>
+        _deviceSelectorOverlay is not null &&
+        _processPickerOverlay is not null &&
+        _processDetailOverlay is not null &&
+        _commandPaletteOverlay is not null &&
+        _settingsOverlay is not null;
+
+    internal bool HasMaterializedMiniStrip => _miniStripView is not null;
+
+    /// <summary>
+    /// Pre-materializes all 5 hidden modal overlays one at a time on idle UI frames after the app is
+    /// fully operational, eliminating first-open modal lag without adding any cost to startup.
+    /// </summary>
+    internal void ScheduleIdleModalPrewarm(int initialDelayMs = 1500, int stepDelayMs = 80)
+    {
+        if (_prewarmScheduled) return;
+        _prewarmScheduled = true;
+
+        var cts = new CancellationTokenSource();
+        _prewarmCts = cts;
+        CancellationToken ct = cts.Token;
+
+        Action[] steps =
+        [
+            () => _ = EnsureCommandPaletteOverlay(),
+            () => _ = EnsureSettingsOverlay(),
+            () => _ = EnsureDeviceSelectorOverlay(),
+            () => _ = EnsureProcessPickerOverlay(),
+            () => _ = EnsureProcessDetailOverlay()
+        ];
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (initialDelayMs > 0)
+                {
+                    await Task.Delay(initialDelayMs, ct).ConfigureAwait(false);
+                }
+
+                foreach (Action step in steps)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                        {
+                            step();
+                        }
+                    }, DispatcherPriority.ContextIdle);
+                    if (stepDelayMs > 0)
+                    {
+                        await Task.Delay(stepDelayMs, ct).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Window closed before idle pre-warm completed
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ignore teardown race
+            }
+        }, CancellationToken.None);
+    }
+
     private static WorkspaceViewModel CreateDefaultWorkspace()
     {
         var telemetry = new LinuxTelemetryProvider();
-        var processes = new LinuxProcessTelemetryProvider(telemetry.SharedNvml);
+        var processes = new LinuxProcessTelemetryProvider(telemetry.GetOrLoadNvml);
         var settings = new LinuxSettingsStore();
         var dashboard = new DashboardViewModel(telemetry, processes, settings, autoStartPolling: true);
         return new WorkspaceViewModel(
@@ -129,7 +213,119 @@ public partial class MainWindow : Window
             updateService: new GitHubReleaseUpdateService(),
             lifecycleService: new LinuxAppLifecycleService(),
             settingsFilePath: settings.FilePath,
-            checkUpdatesOnStart: true);
+            checkUpdatesOnStart: true,
+            applyThemeOnConstruct: false);
+    }
+
+    private void EnsureActiveSingleLocalView()
+    {
+        if (!_workspace.IsSingleLocalPane)
+        {
+            return;
+        }
+
+        if (_viewModel.IsMiniStrip)
+        {
+            if (_miniStripView is null)
+            {
+                _miniStripView = new MiniStripView();
+                _miniStripView.Bind(IsVisibleProperty, new Binding(nameof(DashboardViewModel.IsMiniStrip)));
+                SingleLocalPaneHost.Children.Add(_miniStripView);
+            }
+        }
+        else if (_bentoGridView is null)
+        {
+            _bentoGridView = new BentoGridView();
+            _bentoGridView.Bind(IsVisibleProperty, new Binding(nameof(DashboardViewModel.IsMiniStrip))
+            {
+                Converter = InvertBoolConverter.Instance
+            });
+            SingleLocalPaneHost.Children.Add(_bentoGridView);
+        }
+    }
+
+    private void SyncOpenModals()
+    {
+        if (_workspace.IsDeviceSelectorOpen) _ = EnsureDeviceSelectorOverlay();
+        if (_workspace.IsPickerOpen) _ = EnsureProcessPickerOverlay();
+        if (_workspace.IsDetailOpen) _ = EnsureProcessDetailOverlay();
+        if (_workspace.IsCommandPaletteOpen) _ = EnsureCommandPaletteOverlay();
+        if (_workspace.IsSettingsOpen) _ = EnsureSettingsOverlay();
+    }
+
+    private DeviceSelectorModal EnsureDeviceSelectorOverlay()
+    {
+        if (_deviceSelectorOverlay is not null) return _deviceSelectorOverlay;
+
+        var modal = new DeviceSelectorModal { DataContext = _workspace.DeviceSelector };
+        modal.Bind(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.IsDeviceSelectorOpen)) { Source = _workspace });
+        modal.ItemActivated += OnDeviceSelectorItemActivated;
+        modal.ConfirmPairingRequested += OnDeviceSelectorConfirmPairing;
+        modal.ConfirmDeployRequested += OnDeviceSelectorConfirmDeploy;
+        modal.CancelDeployRequested += OnDeviceSelectorCancelDeploy;
+        modal.ForgetDeviceRequested += OnDeviceSelectorForgetDevice;
+        modal.RepairDeviceRequested += OnDeviceSelectorRepairDevice;
+        modal.UpdateDeviceRequested += OnDeviceSelectorUpdateDevice;
+        modal.ScanLanRequested += OnDeviceSelectorScanLan;
+        modal.CloseRequested += OnModalCloseRequested;
+
+        _deviceSelectorOverlay = modal;
+        ModalOverlayHost.Children.Add(modal);
+        return modal;
+    }
+
+    private ProcessPickerModal EnsureProcessPickerOverlay()
+    {
+        if (_processPickerOverlay is not null) return _processPickerOverlay;
+
+        var modal = new ProcessPickerModal { DataContext = _workspace.ProcessPicker };
+        modal.Bind(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.IsPickerOpen)) { Source = _workspace });
+        modal.ProcessSelected += OnPickerProcessSelected;
+        modal.CloseRequested += OnModalCloseRequested;
+
+        _processPickerOverlay = modal;
+        ModalOverlayHost.Children.Add(modal);
+        return modal;
+    }
+
+    private ProcessDetailModal EnsureProcessDetailOverlay()
+    {
+        if (_processDetailOverlay is not null) return _processDetailOverlay;
+
+        var modal = new ProcessDetailModal { DataContext = _workspace.ProcessDetail };
+        modal.Bind(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.IsDetailOpen)) { Source = _workspace });
+        modal.CloseRequested += OnModalCloseRequested;
+
+        _processDetailOverlay = modal;
+        ModalOverlayHost.Children.Add(modal);
+        return modal;
+    }
+
+    private CommandPaletteModal EnsureCommandPaletteOverlay()
+    {
+        if (_commandPaletteOverlay is not null) return _commandPaletteOverlay;
+
+        var modal = new CommandPaletteModal { DataContext = _workspace.CommandPalette };
+        modal.Bind(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.IsCommandPaletteOpen)) { Source = _workspace });
+        modal.CommandActivated += OnCommandPaletteActivated;
+        modal.CloseRequested += OnModalCloseRequested;
+
+        _commandPaletteOverlay = modal;
+        ModalOverlayHost.Children.Add(modal);
+        return modal;
+    }
+
+    private SettingsModal EnsureSettingsOverlay()
+    {
+        if (_settingsOverlay is not null) return _settingsOverlay;
+
+        var modal = new SettingsModal { DataContext = _workspace.SettingsModal };
+        modal.Bind(IsVisibleProperty, new Binding(nameof(WorkspaceViewModel.IsSettingsOpen)) { Source = _workspace });
+        modal.CloseRequested += OnModalCloseRequested;
+
+        _settingsOverlay = modal;
+        ModalOverlayHost.Children.Add(modal);
+        return modal;
     }
 
     private static WorkspaceViewModel CreateSingleDeviceWrapper(DashboardViewModel viewModel)
@@ -213,11 +409,39 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnLocalDashboardPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DashboardViewModel.IsMiniStrip))
+        {
+            EnsureActiveSingleLocalView();
+        }
+    }
+
     private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(WorkspaceViewModel.AlwaysOnTop))
+        switch (e.PropertyName)
         {
-            TrySetTopmost(_workspace.AlwaysOnTop);
+            case nameof(WorkspaceViewModel.AlwaysOnTop):
+                TrySetTopmost(_workspace.AlwaysOnTop);
+                break;
+            case nameof(WorkspaceViewModel.IsSingleLocalPane):
+                EnsureActiveSingleLocalView();
+                break;
+            case nameof(WorkspaceViewModel.IsDeviceSelectorOpen):
+                if (_workspace.IsDeviceSelectorOpen) _ = EnsureDeviceSelectorOverlay();
+                break;
+            case nameof(WorkspaceViewModel.IsPickerOpen):
+                if (_workspace.IsPickerOpen) _ = EnsureProcessPickerOverlay();
+                break;
+            case nameof(WorkspaceViewModel.IsDetailOpen):
+                if (_workspace.IsDetailOpen) _ = EnsureProcessDetailOverlay();
+                break;
+            case nameof(WorkspaceViewModel.IsCommandPaletteOpen):
+                if (_workspace.IsCommandPaletteOpen) _ = EnsureCommandPaletteOverlay();
+                break;
+            case nameof(WorkspaceViewModel.IsSettingsOpen):
+                if (_workspace.IsSettingsOpen) _ = EnsureSettingsOverlay();
+                break;
         }
     }
 
@@ -285,7 +509,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        _prewarmCts?.Cancel();
+        _prewarmCts?.Dispose();
+        _prewarmCts = null;
+
         _workspace.PropertyChanged -= OnWorkspacePropertyChanged;
+        _viewModel.PropertyChanged -= OnLocalDashboardPropertyChanged;
         _workspace.ThemeApplied -= OnWorkspaceThemeApplied;
         _workspace.ShowWindowRequested -= OnWorkspaceShowWindowRequested;
         _workspace.ResetWindowBoundsRequested -= OnWorkspaceResetWindowBoundsRequested;

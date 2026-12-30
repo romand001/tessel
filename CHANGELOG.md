@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-30
+
+### Changed
+- **Startup Performance Budget:** Optimized cold startup across Windows, macOS, and Linux (deferred telemetry warmup, source-generated `AppSettingsJsonContext`, Composite ReadyToRun packaging, and `StartupProfiler` budget enforcement).
+
 ## [0.6.0] - 2026-12-30
 
 ### Changed

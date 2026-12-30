@@ -327,25 +327,8 @@
                                              Visibility="{Binding ShowPaneHeaders, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
                 </Grid>
 
-                <views:DeviceSelectorModal x:Name="DeviceSelectorOverlay"
-                                           DataContext="{Binding DeviceSelector}"
-                                           Visibility="{Binding DataContext.IsDeviceSelectorOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-
-                <views:ProcessPickerModal x:Name="ProcessPickerOverlay"
-                                          DataContext="{Binding ProcessPicker}"
-                                          Visibility="{Binding DataContext.IsPickerOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-
-                <views:ProcessDetailModal x:Name="ProcessDetailOverlay"
-                                          DataContext="{Binding ProcessDetail}"
-                                          Visibility="{Binding DataContext.IsDetailOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-
-                <views:CommandPaletteModal x:Name="CommandPaletteOverlay"
-                                           DataContext="{Binding CommandPalette}"
-                                           Visibility="{Binding DataContext.IsCommandPaletteOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
-
-                <views:SettingsModal x:Name="SettingsOverlay"
-                                     DataContext="{Binding SettingsModal}"
-                                     Visibility="{Binding DataContext.IsSettingsOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={x:Static vm:BoolToVisibilityConverter.Instance}}" />
+                <!-- Lazily materialized modal overlays (zero modal XAML/controls instantiated at startup) -->
+                <Grid x:Name="ModalOverlayHost" />
             </Grid>
         </Grid>
     </Border>

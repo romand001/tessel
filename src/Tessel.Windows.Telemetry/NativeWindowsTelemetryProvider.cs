@@ -94,10 +94,11 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
     private readonly string _cpuName;
     private readonly int _physicalCoreCount;
     private readonly bool _isElevated;
-    private readonly IReadOnlyDictionary<int, DiskDriveMetadata> _diskMetadata;
+    private volatile IReadOnlyDictionary<int, DiskDriveMetadata> _diskMetadata = new Dictionary<int, DiskDriveMetadata>();
 
     private CpuProcessorTimes[]? _prevCpuTimes;
     private DateTimeOffset _cpuBaselineTimestampUtc;
+    private int _backgroundWarmupStarted;
 
     private readonly Dictionary<string, CounterSample> _prevDiskSamples = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CounterSample> _prevNpuSamples = new(StringComparer.OrdinalIgnoreCase);
@@ -111,23 +112,20 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
     private IReadOnlyList<DxCoreNpuAdapter>? _cachedDxCoreNpus;
     private DateTimeOffset _lastDxCoreDiscoveryUtc = DateTimeOffset.MinValue;
 
-    private PerformanceCounterCategory? _physicalDiskCategory;
-    private PerformanceCounterCategory? _gpuEngineCategory;
-    private PerformanceCounterCategory? _gpuAdapterMemoryCategory;
-    private PerformanceCounterCategory? _dedicatedNpuCategory;
-    private string? _dedicatedNpuCounterName;
+    private volatile PerformanceCounterCategory? _physicalDiskCategory;
+    private volatile PerformanceCounterCategory? _gpuEngineCategory;
+    private volatile PerformanceCounterCategory? _gpuAdapterMemoryCategory;
+    private volatile PerformanceCounterCategory? _dedicatedNpuCategory;
+    private volatile string? _dedicatedNpuCounterName;
 
     private bool _disposed;
 
     public NativeWindowsTelemetryProvider()
     {
+        // Keep construction sub-millisecond: defer slow WMI (Win32_DiskDrive) and PDH Perflib queries to background warmup
         _isElevated = CheckIsElevated();
         _cpuName = ReadCpuName();
         _physicalCoreCount = ReadPhysicalCoreCount();
-        _diskMetadata = LoadDiskDriveMetadata();
-
-        TryInitializeCategories();
-        PrimeBaselines();
     }
 
     /// <summary>
@@ -137,7 +135,10 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
     {
         ct.ThrowIfCancellationRequested();
 
-        // Ensure a minimal delta window on the very first sample if called immediately after construction
+        // Kick off WMI disk metadata and single-pass PDH category discovery in parallel on background threads
+        EnsureBackgroundWarmupStarted();
+
+        // Prime fast CPU & network baselines on first sample without waiting on slow WMI/PDH startup
         bool needsPrimeDelay;
         lock (_sync)
         {
@@ -146,13 +147,18 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
                 throw new ObjectDisposedException(nameof(NativeWindowsTelemetryProvider));
             }
 
+            if (_prevCpuTimes is null)
+            {
+                PrimeFastBaselinesLocked();
+            }
+
             needsPrimeDelay = _prevCpuTimes is null ||
                               (DateTimeOffset.UtcNow - _cpuBaselineTimestampUtc).TotalMilliseconds < 60.0;
         }
 
         if (needsPrimeDelay)
         {
-            await Task.Delay(100, ct).ConfigureAwait(false);
+            await Task.Delay(80, ct).ConfigureAwait(false);
         }
 
         return await Task.Run(() => SampleInternal(ct), ct).ConfigureAwait(false);
@@ -217,7 +223,27 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
         }
     }
 
-    private void PrimeBaselines()
+    private void EnsureBackgroundWarmupStarted()
+    {
+        if (_disposed) return;
+        if (Interlocked.CompareExchange(ref _backgroundWarmupStarted, 1, 0) != 0) return;
+
+        // Run WMI disk metadata discovery and PDH Perflib category enumeration concurrently in background
+        _ = Task.Run(() =>
+        {
+            if (_disposed) return;
+            _diskMetadata = LoadDiskDriveMetadata();
+        });
+
+        _ = Task.Run(() =>
+        {
+            if (_disposed) return;
+            TryInitializeCategories();
+            PrimeCounterCategoryBaselines();
+        });
+    }
+
+    private void PrimeFastBaselinesLocked()
     {
         try
         {
@@ -231,45 +257,6 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
 
         try
         {
-            if (_physicalDiskCategory is not null)
-            {
-                InstanceDataCollectionCollection data = _physicalDiskCategory.ReadCategory();
-                SeedCounterSamples(data, _prevDiskSamples, ["Disk Read Bytes/sec", "Disk Write Bytes/sec", "% Disk Time"]);
-            }
-        }
-        catch
-        {
-            // Ignore baseline errors
-        }
-
-        try
-        {
-            if (_gpuEngineCategory is not null)
-            {
-                InstanceDataCollectionCollection data = _gpuEngineCategory.ReadCategory();
-                SeedCounterSamples(data, _prevGpuEngineSamples, ["Utilization Percentage"]);
-            }
-        }
-        catch
-        {
-            // Ignore baseline errors
-        }
-
-        try
-        {
-            if (_dedicatedNpuCategory is not null && _dedicatedNpuCounterName is not null)
-            {
-                InstanceDataCollectionCollection data = _dedicatedNpuCategory.ReadCategory();
-                SeedCounterSamples(data, _prevNpuSamples, [_dedicatedNpuCounterName]);
-            }
-        }
-        catch
-        {
-            // Ignore baseline errors
-        }
-
-        try
-        {
             SampleNetwork(DateTimeOffset.UtcNow);
         }
         catch
@@ -278,51 +265,65 @@ public sealed class NativeWindowsTelemetryProvider : IDisposable
         }
     }
 
+    private void PrimeCounterCategoryBaselines()
+    {
+        PerformanceCounterCategory? diskCat = _physicalDiskCategory;
+        PerformanceCounterCategory? gpuCat = _gpuEngineCategory;
+        PerformanceCounterCategory? npuCat = _dedicatedNpuCategory;
+        string? npuCounter = _dedicatedNpuCounterName;
+
+        InstanceDataCollectionCollection? diskData = null;
+        InstanceDataCollectionCollection? gpuData = null;
+        InstanceDataCollectionCollection? npuData = null;
+
+        try { if (diskCat is not null) diskData = diskCat.ReadCategory(); } catch { }
+        try { if (gpuCat is not null) gpuData = gpuCat.ReadCategory(); } catch { }
+        try { if (npuCat is not null && npuCounter is not null) npuData = npuCat.ReadCategory(); } catch { }
+
+        lock (_sync)
+        {
+            if (_disposed) return;
+            if (diskData is not null && _prevDiskSamples.Count == 0)
+            {
+                SeedCounterSamples(diskData, _prevDiskSamples, ["Disk Read Bytes/sec", "Disk Write Bytes/sec", "% Disk Time"]);
+            }
+            if (gpuData is not null && _prevGpuEngineSamples.Count == 0)
+            {
+                SeedCounterSamples(gpuData, _prevGpuEngineSamples, ["Utilization Percentage"]);
+            }
+            if (npuData is not null && npuCounter is not null && _prevNpuSamples.Count == 0)
+            {
+                SeedCounterSamples(npuData, _prevNpuSamples, [npuCounter]);
+            }
+        }
+    }
+
     private void TryInitializeCategories()
     {
+        // Enumerate all PerformanceCounterCategory objects once instead of 5 separate Exists() Perflib scans
+        Dictionary<string, PerformanceCounterCategory> byName = new(StringComparer.OrdinalIgnoreCase);
         try
         {
-            if (PerformanceCounterCategory.Exists("PhysicalDisk"))
+            foreach (PerformanceCounterCategory cat in PerformanceCounterCategory.GetCategories())
             {
-                _physicalDiskCategory = new PerformanceCounterCategory("PhysicalDisk");
+                byName.TryAdd(cat.CategoryName, cat);
             }
         }
         catch
         {
-            _physicalDiskCategory = null;
+            return;
         }
 
-        try
-        {
-            if (PerformanceCounterCategory.Exists("GPU Engine"))
-            {
-                _gpuEngineCategory = new PerformanceCounterCategory("GPU Engine");
-            }
-        }
-        catch
-        {
-            _gpuEngineCategory = null;
-        }
-
-        try
-        {
-            if (PerformanceCounterCategory.Exists("GPU Adapter Memory"))
-            {
-                _gpuAdapterMemoryCategory = new PerformanceCounterCategory("GPU Adapter Memory");
-            }
-        }
-        catch
-        {
-            _gpuAdapterMemoryCategory = null;
-        }
+        _physicalDiskCategory = byName.TryGetValue("PhysicalDisk", out var disk) ? disk : null;
+        _gpuEngineCategory = byName.TryGetValue("GPU Engine", out var gpuEng) ? gpuEng : null;
+        _gpuAdapterMemoryCategory = byName.TryGetValue("GPU Adapter Memory", out var gpuMem) ? gpuMem : null;
 
         try
         {
             foreach (string categoryName in new[] { "NPU Engine", "NPU" })
             {
-                if (PerformanceCounterCategory.Exists(categoryName))
+                if (byName.TryGetValue(categoryName, out PerformanceCounterCategory? cat))
                 {
-                    var cat = new PerformanceCounterCategory(categoryName);
                     string? counterName = FindUtilizationCounterName(cat);
                     if (counterName is not null)
                     {

@@ -43,7 +43,7 @@ fi
 
 if [[ -z "$VERSION" ]]; then
   VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' "$REPO_ROOT/src/Tessel.Linux.App/Tessel.Linux.App.csproj" | head -n 1 | tr -d '[:space:]')"
-  VERSION="${VERSION:-0.6.0}"
+  VERSION="${VERSION:-0.6.1}"
 fi
 
 case "$TARGET_ARCH" in
@@ -77,11 +77,13 @@ STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tessel-linux-pkg.XXXXXX")"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
 PUBLISH_DIR="$STAGE_DIR/publish"
-echo "==> Publishing Tessel Linux Desktop v${VERSION} (${DOTNET_RID})..."
+echo "==> Publishing Tessel Linux Desktop v${VERSION} (${DOTNET_RID}, Composite ReadyToRun)..."
 dotnet publish "$REPO_ROOT/src/Tessel.Linux.App/Tessel.Linux.App.csproj" \
   -c Release \
   -r "$DOTNET_RID" \
   --self-contained true \
+  -p:PublishReadyToRun=true \
+  -p:PublishReadyToRunComposite=true \
   -p:Version="$VERSION" \
   -p:DebugType=None \
   -p:DebugSymbols=false \

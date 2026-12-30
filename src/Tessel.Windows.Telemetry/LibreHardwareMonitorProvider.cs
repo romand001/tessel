@@ -48,12 +48,72 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
     private readonly object _sync = new();
     private readonly UpdateVisitor _visitor = new();
     private Computer? _computer;
-    private bool _opened;
+    private volatile bool _opened;
+    private int _bgInitStarted;
     private bool _disposed;
 
-    public LibreHardwareMonitorProvider()
+    public LibreHardwareMonitorProvider(bool eagerInitialize = false)
     {
-        TryInitializeComputer();
+        if (eagerInitialize)
+        {
+            TryInitializeComputer();
+        }
+    }
+
+    /// <summary>
+    /// Raised once background hardware initialization finishes and sensors are ready to sample.
+    /// </summary>
+    public event EventHandler? SensorsReady;
+
+    /// <summary>
+    /// True once the underlying PawnIO / LibreHardwareMonitor handle has finished opening.
+    /// </summary>
+    public bool IsReady => _opened && !_disposed;
+
+    /// <summary>
+    /// Begins opening the hardware monitor on a background thread without blocking startup.
+    /// Safe to invoke repeatedly.
+    /// </summary>
+    public void StartBackgroundInitialize()
+    {
+        if (_disposed || _opened) return;
+        if (Interlocked.CompareExchange(ref _bgInitStarted, 1, 0) != 0) return;
+
+        _ = Task.Run(() =>
+        {
+            bool newlyOpened = false;
+            lock (_sync)
+            {
+                if (_disposed || _opened) return;
+                TryInitializeComputer();
+                newlyOpened = _opened;
+            }
+
+            if (newlyOpened && !_disposed)
+            {
+                SensorsReady?.Invoke(this, EventArgs.Empty);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Samples sensors immediately if already initialized; otherwise kicks off background
+    /// initialization and returns an empty snapshot so first paint and fast OS telemetry never block.
+    /// </summary>
+    public LibreHardwareSnapshot SampleNonBlocking()
+    {
+        if (_disposed)
+        {
+            return EmptySnapshot();
+        }
+
+        if (!_opened)
+        {
+            StartBackgroundInitialize();
+            return EmptySnapshot();
+        }
+
+        return Sample();
     }
 
     /// <summary>
@@ -125,15 +185,17 @@ public sealed class LibreHardwareMonitorProvider : IDisposable
     {
         try
         {
+            // Only enable hardware groups actually extracted by ExtractSnapshotFromHardware
+            // (Memory and Network are sourced from native Win32/IPHelper APIs and ignored here)
             var computer = new Computer
             {
                 IsCpuEnabled = true,
                 IsGpuEnabled = true,
-                IsMemoryEnabled = true,
+                IsMemoryEnabled = false,
                 IsMotherboardEnabled = true,
                 IsControllerEnabled = true,
                 IsStorageEnabled = true,
-                IsNetworkEnabled = true,
+                IsNetworkEnabled = false,
                 IsBatteryEnabled = true
             };
 

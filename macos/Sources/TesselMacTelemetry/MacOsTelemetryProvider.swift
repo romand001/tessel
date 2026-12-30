@@ -7,8 +7,9 @@ import TesselCore
 /// Gracefully degrades any unavailable sensor (such as on virtualized CI runners or fanless Macs) to `nil`.
 public final class MacOsTelemetryProvider: TelemetryProviding, @unchecked Sendable {
     private let lock = NSLock()
-    private let topology: tessel_cpu_topology
-    private let ioreportCtx: OpaquePointer?
+    private var topology = tessel_cpu_topology()
+    private var ioreportCtx: OpaquePointer?
+    private var initialized: Bool = false
 
     private var prevCpuTicks: [tessel_cpu_core_ticks] = []
     private var prevStorageByName: [String: (readBytes: UInt64, writeBytes: UInt64, busyNs: UInt64)] = [:]
@@ -19,11 +20,7 @@ public final class MacOsTelemetryProvider: TelemetryProviding, @unchecked Sendab
     private static let virtualNetPrefixes = ["lo", "utun", "awdl", "llw", "bridge", "gif", "stf", "anpi", "ap", "vh", "XHC"]
 
     public init() {
-        var topo = tessel_cpu_topology()
-        tessel_read_cpu_topology(&topo)
-        self.topology = topo
-        self.ioreportCtx = tessel_ioreport_create()
-        primeBaselines()
+        // Keep init non-blocking on @MainActor; IOReport dlopen, IOKit storage, and baselines initialize lazily off-main
     }
 
     deinit {
@@ -33,14 +30,29 @@ public final class MacOsTelemetryProvider: TelemetryProviding, @unchecked Sendab
     }
 
     public func sample() async throws -> SystemTelemetrySnapshot {
-        await Task.detached(priority: .utility) { [self] in
+        let needsPrime = await Task.detached(priority: .utility) { [self] in
+            self.ensureInitializedAndPrimeIfNeeded()
+        }.value
+
+        if needsPrime {
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
+
+        return await Task.detached(priority: .utility) { [self] in
             self.sampleSync()
         }.value
     }
 
-    private func primeBaselines() {
+    private func ensureInitializedAndPrimeIfNeeded() -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard !initialized else { return false }
+        initialized = true
+
+        var topo = tessel_cpu_topology()
+        tessel_read_cpu_topology(&topo)
+        self.topology = topo
+        self.ioreportCtx = tessel_ioreport_create()
 
         prevCpuTicks = readCpuTicks()
         for d in readStorageRaw() {
@@ -50,11 +62,19 @@ public final class MacOsTelemetryProvider: TelemetryProviding, @unchecked Sendab
             prevNetByName[n.name] = (n.rx_bytes, n.tx_bytes)
         }
         prevSampleDate = Date()
+        return true
     }
 
     private func sampleSync() -> SystemTelemetrySnapshot {
         lock.lock()
         defer { lock.unlock() }
+        if !initialized {
+            initialized = true
+            var topo = tessel_cpu_topology()
+            tessel_read_cpu_topology(&topo)
+            self.topology = topo
+            self.ioreportCtx = tessel_ioreport_create()
+        }
 
         let now = Date()
         let dt = prevSampleDate.map { max(0.05, now.timeIntervalSince($0)) } ?? 1.0

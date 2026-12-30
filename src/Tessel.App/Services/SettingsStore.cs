@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Windows;
 using Tessel.Core;
 
@@ -13,13 +12,6 @@ namespace Tessel.App.Services;
 /// </summary>
 public sealed class SettingsStore : IFileBackedSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     private readonly object _sync = new();
     private readonly string _filePath;
     private readonly string? _legacyFallbackFilePath;
@@ -120,7 +112,7 @@ public sealed class SettingsStore : IFileBackedSettingsStore
                 return null;
             }
 
-            AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
+            AppSettings? loaded = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
             return loaded is null ? null : NormalizeAndClamp(loaded);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
@@ -131,7 +123,7 @@ public sealed class SettingsStore : IFileBackedSettingsStore
 
     private static void WriteAtomic(string destinationPath, AppSettings settingsToPersist)
     {
-        string json = JsonSerializer.Serialize(settingsToPersist, SerializerOptions);
+        string json = JsonSerializer.Serialize(settingsToPersist, AppSettingsJsonContext.Default.AppSettings);
         string? directory = Path.GetDirectoryName(destinationPath);
         if (!string.IsNullOrEmpty(directory))
         {

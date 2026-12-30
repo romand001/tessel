@@ -6,7 +6,7 @@ namespace Tessel.Core;
 /// <summary>
 /// Orientation of a binary split container inside the multi-pane workspace.
 /// </summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(JsonStringEnumConverter<SplitAxis>))]
 public enum SplitAxis
 {
     /// <summary>Left / Right side-by-side split.</summary>
@@ -19,7 +19,7 @@ public enum SplitAxis
 /// <summary>
 /// Cardinal direction for spatial focus (Alt+Arrows) and structural move (Alt+Shift+Arrows).
 /// </summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
+[JsonConverter(typeof(JsonStringEnumConverter<PaneDirection>))]
 public enum PaneDirection
 {
     Left,

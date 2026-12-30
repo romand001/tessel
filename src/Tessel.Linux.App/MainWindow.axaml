@@ -181,12 +181,10 @@
                     </LayoutTransformControl.LayoutTransform>
 
                     <Grid>
-                        <!-- Single Local Pane Surface (zero pane header chrome) -->
-                        <Grid DataContext="{Binding LocalDashboard}"
-                              IsVisible="{Binding $parent[Window].DataContext.IsSingleLocalPane}">
-                            <views:BentoGridView IsVisible="{Binding !IsMiniStrip}" />
-                            <views:MiniStripView IsVisible="{Binding IsMiniStrip}" />
-                        </Grid>
+                        <!-- Single Local Pane Surface (zero pane header chrome; lazily materializes MiniStripView only when narrow) -->
+                        <Grid x:Name="SingleLocalPaneHost"
+                              DataContext="{Binding LocalDashboard}"
+                              IsVisible="{Binding $parent[Window].DataContext.IsSingleLocalPane}" />
 
                         <!-- Multi-Pane / Remote Split-Tree Workspace Surface -->
                         <views:WorkspacePaneHost x:Name="WorkspaceHost"
@@ -194,25 +192,8 @@
                     </Grid>
                 </LayoutTransformControl>
 
-                <views:DeviceSelectorModal x:Name="DeviceSelectorOverlay"
-                                           DataContext="{Binding DeviceSelector}"
-                                           IsVisible="{Binding $parent[Window].DataContext.IsDeviceSelectorOpen}" />
-
-                <views:ProcessPickerModal x:Name="ProcessPickerOverlay"
-                                          DataContext="{Binding ProcessPicker}"
-                                          IsVisible="{Binding $parent[Window].DataContext.IsPickerOpen}" />
-
-                <views:ProcessDetailModal x:Name="ProcessDetailOverlay"
-                                          DataContext="{Binding ProcessDetail}"
-                                          IsVisible="{Binding $parent[Window].DataContext.IsDetailOpen}" />
-
-                <views:CommandPaletteModal x:Name="CommandPaletteOverlay"
-                                           DataContext="{Binding CommandPalette}"
-                                           IsVisible="{Binding $parent[Window].DataContext.IsCommandPaletteOpen}" />
-
-                <views:SettingsModal x:Name="SettingsOverlay"
-                                     DataContext="{Binding SettingsModal}"
-                                     IsVisible="{Binding $parent[Window].DataContext.IsSettingsOpen}" />
+                <!-- Lazily materialized modal overlays (zero modal XAML/controls instantiated at startup) -->
+                <Grid x:Name="ModalOverlayHost" />
             </Grid>
         </Grid>
     </Border>

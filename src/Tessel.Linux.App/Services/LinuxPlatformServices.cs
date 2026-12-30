@@ -162,16 +162,76 @@ public sealed class LinuxStartupRegistrationService : IStartupRegistrationServic
 
 /// <summary>
 /// Linux StatusNotifierItem / AppIndicator system tray icon backed by Avalonia <see cref="TrayIcon"/>.
+/// Defers native tray and menu creation until <see cref="SetVisible"/> is enabled so default launches pay zero DBus/tray cost.
 /// </summary>
 public sealed class LinuxTrayIconService : ITrayIconService
 {
-    private readonly TrayIcon? _trayIcon;
-    private readonly NativeMenuItem? _alwaysOnTopItem;
+    private static WindowIcon? s_cachedWindowIcon;
+
+    private TrayIcon? _trayIcon;
+    private NativeMenuItem? _alwaysOnTopItem;
+    private bool _alwaysOnTop;
     private bool _isVisible;
     private bool _disposed;
 
-    public LinuxTrayIconService()
+    public bool IsVisible => !_disposed && _isVisible;
+
+    /// <summary>
+    /// Indicates whether the native Avalonia <see cref="TrayIcon"/> has been materialized.
+    /// </summary>
+    internal bool IsMaterialized => _trayIcon is not null;
+
+    public event EventHandler? ShowWindowRequested;
+    public event EventHandler? CommandPaletteRequested;
+    public event EventHandler? SettingsRequested;
+    public event EventHandler? ToggleAlwaysOnTopRequested;
+    public event EventHandler? RestartRequested;
+    public event EventHandler? QuitRequested;
+
+    public void SetVisible(bool visible)
     {
+        if (_disposed) return;
+        _isVisible = visible;
+
+        if (!visible && _trayIcon is null)
+        {
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            if (visible)
+            {
+                EnsureTrayCreated();
+            }
+
+            if (_trayIcon is not null)
+            {
+                _trayIcon.IsVisible = _isVisible;
+            }
+        });
+    }
+
+    public void UpdateAlwaysOnTopState(bool alwaysOnTop)
+    {
+        if (_disposed) return;
+        _alwaysOnTop = alwaysOnTop;
+        if (_alwaysOnTopItem is null) return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && _alwaysOnTopItem is not null)
+            {
+                _alwaysOnTopItem.IsChecked = _alwaysOnTop;
+            }
+        });
+    }
+
+    private void EnsureTrayCreated()
+    {
+        if (_trayIcon is not null || _disposed) return;
+
         try
         {
             var menu = new NativeMenu();
@@ -192,7 +252,8 @@ public sealed class LinuxTrayIconService : ITrayIconService
 
             _alwaysOnTopItem = new NativeMenuItem("Always on Top")
             {
-                ToggleType = NativeMenuItemToggleType.CheckBox
+                ToggleType = NativeMenuItemToggleType.CheckBox,
+                IsChecked = _alwaysOnTop
             };
             _alwaysOnTopItem.Click += (_, _) => ToggleAlwaysOnTopRequested?.Invoke(this, EventArgs.Empty);
             menu.Items.Add(_alwaysOnTopItem);
@@ -212,7 +273,7 @@ public sealed class LinuxTrayIconService : ITrayIconService
                 ToolTipText = "Tessel Hardware Monitor",
                 Menu = menu,
                 Icon = LoadWindowIcon(),
-                IsVisible = false
+                IsVisible = _isVisible
             };
             _trayIcon.Clicked += (_, _) => ShowWindowRequested?.Invoke(this, EventArgs.Empty);
         }
@@ -220,38 +281,8 @@ public sealed class LinuxTrayIconService : ITrayIconService
         {
             // Headless or restricted desktop without StatusNotifierItem support
             _trayIcon = null;
+            _alwaysOnTopItem = null;
         }
-    }
-
-    public bool IsVisible => !_disposed && _isVisible;
-
-    public event EventHandler? ShowWindowRequested;
-    public event EventHandler? CommandPaletteRequested;
-    public event EventHandler? SettingsRequested;
-    public event EventHandler? ToggleAlwaysOnTopRequested;
-    public event EventHandler? RestartRequested;
-    public event EventHandler? QuitRequested;
-
-    public void SetVisible(bool visible)
-    {
-        if (_disposed) return;
-        _isVisible = visible;
-        if (_trayIcon is not null)
-        {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!_disposed) _trayIcon.IsVisible = visible;
-            });
-        }
-    }
-
-    public void UpdateAlwaysOnTopState(bool alwaysOnTop)
-    {
-        if (_disposed || _alwaysOnTopItem is null) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_disposed) _alwaysOnTopItem.IsChecked = alwaysOnTop;
-        });
     }
 
     public void Dispose()
@@ -274,10 +305,16 @@ public sealed class LinuxTrayIconService : ITrayIconService
 
     internal static WindowIcon? LoadWindowIcon()
     {
+        if (s_cachedWindowIcon is not null)
+        {
+            return s_cachedWindowIcon;
+        }
+
         try
         {
             using Stream stream = AssetLoader.Open(new Uri("avares://Tessel/Assets/Tessel.png"));
-            return new WindowIcon(stream);
+            s_cachedWindowIcon = new WindowIcon(stream);
+            return s_cachedWindowIcon;
         }
         catch
         {

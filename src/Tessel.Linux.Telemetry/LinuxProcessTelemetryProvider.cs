@@ -18,7 +18,7 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
 
     private readonly object _sync = new();
     private readonly string _procRoot;
-    private readonly INvmlProvider? _nvml;
+    private readonly Func<INvmlProvider?> _nvmlAccessor;
     private readonly double _clkTck;
     private readonly long _pageSize;
     private readonly double _numCpus;
@@ -26,6 +26,14 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
 
     public LinuxProcessTelemetryProvider(INvmlProvider? nvml = null)
         : this("/proc", nvml)
+    {
+    }
+
+    /// <summary>
+    /// Creates a process telemetry provider resolving the shared NVML handle lazily on demand.
+    /// </summary>
+    public LinuxProcessTelemetryProvider(Func<INvmlProvider?> nvmlAccessor)
+        : this("/proc", nvmlAccessor)
     {
     }
 
@@ -38,9 +46,19 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
         double? overrideClkTck = null,
         long? overridePageSize = null,
         int? overrideCpuCount = null)
+        : this(procRoot, () => nvml, overrideClkTck, overridePageSize, overrideCpuCount)
+    {
+    }
+
+    private LinuxProcessTelemetryProvider(
+        string procRoot,
+        Func<INvmlProvider?> nvmlAccessor,
+        double? overrideClkTck = null,
+        long? overridePageSize = null,
+        int? overrideCpuCount = null)
     {
         _procRoot = procRoot;
-        _nvml = nvml;
+        _nvmlAccessor = nvmlAccessor ?? (() => null);
         (double sysClk, long sysPage) = LinuxProcParsers.QueryLinuxSystemUnits();
         _clkTck = overrideClkTck ?? sysClk;
         _pageSize = overridePageSize ?? sysPage;
@@ -50,7 +68,7 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
     public Task<IReadOnlyList<ProcessMetricsSnapshot>> SampleProcessesAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(SampleProcessesSync());
+        return Task.Run(() => SampleProcessesSync(), ct);
     }
 
     public Task<ProcessMetricsSnapshot?> SampleSingleProcessAsync(
@@ -59,7 +77,7 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(SampleSingleProcessSync(pid, lastKnown));
+        return Task.Run(() => SampleSingleProcessSync(pid, lastKnown), ct);
     }
 
     internal IReadOnlyList<ProcessMetricsSnapshot> SampleProcessesSync(double? overrideDeltaSeconds = null)
@@ -69,7 +87,7 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
             double uptimeSec = ReadUptimeSeconds();
             DateTimeOffset bootUtc = DateTimeOffset.UtcNow.AddSeconds(-uptimeSec);
             long nowTs = Stopwatch.GetTimestamp();
-            IReadOnlyDictionary<int, double>? gpuByPid = _nvml?.SampleProcessUtilization();
+            IReadOnlyDictionary<int, double>? gpuByPid = _nvmlAccessor()?.SampleProcessUtilization();
 
             if (!Directory.Exists(_procRoot))
             {
@@ -123,7 +141,7 @@ public sealed class LinuxProcessTelemetryProvider : IProcessTelemetryProvider
             long nowTs = Stopwatch.GetTimestamp();
 
             double? gpuPct = null;
-            if (_nvml?.SampleProcessUtilization() is IReadOnlyDictionary<int, double> gpuMap &&
+            if (_nvmlAccessor()?.SampleProcessUtilization() is IReadOnlyDictionary<int, double> gpuMap &&
                 gpuMap.TryGetValue(pid, out double g))
             {
                 gpuPct = g;

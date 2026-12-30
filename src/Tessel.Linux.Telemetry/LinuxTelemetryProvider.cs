@@ -18,13 +18,16 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
     private readonly object _sync = new();
     private readonly string _procRoot;
     private readonly string _sysRoot;
-    private readonly INvmlProvider? _nvml;
-    private readonly bool _ownsNvml;
+    private readonly bool _lazyLoadNvml;
+    private INvmlProvider? _nvml;
+    private bool _nvmlInitialized;
+    private bool _ownsNvml;
 
-    private readonly string _cpuName;
-    private readonly int _physicalCoreCount;
-    private readonly int _logicalThreadCount;
-    private readonly List<List<int>> _physicalCoreGroups;
+    private bool _topologyInitialized;
+    private string _cpuName = "CPU";
+    private int _physicalCoreCount = 1;
+    private int _logicalThreadCount = 1;
+    private List<List<int>> _physicalCoreGroups = new();
 
     private LinuxCpuTimes? _prevTotalCpu;
     private List<LinuxCpuTimes> _prevPerCpu = new();
@@ -36,7 +39,7 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
     private bool _disposed;
 
     public LinuxTelemetryProvider()
-        : this("/proc", "/sys", LinuxNvmlHandle.TryLoad(), ownsNvml: true)
+        : this("/proc", "/sys", nvml: null, ownsNvml: true, lazyLoadNvml: true)
     {
     }
 
@@ -48,12 +51,45 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
         string procRoot,
         string sysRoot,
         INvmlProvider? nvml = null,
-        bool ownsNvml = false)
+        bool ownsNvml = false,
+        bool lazyLoadNvml = false)
     {
         _procRoot = procRoot;
         _sysRoot = sysRoot;
         _nvml = nvml;
         _ownsNvml = ownsNvml;
+        _lazyLoadNvml = lazyLoadNvml && nvml is null;
+        _nvmlInitialized = !_lazyLoadNvml;
+    }
+
+    /// <summary>
+    /// Exposes the shared NVML handle without forcing eager driver initialization during construction.
+    /// </summary>
+    public INvmlProvider? SharedNvml => _nvml;
+
+    /// <summary>
+    /// Returns the shared NVML handle, loading <c>libnvidia-ml.so.1</c> lazily on first background use.
+    /// </summary>
+    public INvmlProvider? GetOrLoadNvml()
+    {
+        lock (_sync)
+        {
+            if (_disposed) return null;
+            EnsureNvmlInitializedLocked();
+            return _nvml;
+        }
+    }
+
+    public Task<SystemTelemetrySnapshot> SampleAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(() => SampleSync(), ct);
+    }
+
+    private void EnsureTopologyInitializedLocked()
+    {
+        if (_topologyInitialized) return;
+        _topologyInitialized = true;
 
         string? cpuInfo = TryReadText(Path.Combine(_procRoot, "cpuinfo"));
         (_cpuName, _physicalCoreGroups, _logicalThreadCount) = LinuxProcParsers.ParseCpuTopology(
@@ -63,21 +99,22 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
         _physicalCoreCount = Math.Max(1, _physicalCoreGroups.Count);
     }
 
-    /// <summary>
-    /// Exposes the shared NVML handle so <see cref="LinuxProcessTelemetryProvider"/> can reuse it without double-initializing NVML.
-    /// </summary>
-    public INvmlProvider? SharedNvml => _nvml;
-
-    public Task<SystemTelemetrySnapshot> SampleAsync(CancellationToken ct = default)
+    private void EnsureNvmlInitializedLocked()
     {
-        ct.ThrowIfCancellationRequested();
-        return Task.FromResult(SampleSync());
+        if (_nvmlInitialized) return;
+        _nvmlInitialized = true;
+        if (_lazyLoadNvml)
+        {
+            _nvml = LinuxNvmlHandle.TryLoad();
+        }
     }
 
     internal SystemTelemetrySnapshot SampleSync(double? overrideDeltaSeconds = null)
     {
         lock (_sync)
         {
+            EnsureTopologyInitializedLocked();
+            EnsureNvmlInitializedLocked();
             long nowTs = Stopwatch.GetTimestamp();
             double dtSec = overrideDeltaSeconds ?? (_prevSampleTimestamp > 0
                 ? Math.Max(0.05, Stopwatch.GetElapsedTime(_prevSampleTimestamp, nowTs).TotalSeconds)
@@ -368,9 +405,46 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
                 _ => "System"
             };
 
-            for (int idx = 1; idx <= 32; idx++)
+            // Enumerate actual hwmon sensor files instead of probing 56 speculative paths per chip
+            var tempInputs = new SortedDictionary<int, string>();
+            var fanInputs = new SortedDictionary<int, string>();
+            var powerAverages = new SortedDictionary<int, string>();
+            var powerInputs = new SortedDictionary<int, string>();
+
+            foreach (string file in SafeEnumerateFiles(dir))
             {
-                if (TryReadDouble(Path.Combine(dir, $"temp{idx}_input"), out double mc))
+                string fileName = Path.GetFileName(file);
+                if (fileName.StartsWith("temp", StringComparison.Ordinal) &&
+                    fileName.EndsWith("_input", StringComparison.Ordinal) &&
+                    int.TryParse(fileName.AsSpan(4, fileName.Length - 10), NumberStyles.Integer, CultureInfo.InvariantCulture, out int tIdx))
+                {
+                    tempInputs[tIdx] = file;
+                }
+                else if (fileName.StartsWith("fan", StringComparison.Ordinal) &&
+                         fileName.EndsWith("_input", StringComparison.Ordinal) &&
+                         int.TryParse(fileName.AsSpan(3, fileName.Length - 9), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fIdx))
+                {
+                    fanInputs[fIdx] = file;
+                }
+                else if (source == "CPU" &&
+                         fileName.StartsWith("power", StringComparison.Ordinal) &&
+                         fileName.EndsWith("_average", StringComparison.Ordinal) &&
+                         int.TryParse(fileName.AsSpan(5, fileName.Length - 13), NumberStyles.Integer, CultureInfo.InvariantCulture, out int paIdx))
+                {
+                    powerAverages[paIdx] = file;
+                }
+                else if (source == "CPU" &&
+                         fileName.StartsWith("power", StringComparison.Ordinal) &&
+                         fileName.EndsWith("_input", StringComparison.Ordinal) &&
+                         int.TryParse(fileName.AsSpan(5, fileName.Length - 11), NumberStyles.Integer, CultureInfo.InvariantCulture, out int piIdx))
+                {
+                    powerInputs[piIdx] = file;
+                }
+            }
+
+            foreach ((int idx, string tempPath) in tempInputs)
+            {
+                if (TryReadDouble(tempPath, out double mc))
                 {
                     double c = mc / 1000.0;
                     if (c is >= -20.0 and <= 150.0)
@@ -388,8 +462,11 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
                         snap.Temps.Add(new TemperatureReading(source, label, c));
                     }
                 }
+            }
 
-                if (idx <= 16 && TryReadDouble(Path.Combine(dir, $"fan{idx}_input"), out double rpm) && rpm is >= 0.0 and <= 20000.0)
+            foreach ((int idx, string fanPath) in fanInputs)
+            {
+                if (TryReadDouble(fanPath, out double rpm) && rpm is >= 0.0 and <= 20000.0)
                 {
                     string? rawFan = TryReadText(Path.Combine(dir, $"fan{idx}_label"))?.Trim();
                     string fanLabel = !string.IsNullOrEmpty(rawFan) ? rawFan : $"Fan #{idx}";
@@ -399,11 +476,9 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
 
             if (source == "CPU" && !snap.CpuPowerWatts.HasValue)
             {
-                for (int idx = 1; idx <= 4; idx++)
+                foreach ((_, string pwrPath) in powerAverages.Concat(powerInputs))
                 {
-                    bool ok = TryReadDouble(Path.Combine(dir, $"power{idx}_average"), out double uw) ||
-                              TryReadDouble(Path.Combine(dir, $"power{idx}_input"), out uw);
-                    if (ok)
+                    if (TryReadDouble(pwrPath, out double uw))
                     {
                         double w = uw / 1_000_000.0;
                         if (w is > 0.0 and <= 2000.0)
@@ -852,6 +927,9 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
     {
         if (!Directory.Exists(_procRoot)) return (0, 0);
 
+        // Fast path: read total kernel thread count from /proc/loadavg in a single read (avoids opening hundreds of /proc/<pid>/stat files)
+        int? loadavgThreads = TryReadLoadavgThreadCount();
+
         int procs = 0;
         int threads = 0;
         foreach (string dir in SafeEnumerateDirectories(_procRoot))
@@ -860,18 +938,38 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
             if (!AllAsciiDigits(name.AsSpan())) continue;
 
             procs++;
-            string? stat = TryReadText(Path.Combine(dir, "stat"));
-            if (LinuxProcParsers.TryParseProcStatLine(stat, out LinuxProcStatFields fields))
+            if (!loadavgThreads.HasValue)
             {
-                threads += fields.ThreadCount;
-            }
-            else
-            {
-                threads++;
+                string? stat = TryReadText(Path.Combine(dir, "stat"));
+                if (LinuxProcParsers.TryParseProcStatLine(stat, out LinuxProcStatFields fields))
+                {
+                    threads += fields.ThreadCount;
+                }
+                else
+                {
+                    threads++;
+                }
             }
         }
 
-        return (procs, threads);
+        return (procs, loadavgThreads ?? threads);
+    }
+
+    private int? TryReadLoadavgThreadCount()
+    {
+        string? raw = TryReadText(Path.Combine(_procRoot, "loadavg"));
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+
+        // Format: "0.42 0.38 0.31 2/838 3158639" -> field 3 after '/' is total schedulable threads
+        string[] parts = raw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 4) return null;
+
+        int slash = parts[3].IndexOf('/');
+        if (slash < 0 || slash + 1 >= parts[3].Length) return null;
+
+        return int.TryParse(parts[3].AsSpan(slash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int totalThreads) && totalThreads > 0
+            ? totalThreads
+            : null;
     }
 
     private bool ReadIsRoot()
@@ -937,6 +1035,18 @@ public sealed class LinuxTelemetryProvider : ITelemetryProvider
         try
         {
             return Directory.EnumerateDirectories(path);
+        }
+        catch
+        {
+            return Array.Empty<string>();
+        }
+    }
+
+    private static IEnumerable<string> SafeEnumerateFiles(string path)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(path);
         }
         catch
         {

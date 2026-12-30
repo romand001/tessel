@@ -313,6 +313,7 @@ public final class DeviceSelectorViewModel: ObservableObject {
     private var connectedDeviceIds: Set<String> = []
     private var agentVersionsByDeviceId: [String: String?] = [:]
     private var appVersion: String = RemoteAgentDeployer.defaultAppVersion
+    private var localDeviceSubtitle: String = ProcessInfo.processInfo.hostName
     private var isRebuilding: Bool = false
 
     public init() {}
@@ -326,7 +327,8 @@ public final class DeviceSelectorViewModel: ObservableObject {
         agentVersionsByDeviceId: [String: String?] = [:],
         appVersion: String = RemoteAgentDeployer.defaultAppVersion,
         isScanning: Bool = false,
-        scanStatusText: String? = nil
+        scanStatusText: String? = nil,
+        localDeviceDisplayName: String? = nil
     ) {
         self.savedDevices = savedDevices
         self.discoveredAgents = discoveredAgents
@@ -337,6 +339,9 @@ public final class DeviceSelectorViewModel: ObservableObject {
         self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
         self.isScanningLan = isScanning
         self.scanStatusText = scanStatusText ?? ""
+        if let name = localDeviceDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            self.localDeviceSubtitle = name
+        }
         if let pending = pendingForgetDeviceId, !savedDevices.contains(where: { $0.deviceId == pending }) {
             pendingForgetDeviceId = nil
         }
@@ -467,7 +472,7 @@ public final class DeviceSelectorViewModel: ObservableObject {
             kind: .local,
             deviceId: PaneWorkspaceEngine.localDeviceId,
             displayName: "This Device (Local)",
-            subtitle: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
+            subtitle: localDeviceSubtitle,
             osTag: "LOCAL",
             statusBadge: localOpen ? "OPEN" : "LOCAL",
             isOpen: localOpen,
@@ -896,6 +901,14 @@ public final class DevicePaneViewModel: ObservableObject, Identifiable {
         }
     }
 
+    internal func updateLocalDisplayName(_ name: String) {
+        guard !isRemote else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty && displayName != trimmed {
+            displayName = trimmed
+        }
+    }
+
     private func updateStatusBadgeText() {
         guard isRemote else {
             statusBadgeText = "LOCAL"
@@ -950,6 +963,8 @@ public final class WorkspaceViewModel: ObservableObject {
     private var windowWidth: Double = 1240.0
     private var workspaceSurfaceWidth: Double = 1240.0
     private var workspaceSurfaceHeight: Double = 720.0
+    private var localDeviceDisplayName: String
+    private var deferredServicesStarted: Bool = false
 
     @Published public private(set) var workspaceState: WorkspaceState
     @Published public private(set) var shortcutMap: ShortcutMap
@@ -1007,7 +1022,8 @@ public final class WorkspaceViewModel: ObservableObject {
         updateService: AppUpdateProviding = NullAppUpdateService(),
         lifecycleService: AppLifecycleProviding = NullAppLifecycleService(),
         settingsFilePath: String? = nil,
-        checkUpdatesOnStart: Bool = false
+        checkUpdatesOnStart: Bool = false,
+        deferRemoteConnect: Bool = false
     ) {
         self.localDashboard = localDashboard
         self.settingsStore = settingsStore
@@ -1025,12 +1041,13 @@ public final class WorkspaceViewModel: ObservableObject {
         self.settingsFilePath = settingsFilePath ?? (settingsStore as? SettingsStore)?.fileURL.path ?? ""
         self.deviceSelector = DeviceSelectorViewModel()
         self.commandPalette = CommandPaletteViewModel()
+        self.localDeviceDisplayName = Self.resolveFastLocalDisplayName()
 
         localDashboard.settings.savedRemoteDevices = AppSettings.normalizeSavedRemoteDevices(localDashboard.settings.savedRemoteDevices)
         self.shortcutMap = ShortcutMap(customOverrides: localDashboard.settings.customShortcuts)
 
         let localPane = DevicePaneViewModel(
-            displayName: Host.current().localizedName ?? ProcessInfo.processInfo.hostName,
+            displayName: self.localDeviceDisplayName,
             dashboard: localDashboard,
             processProvider: localDashboard.localProcessProvider
         )
@@ -1079,7 +1096,7 @@ public final class WorkspaceViewModel: ObservableObject {
         )
 
         pruneUnknownSavedPanes()
-        ensureRemotePanesMaterialized()
+        ensureRemotePanesMaterialized(startSessions: !deferRemoteConnect)
         syncPaneFocusFlags()
 
         localDashboard.objectWillChange.sink { [weak self] _ in
@@ -1088,11 +1105,11 @@ public final class WorkspaceViewModel: ObservableObject {
 
         localDashboard.onSnapshotApplied = { [weak self] _ in
             guard let self else { return }
-            let name = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+            StartupProfiler.markFirstTelemetryApplied()
             if let notif = self.notificationEvaluator.evaluateThermal(
                 settings: self.localDashboard.settings,
                 deviceId: PaneWorkspaceEngine.localDeviceId,
-                deviceDisplayName: name,
+                deviceDisplayName: self.localDeviceDisplayName,
                 peakTempC: self.localDashboard.peakTemperatureC
             ) {
                 self.notificationService.send(notif)
@@ -1115,7 +1132,9 @@ public final class WorkspaceViewModel: ObservableObject {
         resolvedTrayService.onQuit = { [weak self] in
             Task { @MainActor [weak self] in await self?.executeCommand(CommandIds.quitApp) }
         }
-        resolvedTrayService.setVisible(localDashboard.settings.minimizeToTray)
+        if localDashboard.settings.minimizeToTray {
+            resolvedTrayService.setVisible(true)
+        }
         resolvedTrayService.updateAlwaysOnTopState(localDashboard.settings.alwaysOnTop)
 
         ThemeManager.shared.apply(
@@ -1146,6 +1165,62 @@ public final class WorkspaceViewModel: ObservableObject {
                 await self?.checkForUpdatesAndNotify()
             }
         }
+    }
+
+    /// Starts local telemetry polling, restored remote sessions, Bonjour discovery, and delayed update checks
+    /// strictly after the main window has rendered its first frame.
+    public func startDeferredServices(
+        startLocalPolling: Bool = true,
+        startDiscovery: Bool = true,
+        checkUpdates: Bool = false,
+        updateCheckDelayMs: Int = 2500
+    ) {
+        guard !deferredServicesStarted else { return }
+        deferredServicesStarted = true
+
+        if startLocalPolling && !localDashboard.isPollingPaused {
+            localDashboard.startPolling()
+        }
+
+        for pane in panesByDeviceId.values where pane.isRemote {
+            pane.startRemoteSession()
+        }
+
+        if startDiscovery {
+            discoveryService.start()
+        }
+
+        if checkUpdates && localDashboard.settings.autoCheckUpdates {
+            let delayNs = UInt64(max(0, updateCheckDelayMs)) * 1_000_000
+            Task { @MainActor [weak self] in
+                if delayNs > 0 {
+                    try? await Task.sleep(nanoseconds: delayNs)
+                }
+                await self?.checkForUpdatesAndNotify()
+            }
+        }
+
+        // Refresh friendly macOS computer name asynchronously off @MainActor without blocking startup
+        Task.detached(priority: .utility) { [weak self] in
+            let friendly = Host.current().localizedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let friendly, !friendly.isEmpty else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.localDeviceDisplayName != friendly else { return }
+                self.localDeviceDisplayName = friendly
+                self.panesByDeviceId[PaneWorkspaceEngine.localDeviceId]?.updateLocalDisplayName(friendly)
+                self.refreshDeviceSelectorInventory()
+            }
+        }
+    }
+
+    private static func resolveFastLocalDisplayName() -> String {
+        // Avoid Host.current().localizedName on @MainActor (blocking reverse-DNS / SCDynamicStore call)
+        let raw = ProcessInfo.processInfo.hostName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.hasSuffix(".local") {
+            let trimmed = String(raw.dropLast(".local".count))
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return raw.isEmpty ? "Mac" : raw
     }
 
     public func pane(forDeviceId deviceId: String) -> DevicePaneViewModel? {
@@ -1884,7 +1959,7 @@ public final class WorkspaceViewModel: ObservableObject {
         settingsStore.save(localDashboard.settings)
     }
 
-    private func createAndStartRemotePane(_ device: SavedRemoteDevice) {
+    private func createAndStartRemotePane(_ device: SavedRemoteDevice, startSession: Bool = true) {
         let s = localDashboard.settings
         let remoteSettings = AppSettings(
             samplingIntervalMs: samplingIntervalMs,
@@ -1939,7 +2014,9 @@ public final class WorkspaceViewModel: ObservableObject {
             }
         }
         panesByDeviceId[device.deviceId] = pane
-        pane.startRemoteSession()
+        if startSession {
+            pane.startRemoteSession()
+        }
     }
 
     private func restartRemotePaneIfOpen(_ updatedDevice: SavedRemoteDevice) {
@@ -1951,11 +2028,11 @@ public final class WorkspaceViewModel: ObservableObject {
         }
     }
 
-    private func ensureRemotePanesMaterialized() {
+    private func ensureRemotePanesMaterialized(startSessions: Bool = true) {
         for leaf in PaneWorkspaceEngine.collectLeaves(workspaceState.root) {
             if let devId = leaf.deviceId, devId != PaneWorkspaceEngine.localDeviceId, panesByDeviceId[devId] == nil,
                let saved = localDashboard.settings.savedRemoteDevices.first(where: { $0.deviceId == devId }) {
-                createAndStartRemotePane(saved)
+                createAndStartRemotePane(saved, startSession: startSessions)
             }
         }
     }
@@ -2007,7 +2084,8 @@ public final class WorkspaceViewModel: ObservableObject {
             agentVersionsByDeviceId: versions,
             appVersion: appVersion,
             isScanning: discoveryService.isScanning,
-            scanStatusText: discoveryService.scanStatusText
+            scanStatusText: discoveryService.scanStatusText,
+            localDeviceDisplayName: localDeviceDisplayName
         )
     }
 

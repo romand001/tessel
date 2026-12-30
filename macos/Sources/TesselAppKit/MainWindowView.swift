@@ -10,10 +10,14 @@ public struct MainWindowView: View {
     @ObservedObject public var workspace: WorkspaceViewModel
     @ObservedObject public var localDashboard: DashboardViewModel
     @ObservedObject private var themeManager = ThemeManager.shared
+    private let onFirstFrameReady: (@MainActor () -> Void)?
+    @State private var didNotifyFirstFrame: Bool = false
 
-    public init(workspace: WorkspaceViewModel) {
+    public init(workspace: WorkspaceViewModel, onFirstFrameReady: (@MainActor () -> Void)? = nil) {
         self.workspace = workspace
         self.localDashboard = workspace.localDashboard
+        self.onFirstFrameReady = onFirstFrameReady
+        StartupProfiler.markWindowCreated()
     }
 
     @MainActor
@@ -29,6 +33,7 @@ public struct MainWindowView: View {
         )
         self.workspace = ws
         self.localDashboard = viewModel
+        self.onFirstFrameReady = nil
     }
 
     public var body: some View {
@@ -131,10 +136,18 @@ public struct MainWindowView: View {
                 )
             )
             .onAppear {
+                StartupProfiler.markWindowShown()
                 workspace.updateWindowViewportSize(
                     width: Double(geo.size.width),
                     height: max(1.0, Double(geo.size.height) - ObsidianDesignTokens.titlebarHeight)
                 )
+                if !didNotifyFirstFrame {
+                    didNotifyFirstFrame = true
+                    let callback = onFirstFrameReady
+                    Task { @MainActor in
+                        callback?()
+                    }
+                }
             }
             .onChange(of: geo.size) { newSize in
                 workspace.updateWindowViewportSize(

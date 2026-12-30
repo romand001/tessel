@@ -898,4 +898,73 @@ final class TesselAppTests: XCTestCase {
 
         workspace.stopAll()
     }
+
+    @MainActor
+    func testStartupProfilerAndNonBlockingDeferredWorkspaceServices() async throws {
+        // 1. StartupProfiler records monotonic milestones and formats JSON cleanly
+        StartupProfiler.markProcessMain()
+        StartupProfiler.markAppInitialized()
+        StartupProfiler.markWindowCreated()
+        StartupProfiler.markWindowShown()
+        StartupProfiler.markFirstFrameRendered()
+        StartupProfiler.markFirstTelemetryApplied()
+
+        let report = StartupProfiler.snapshot()
+        XCTAssertNotNil(report.appInitMs)
+        XCTAssertNotNil(report.windowCreatedMs)
+        XCTAssertNotNil(report.windowShownMs)
+        XCTAssertNotNil(report.timeToFirstFrameMs)
+        XCTAssertNotNil(report.timeToFirstTelemetryMs)
+        XCTAssertGreaterThanOrEqual(report.timeToFirstFrameMs ?? -1, 0)
+        XCTAssertGreaterThanOrEqual(report.timeToFirstTelemetryMs ?? -1, report.timeToFirstFrameMs ?? 0)
+        XCTAssertTrue(report.toJson().contains("\"timeToFirstFrameMs\""))
+
+        let parsedNone = StartupProfiler.parseBenchmarkArgument(["--mock-snapshot", "nominal-desktop"])
+        XCTAssertFalse(parsedNone.enabled)
+        XCTAssertFalse(parsedNone.waitForTelemetry)
+
+        let parsedFrame = StartupProfiler.parseBenchmarkArgument(["--benchmark-startup"])
+        XCTAssertTrue(parsedFrame.enabled)
+        XCTAssertFalse(parsedFrame.waitForTelemetry)
+
+        let parsedFull = StartupProfiler.parseBenchmarkArgument(["--benchmark-startup=telemetry"])
+        XCTAssertTrue(parsedFull.enabled)
+        XCTAssertTrue(parsedFull.waitForTelemetry)
+
+        // 2. MacOsTelemetryProvider construction stays non-blocking on @MainActor
+        let startNs = DispatchTime.now().uptimeNanoseconds
+        let liveProvider = MacOsTelemetryProvider()
+        let ctorMs = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+        XCTAssertLessThan(ctorMs, 50.0, "MacOsTelemetryProvider.init should defer IOReport/IOKit off @MainActor")
+        _ = liveProvider
+
+        // 3. WorkspaceViewModel defers polling & discovery until startDeferredServices() runs
+        let fixture = try MockSnapshotLoader.load(from: try Self.sharedMockURL("nominal-desktop.json"))
+        let settings = InMemorySettingsStore()
+        let localDash = DashboardViewModel(
+            telemetryProvider: StaticMockTelemetryProvider(snapshot: fixture.snapshot),
+            processProvider: StaticMockProcessTelemetryProvider(processes: fixture.processes),
+            settingsStore: settings,
+            autoStartPolling: false
+        )
+        let workspace = WorkspaceViewModel(
+            localDashboard: localDash,
+            settingsStore: settings,
+            credentialStore: InMemoryCredentialStore(),
+            discoveryService: NullDeviceDiscoveryService(),
+            clientFactory: DefaultMacRemoteAgentClientFactory(),
+            startDiscovery: false,
+            restoreSavedLayout: false,
+            checkUpdatesOnStart: false,
+            deferRemoteConnect: true
+        )
+
+        XCTAssertFalse(workspace.focusedPane.displayName.isEmpty)
+        XCTAssertEqual(localDash.cpuLoadText, TelemetryFormatter.unavailable)
+        workspace.startDeferredServices(startLocalPolling: true, startDiscovery: false, checkUpdates: false)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNotEqual(localDash.cpuLoadText, TelemetryFormatter.unavailable)
+        XCTAssertEqual(localDash.cpuName, fixture.snapshot.cpu.name)
+        workspace.stopAll()
+    }
 }

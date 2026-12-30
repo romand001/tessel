@@ -8,6 +8,9 @@ import TesselCore
 @main
 struct TesselMacApp: App {
     @StateObject private var workspace: WorkspaceViewModel
+    private let isMockMode: Bool
+    private let isBenchmarkMode: Bool
+    private let benchmarkWaitTelemetry: Bool
 
     private static func resolveAppVersion() -> String {
         if let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
@@ -19,9 +22,14 @@ struct TesselMacApp: App {
     }
 
     init() {
+        StartupProfiler.markProcessMain()
         let appVersion = Self.resolveAppVersion()
         let settingsStore = SettingsStore()
         let args = CommandLine.arguments
+        let bench = StartupProfiler.parseBenchmarkArgument(args)
+        self.isBenchmarkMode = bench.enabled
+        self.benchmarkWaitTelemetry = bench.waitForTelemetry
+
         if let idx = args.firstIndex(of: "--mock-snapshot"), idx + 1 < args.count {
             let nameOrPath = args[idx + 1]
             if let url = MockSnapshotLoader.resolveFixtureURL(nameOrPath: nameOrPath),
@@ -32,7 +40,6 @@ struct TesselMacApp: App {
                     settingsStore: settingsStore,
                     autoStartPolling: false
                 )
-                vm.applyTelemetrySnapshot(fixture.snapshot)
                 let ws = WorkspaceViewModel(
                     localDashboard: vm,
                     settingsStore: settingsStore,
@@ -41,9 +48,12 @@ struct TesselMacApp: App {
                     clientFactory: DefaultMacRemoteAgentClientFactory(),
                     startDiscovery: false,
                     restoreSavedLayout: false,
-                    appVersion: appVersion
+                    appVersion: appVersion,
+                    deferRemoteConnect: true
                 )
+                self.isMockMode = true
                 _workspace = StateObject(wrappedValue: ws)
+                StartupProfiler.markAppInitialized()
                 return
             }
         }
@@ -52,7 +62,7 @@ struct TesselMacApp: App {
             telemetryProvider: MacOsTelemetryProvider(),
             processProvider: MacOsProcessTelemetryProvider(),
             settingsStore: settingsStore,
-            autoStartPolling: true
+            autoStartPolling: false
         )
         let ws = WorkspaceViewModel(
             localDashboard: vm,
@@ -60,7 +70,7 @@ struct TesselMacApp: App {
             credentialStore: KeychainCredentialStore(),
             discoveryService: BonjourDeviceDiscoveryService(),
             clientFactory: DefaultMacRemoteAgentClientFactory(),
-            startDiscovery: true,
+            startDiscovery: false,
             restoreSavedLayout: true,
             appVersion: appVersion,
             notificationService: MacNotificationService(),
@@ -69,14 +79,17 @@ struct TesselMacApp: App {
             updateService: MacGitHubReleaseUpdateService(),
             lifecycleService: MacAppLifecycleService(),
             settingsFilePath: settingsStore.fileURL.path,
-            checkUpdatesOnStart: true
+            checkUpdatesOnStart: false,
+            deferRemoteConnect: true
         )
+        self.isMockMode = false
         _workspace = StateObject(wrappedValue: ws)
+        StartupProfiler.markAppInitialized()
     }
 
     var body: some Scene {
         WindowGroup(ObsidianDesignTokens.appName) {
-            MainWindowView(workspace: workspace)
+            MainWindowView(workspace: workspace, onFirstFrameReady: handleFirstFrameReady)
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
@@ -127,6 +140,47 @@ struct TesselMacApp: App {
                     Task { await workspace.executeCommand(CommandIds.restartApp) }
                 }
             }
+        }
+    }
+
+    @MainActor
+    private func handleFirstFrameReady() {
+        StartupProfiler.markFirstFrameRendered()
+
+        if isMockMode {
+            Task { @MainActor in
+                await workspace.localDashboard.sampleOnce()
+                if isBenchmarkMode && benchmarkWaitTelemetry {
+                    print(StartupProfiler.snapshot().toJson())
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+        } else {
+            workspace.startDeferredServices(
+                startLocalPolling: true,
+                startDiscovery: !isBenchmarkMode,
+                checkUpdates: !isBenchmarkMode
+            )
+            if isBenchmarkMode && benchmarkWaitTelemetry {
+                Task { @MainActor in
+                    for _ in 0..<200 {
+                        let report = StartupProfiler.snapshot()
+                        if report.timeToFirstTelemetryMs != nil {
+                            print(report.toJson())
+                            NSApplication.shared.terminate(nil)
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 25_000_000)
+                    }
+                    print(StartupProfiler.snapshot().toJson())
+                    NSApplication.shared.terminate(nil)
+                }
+            }
+        }
+
+        if isBenchmarkMode && !benchmarkWaitTelemetry {
+            print(StartupProfiler.snapshot().toJson())
+            NSApplication.shared.terminate(nil)
         }
     }
 }

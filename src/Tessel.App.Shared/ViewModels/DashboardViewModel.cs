@@ -229,7 +229,7 @@ public sealed class DashboardViewModel : ObservableObject, IDisposable
     private double _contentSurfaceHeight = 720.0;
     private DashboardLayoutMode _layoutMode = DashboardLayoutMode.Wide;
     private PackingDisposition _layoutDisposition = PackingDisposition.LeftAnchored;
-    private BentoPackingPlan _currentPackingPlan = BentoGridPackingSolver.Solve(1240.0, 720.0, false);
+    private BentoPackingPlan _currentPackingPlan;
     private int _coreMatrixColumns = 6;
 
     // Modal state

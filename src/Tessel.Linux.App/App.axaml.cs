@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using Tessel.App.Services;
 using Tessel.App.ViewModels;
 using Tessel.Core;
@@ -24,6 +25,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        StartupProfiler.MarkAppInitialized();
     }
 
     /// <summary>
@@ -85,10 +87,13 @@ public partial class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            bool isBenchmark = StartupProfiler.TryParseBenchmarkArgument(desktop.Args, out bool waitForTelemetry);
             var settingsStore = new LinuxSettingsStore();
+            bool isMockMode;
 
             if (TryCreateMockProviders(desktop.Args, out ITelemetryProvider? mockTelemetry, out IProcessTelemetryProvider? mockProcess))
             {
+                isMockMode = true;
                 _telemetryProvider = mockTelemetry;
                 _processProvider = mockProcess;
                 _viewModel = new DashboardViewModel(
@@ -108,20 +113,21 @@ public partial class App : Application
                     startDiscovery: false,
                     restoreSavedLayout: false,
                     appVersion: ResolveAppVersion(),
-                    settingsFilePath: settingsStore.FilePath);
-
-                _ = _viewModel.SampleOnceAsync();
+                    settingsFilePath: settingsStore.FilePath,
+                    applyThemeOnConstruct: false,
+                    deferRemoteConnect: true);
             }
             else
             {
+                isMockMode = false;
                 var linuxTelemetry = new LinuxTelemetryProvider();
                 _telemetryProvider = linuxTelemetry;
-                _processProvider = new LinuxProcessTelemetryProvider(linuxTelemetry.SharedNvml);
+                _processProvider = new LinuxProcessTelemetryProvider(linuxTelemetry.GetOrLoadNvml);
                 _viewModel = new DashboardViewModel(
                     _telemetryProvider,
                     _processProvider,
                     settingsStore,
-                    autoStartPolling: true);
+                    autoStartPolling: false);
 
                 _workspace = new WorkspaceViewModel(
                     _viewModel,
@@ -131,7 +137,7 @@ public partial class App : Application
                     new UdpMdnsDiscoveryService(),
                     new DefaultRemoteAgentClientFactory(),
                     ownsLocalDashboard: false,
-                    startDiscovery: true,
+                    startDiscovery: false,
                     restoreSavedLayout: true,
                     appVersion: ResolveAppVersion(),
                     notificationService: new LinuxNotificationService(),
@@ -140,10 +146,61 @@ public partial class App : Application
                     updateService: new GitHubReleaseUpdateService(),
                     lifecycleService: new LinuxAppLifecycleService(),
                     settingsFilePath: settingsStore.FilePath,
-                    checkUpdatesOnStart: true);
+                    checkUpdatesOnStart: false,
+                    applyThemeOnConstruct: false,
+                    deferRemoteConnect: true);
             }
 
-            desktop.MainWindow = new MainWindow(_workspace);
+            var mainWindow = new MainWindow(_workspace);
+            StartupProfiler.MarkWindowCreated();
+
+            bool benchmarkFinished = false;
+            void CompleteBenchmarkIfReady()
+            {
+                if (!isBenchmark || benchmarkFinished) return;
+                StartupTimingReport report = StartupProfiler.Snapshot();
+                if (!report.TimeToFirstFrameMs.HasValue) return;
+                if (waitForTelemetry && !report.TimeToFirstTelemetryMs.HasValue) return;
+
+                benchmarkFinished = true;
+                Console.WriteLine(report.ToJson());
+                desktop.Shutdown(0);
+            }
+
+            _viewModel.SnapshotApplied += (_, _) =>
+            {
+                StartupProfiler.MarkFirstTelemetryApplied();
+                CompleteBenchmarkIfReady();
+                if (!isBenchmark)
+                {
+                    mainWindow.ScheduleIdleModalPrewarm();
+                }
+            };
+
+            // Defer telemetry polling, NVML init, mDNS discovery, and update checks until after first window paint
+            mainWindow.Opened += (_, _) =>
+            {
+                StartupProfiler.MarkWindowShown();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    StartupProfiler.MarkFirstFrameRendered();
+                    if (isMockMode)
+                    {
+                        _ = _viewModel.SampleOnceAsync();
+                    }
+                    else
+                    {
+                        _workspace.StartDeferredServices(
+                            startLocalPolling: true,
+                            startDiscovery: !isBenchmark,
+                            checkUpdates: !isBenchmark);
+                    }
+
+                    CompleteBenchmarkIfReady();
+                }, DispatcherPriority.Background);
+            };
+
+            desktop.MainWindow = mainWindow;
             desktop.Exit += (_, _) => DisposeServices();
         }
 

@@ -76,7 +76,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
         }
     }
     if ([string]::IsNullOrWhiteSpace($Version)) {
-        $Version = "0.6.0"
+        $Version = "0.6.1"
     }
 }
 
@@ -109,9 +109,22 @@ New-Item -ItemType Directory -Path $outputDirFull -Force | Out-Null
 New-Item -ItemType Directory -Path $publishDirFull -Force | Out-Null
 
 try {
-    # Step 1: Publish Tessel.App
+    # Step 1: Publish Tessel.App (enable Composite ReadyToRun for self-contained builds to eliminate cold JIT startup lag)
     Write-Host "==> Publishing Tessel.App..." -ForegroundColor Cyan
-    & dotnet publish $csprojPath -c $Configuration -r $Runtime --self-contained $selfContainedFlag -o $publishDirFull "/p:Version=$Version" --nologo
+    $publishArgs = @(
+        "publish", $csprojPath,
+        "-c", $Configuration,
+        "-r", $Runtime,
+        "--self-contained", $selfContainedFlag,
+        "-o", $publishDirFull,
+        "/p:Version=$Version",
+        "--nologo"
+    )
+    if (-not $FrameworkDependent) {
+        $publishArgs += "/p:PublishReadyToRun=true"
+        $publishArgs += "/p:PublishReadyToRunComposite=true"
+    }
+    & dotnet @publishArgs
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish failed with exit code $LASTEXITCODE."
     }

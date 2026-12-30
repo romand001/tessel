@@ -239,7 +239,7 @@ public sealed class LinuxCredentialStore : ICredentialStore
             using var aes = new AesGcm(key, tagSizeInBytes: 16);
             aes.Decrypt(nonce, cipher, tag, plain);
 
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(plain)
+            return JsonSerializer.Deserialize(plain, AppSettingsJsonContext.Default.DictionaryStringString)
                 ?? new Dictionary<string, string>(StringComparer.Ordinal);
         }
         catch
@@ -258,7 +258,7 @@ public sealed class LinuxCredentialStore : ICredentialStore
         }
 
         byte[] key = GetOrCreateEncryptionKey();
-        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(map);
+        byte[] plain = JsonSerializer.SerializeToUtf8Bytes(map, AppSettingsJsonContext.Default.DictionaryStringString);
         byte[] nonce = RandomNumberGenerator.GetBytes(12);
         byte[] tag = new byte[16];
         byte[] cipher = new byte[plain.Length];

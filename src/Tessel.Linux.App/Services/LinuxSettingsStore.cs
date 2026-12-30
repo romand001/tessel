@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Tessel.Core;
 
 namespace Tessel.Linux.App.Services;
@@ -11,13 +10,6 @@ namespace Tessel.Linux.App.Services;
 /// </summary>
 public sealed class LinuxSettingsStore : IFileBackedSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
     private readonly object _sync = new();
     private readonly string _filePath;
     private readonly Func<(double Left, double Top, double Width, double Height)>? _virtualBoundsProvider;
@@ -95,7 +87,7 @@ public sealed class LinuxSettingsStore : IFileBackedSettingsStore
             string json = File.ReadAllText(path);
             if (string.IsNullOrWhiteSpace(json)) return null;
 
-            AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
+            AppSettings? loaded = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettings);
             return loaded is null ? null : NormalizeAndClamp(loaded);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
@@ -106,7 +98,7 @@ public sealed class LinuxSettingsStore : IFileBackedSettingsStore
 
     private static void WriteAtomic(string destinationPath, AppSettings settingsToPersist)
     {
-        string json = JsonSerializer.Serialize(settingsToPersist, SerializerOptions);
+        string json = JsonSerializer.Serialize(settingsToPersist, AppSettingsJsonContext.Default.AppSettings);
         string? directory = Path.GetDirectoryName(destinationPath);
         if (!string.IsNullOrEmpty(directory))
         {

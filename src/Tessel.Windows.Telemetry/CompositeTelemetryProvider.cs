@@ -12,22 +12,36 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
     private readonly NativeWindowsTelemetryProvider _nativeProvider;
     private readonly LibreHardwareMonitorProvider _lhmProvider;
     private readonly bool _ownsProviders;
+    private readonly bool _progressiveHardwareInit;
     private bool _disposed;
 
-    public CompositeTelemetryProvider()
-        : this(new NativeWindowsTelemetryProvider(), new LibreHardwareMonitorProvider(), ownsProviders: true)
+    public CompositeTelemetryProvider(bool progressiveHardwareInit = false)
+        : this(
+            new NativeWindowsTelemetryProvider(),
+            new LibreHardwareMonitorProvider(eagerInitialize: false),
+            ownsProviders: true,
+            progressiveHardwareInit: progressiveHardwareInit)
     {
     }
 
     public CompositeTelemetryProvider(
         NativeWindowsTelemetryProvider nativeProvider,
         LibreHardwareMonitorProvider lhmProvider,
-        bool ownsProviders = false)
+        bool ownsProviders = false,
+        bool progressiveHardwareInit = false)
     {
         _nativeProvider = nativeProvider ?? throw new ArgumentNullException(nameof(nativeProvider));
         _lhmProvider = lhmProvider ?? throw new ArgumentNullException(nameof(lhmProvider));
         _ownsProviders = ownsProviders;
+        _progressiveHardwareInit = progressiveHardwareInit;
+        _lhmProvider.SensorsReady += OnHardwareSensorsReady;
     }
+
+    /// <summary>
+    /// Raised when deferred PawnIO / LibreHardwareMonitor background initialization finishes so the UI can
+    /// trigger an immediate enrichment tick without waiting for the next timer interval.
+    /// </summary>
+    public event EventHandler? HardwareSensorsReady;
 
     /// <summary>
     /// Samples both providers and merges their results into a unified <see cref="SystemTelemetrySnapshot"/>.
@@ -39,7 +53,9 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
 
         // Run native async sampling and LHM hardware polling concurrently
         Task<NativeTelemetrySnapshot> nativeTask = _nativeProvider.SampleAsync(ct);
-        Task<LibreHardwareSnapshot> lhmTask = Task.Run(() => _lhmProvider.Sample(), ct);
+        Task<LibreHardwareSnapshot> lhmTask = _progressiveHardwareInit
+            ? Task.Run(() => _lhmProvider.SampleNonBlocking(), ct)
+            : Task.Run(() => _lhmProvider.Sample(), ct);
 
         await Task.WhenAll(nativeTask, lhmTask).ConfigureAwait(false);
 
@@ -47,6 +63,14 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
         LibreHardwareSnapshot lhm = await lhmTask.ConfigureAwait(false);
 
         return MergeSnapshots(native, lhm);
+    }
+
+    private void OnHardwareSensorsReady(object? sender, EventArgs e)
+    {
+        if (!_disposed)
+        {
+            HardwareSensorsReady?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void Dispose()
@@ -57,6 +81,7 @@ public sealed class CompositeTelemetryProvider : ITelemetryProvider
         }
 
         _disposed = true;
+        _lhmProvider.SensorsReady -= OnHardwareSensorsReady;
         if (_ownsProviders)
         {
             _nativeProvider.Dispose();

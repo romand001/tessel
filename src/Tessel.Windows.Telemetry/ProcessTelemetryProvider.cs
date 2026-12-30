@@ -27,6 +27,7 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
     private readonly Dictionary<string, CounterSample> _prevGpuSamples = new(StringComparer.OrdinalIgnoreCase);
 
     private PerformanceCounterCategory? _gpuEngineCategory;
+    private bool _gpuCategoryInitialized;
     private HashSet<string> _npuLuids = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _lastSampleUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastNpuCheckUtc = DateTimeOffset.MinValue;
@@ -34,7 +35,7 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
 
     public ProcessTelemetryProvider()
     {
-        TryInitializeGpuCategory();
+        // Defer GPU Engine PDH initialization until the user actually opens the on-demand Process Picker
     }
 
     /// <summary>
@@ -108,8 +109,14 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
         }
     }
 
-    private void TryInitializeGpuCategory()
+    private void EnsureGpuCategoryInitialized()
     {
+        if (_gpuCategoryInitialized)
+        {
+            return;
+        }
+
+        _gpuCategoryInitialized = true;
         try
         {
             if (PerformanceCounterCategory.Exists("GPU Engine"))
@@ -134,6 +141,7 @@ public sealed class ProcessTelemetryProvider : IProcessTelemetryProvider
                 return;
             }
 
+            EnsureGpuCategoryInitialized();
             DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
             RefreshNpuLuidsIfNeeded(nowUtc);
 

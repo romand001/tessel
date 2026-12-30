@@ -561,6 +561,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private bool _isExplicitQuitRequested;
     private DevicePaneViewModel? _activeProcessPane;
     private CancellationTokenSource? _activeDeployCts;
+    private bool _deferredServicesStarted;
     private bool _disposed;
 
     public WorkspaceViewModel(
@@ -582,7 +583,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         IAppUpdateService? updateService = null,
         IAppLifecycleService? lifecycleService = null,
         string? settingsFilePath = null,
-        bool checkUpdatesOnStart = false)
+        bool checkUpdatesOnStart = false,
+        bool applyThemeOnConstruct = true,
+        bool deferRemoteConnect = false)
     {
         LocalDashboard = localDashboard ?? throw new ArgumentNullException(nameof(localDashboard));
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
@@ -659,7 +662,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _trayIconService.ToggleAlwaysOnTopRequested += OnTrayToggleAlwaysOnTopRequested;
         _trayIconService.RestartRequested += OnTrayRestartRequested;
         _trayIconService.QuitRequested += OnTrayQuitRequested;
-        _trayIconService.SetVisible(Settings.MinimizeToTray);
+        if (Settings.MinimizeToTray)
+        {
+            _trayIconService.SetVisible(true);
+        }
         _trayIconService.UpdateAlwaysOnTopState(Settings.AlwaysOnTop);
 
         SetSamplingIntervalCommand = new RelayCommand(param =>
@@ -681,9 +687,12 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         RestartAppCommand = new RelayCommand(() => _ = ExecuteCommandAsync(CommandIds.RestartApp));
         QuitAppCommand = new RelayCommand(() => _ = ExecuteCommandAsync(CommandIds.QuitApp));
 
-        EnsureRemotePanesMaterialized();
+        EnsureRemotePanesMaterialized(startSessions: !deferRemoteConnect);
         SyncPaneFocusFlags();
-        WorkspaceRuntimeHooks.ApplyTheme(Settings.ThemeId, Settings.AccentId);
+        if (applyThemeOnConstruct)
+        {
+            WorkspaceRuntimeHooks.ApplyTheme(Settings.ThemeId, Settings.AccentId);
+        }
         UpdateWindowViewportSize(Settings.WindowWidth, Math.Max(1.0, Settings.WindowHeight - 34.0));
         RefreshDeviceSelectorInventory();
 
@@ -695,6 +704,68 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         if (checkUpdatesOnStart && Settings.AutoCheckUpdates)
         {
             _ = CheckForUpdatesAndNotifyAsync();
+        }
+    }
+
+    /// <summary>
+    /// Starts background telemetry polling, remote pane connections, LAN discovery, and delayed
+    /// release update checks after the main window has rendered its first frame.
+    /// </summary>
+    public void StartDeferredServices(
+        bool startLocalPolling = true,
+        bool startDiscovery = true,
+        bool checkUpdates = false,
+        int updateCheckDelayMs = 2500)
+    {
+        if (_disposed || _deferredServicesStarted)
+        {
+            return;
+        }
+
+        _deferredServicesStarted = true;
+
+        // Kick off local hardware telemetry polling without blocking UI construction
+        if (startLocalPolling && !LocalDashboard.IsPollingPaused)
+        {
+            LocalDashboard.StartPolling();
+        }
+
+        // Start any restored remote pane reconnect loops
+        foreach (DevicePaneViewModel pane in _panesByDeviceId.Values)
+        {
+            if (pane.IsRemote)
+            {
+                pane.StartRemoteSession();
+            }
+        }
+
+        // Start mDNS / ~/.ssh/config discovery on a background thread so file/socket setup never blocks UI
+        if (startDiscovery)
+        {
+            _ = Task.Run(() =>
+            {
+                if (!_disposed)
+                {
+                    _discoveryService.Start();
+                }
+            });
+        }
+
+        // Delay GitHub Release update check slightly so HttpClient/DNS/TLS does not compete during launch
+        if (checkUpdates && Settings.AutoCheckUpdates)
+        {
+            _ = Task.Run(async () =>
+            {
+                if (updateCheckDelayMs > 0)
+                {
+                    await Task.Delay(updateCheckDelayMs).ConfigureAwait(false);
+                }
+
+                if (!_disposed)
+                {
+                    await CheckForUpdatesAndNotifyAsync().ConfigureAwait(false);
+                }
+            });
         }
     }
 
@@ -1898,7 +1969,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _settingsStore.Save(Settings);
     }
 
-    private void CreateAndStartRemotePane(SavedRemoteDevice device)
+    private void CreateAndStartRemotePane(SavedRemoteDevice device, bool startSession = true)
     {
         var remoteSettings = new AppSettings
         {
@@ -1962,7 +2033,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         };
 
         _panesByDeviceId[device.DeviceId] = pane;
-        pane.StartRemoteSession();
+        if (startSession)
+        {
+            pane.StartRemoteSession();
+        }
     }
 
     private void RestartRemotePaneIfOpen(SavedRemoteDevice updatedDevice)
@@ -1976,7 +2050,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void EnsureRemotePanesMaterialized()
+    private void EnsureRemotePanesMaterialized(bool startSessions = true)
     {
         foreach (PaneNode leaf in PaneWorkspaceEngine.CollectLeaves(_workspaceState.Root))
         {
@@ -1987,7 +2061,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
                 SavedRemoteDevice? saved = Settings.SavedRemoteDevices.FirstOrDefault(d => d.DeviceId == devId);
                 if (saved is not null)
                 {
-                    CreateAndStartRemotePane(saved);
+                    CreateAndStartRemotePane(saved, startSession: startSessions);
                 }
             }
         }

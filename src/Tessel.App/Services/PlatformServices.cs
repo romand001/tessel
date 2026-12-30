@@ -9,43 +9,23 @@ namespace Tessel.App.Services;
 
 /// <summary>
 /// Windows System Tray icon and native OS balloon/toast notification adapter backed by <c>NotifyIcon</c>.
-/// Works identically in installed Setup.exe and unpackaged Portable.zip builds without MSIX AUMID crashes.
+/// Defers WinForms/GDI+ tray creation and exe icon extraction until <see cref="SetVisible"/> is enabled
+/// or a notification is actually dispatched, eliminating WinForms overhead on default launches.
 /// </summary>
 public sealed class WindowsTrayAndNotificationService : ITrayIconService, INotificationService
 {
-    private readonly WinForms.NotifyIcon _notifyIcon;
-    private readonly WinForms.ToolStripMenuItem _alwaysOnTopItem;
+    private WinForms.NotifyIcon? _notifyIcon;
+    private WinForms.ToolStripMenuItem? _alwaysOnTopItem;
+    private bool _alwaysOnTop;
     private bool _disposed;
     private bool _persistentTrayVisible;
 
-    public WindowsTrayAndNotificationService()
-    {
-        _notifyIcon = new WinForms.NotifyIcon
-        {
-            Text = "Tessel Hardware Monitor",
-            Icon = LoadAppIcon(),
-            Visible = false
-        };
+    public bool IsVisible => !_disposed && _notifyIcon is { Visible: true };
 
-        var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("Show Tessel", null, (_, _) => ShowWindowRequested?.Invoke(this, EventArgs.Empty));
-        menu.Items.Add("Command Palette", null, (_, _) => CommandPaletteRequested?.Invoke(this, EventArgs.Empty));
-        menu.Items.Add("Settings", null, (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
-        menu.Items.Add(new WinForms.ToolStripSeparator());
-
-        _alwaysOnTopItem = new WinForms.ToolStripMenuItem("Always on Top") { CheckOnClick = false };
-        _alwaysOnTopItem.Click += (_, _) => ToggleAlwaysOnTopRequested?.Invoke(this, EventArgs.Empty);
-        menu.Items.Add(_alwaysOnTopItem);
-
-        menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add("Restart Tessel", null, (_, _) => RestartRequested?.Invoke(this, EventArgs.Empty));
-        menu.Items.Add("Quit Tessel", null, (_, _) => QuitRequested?.Invoke(this, EventArgs.Empty));
-
-        _notifyIcon.ContextMenuStrip = menu;
-        _notifyIcon.DoubleClick += (_, _) => ShowWindowRequested?.Invoke(this, EventArgs.Empty);
-    }
-
-    public bool IsVisible => !_disposed && _notifyIcon.Visible;
+    /// <summary>
+    /// Indicates whether the underlying WinForms <see cref="WinForms.NotifyIcon"/> has been materialized.
+    /// </summary>
+    internal bool IsMaterialized => _notifyIcon is not null;
 
     public event EventHandler? ShowWindowRequested;
     public event EventHandler? CommandPaletteRequested;
@@ -58,18 +38,31 @@ public sealed class WindowsTrayAndNotificationService : ITrayIconService, INotif
     {
         if (_disposed) return;
         _persistentTrayVisible = visible;
-        _notifyIcon.Visible = visible;
+        if (!visible && _notifyIcon is null) return;
+
+        EnsureNotifyIconCreated();
+        if (_notifyIcon is not null)
+        {
+            _notifyIcon.Visible = visible;
+        }
     }
 
     public void UpdateAlwaysOnTopState(bool alwaysOnTop)
     {
         if (_disposed) return;
-        _alwaysOnTopItem.Checked = alwaysOnTop;
+        _alwaysOnTop = alwaysOnTop;
+        if (_alwaysOnTopItem is not null)
+        {
+            _alwaysOnTopItem.Checked = alwaysOnTop;
+        }
     }
 
     public void Send(AppNotification notification)
     {
         if (_disposed || notification is null) return;
+
+        EnsureNotifyIconCreated();
+        if (_notifyIcon is null) return;
 
         // Ensure tray icon is briefly visible so Windows delivers the native notification banner cleanly
         bool wasVisible = _notifyIcon.Visible;
@@ -91,7 +84,7 @@ public sealed class WindowsTrayAndNotificationService : ITrayIconService, INotif
         {
             _ = Task.Delay(6000).ContinueWith(_ =>
             {
-                if (!_disposed && !_persistentTrayVisible)
+                if (!_disposed && !_persistentTrayVisible && _notifyIcon is not null)
                 {
                     try { _notifyIcon.Visible = false; } catch { }
                 }
@@ -105,13 +98,50 @@ public sealed class WindowsTrayAndNotificationService : ITrayIconService, INotif
         _disposed = true;
         try
         {
-            _notifyIcon.Visible = false;
-            _notifyIcon.Dispose();
+            if (_notifyIcon is not null)
+            {
+                _notifyIcon.Visible = false;
+                _notifyIcon.Dispose();
+            }
         }
         catch
         {
             // Ignore tray disposal exceptions on shutdown
         }
+    }
+
+    private void EnsureNotifyIconCreated()
+    {
+        if (_notifyIcon is not null || _disposed) return;
+
+        var notifyIcon = new WinForms.NotifyIcon
+        {
+            Text = "Tessel Hardware Monitor",
+            Icon = LoadAppIcon(),
+            Visible = false
+        };
+
+        var menu = new WinForms.ContextMenuStrip();
+        menu.Items.Add("Show Tessel", null, (_, _) => ShowWindowRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add("Command Palette", null, (_, _) => CommandPaletteRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add("Settings", null, (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+
+        _alwaysOnTopItem = new WinForms.ToolStripMenuItem("Always on Top")
+        {
+            CheckOnClick = false,
+            Checked = _alwaysOnTop
+        };
+        _alwaysOnTopItem.Click += (_, _) => ToggleAlwaysOnTopRequested?.Invoke(this, EventArgs.Empty);
+        menu.Items.Add(_alwaysOnTopItem);
+
+        menu.Items.Add(new WinForms.ToolStripSeparator());
+        menu.Items.Add("Restart Tessel", null, (_, _) => RestartRequested?.Invoke(this, EventArgs.Empty));
+        menu.Items.Add("Quit Tessel", null, (_, _) => QuitRequested?.Invoke(this, EventArgs.Empty));
+
+        notifyIcon.ContextMenuStrip = menu;
+        notifyIcon.DoubleClick += (_, _) => ShowWindowRequested?.Invoke(this, EventArgs.Empty);
+        _notifyIcon = notifyIcon;
     }
 
     private static Drawing.Icon LoadAppIcon()

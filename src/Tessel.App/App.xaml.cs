@@ -73,15 +73,25 @@ public partial class App : Application
         return true;
     }
 
+    static App()
+    {
+        StartupProfiler.MarkProcessMain();
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        StartupProfiler.MarkAppInitialized();
 
+        bool isBenchmark = StartupProfiler.TryParseBenchmarkArgument(e.Args, out bool waitForTelemetry);
         var settingsStore = new SettingsStore();
+        bool isMockMode;
+        CompositeTelemetryProvider? liveComposite = null;
 
         // Use deterministic mock providers when launched with a valid --mock-snapshot fixture
         if (TryCreateMockProviders(e.Args, out ITelemetryProvider? mockTelemetry, out IProcessTelemetryProvider? mockProcess))
         {
+            isMockMode = true;
             _telemetryProvider = mockTelemetry;
             _processProvider = mockProcess;
             _viewModel = new DashboardViewModel(
@@ -100,20 +110,21 @@ public partial class App : Application
                 ownsLocalDashboard: false,
                 startDiscovery: false,
                 restoreSavedLayout: false,
-                appVersion: ResolveAppVersion());
-
-            // Seed the initial snapshot asynchronously without blocking the UI thread
-            _ = _viewModel.SampleOnceAsync();
+                appVersion: ResolveAppVersion(),
+                applyThemeOnConstruct: false,
+                deferRemoteConnect: true);
         }
         else
         {
-            _telemetryProvider = new CompositeTelemetryProvider();
+            isMockMode = false;
+            liveComposite = new CompositeTelemetryProvider(progressiveHardwareInit: true);
+            _telemetryProvider = liveComposite;
             _processProvider = new ProcessTelemetryProvider();
             _viewModel = new DashboardViewModel(
                 _telemetryProvider,
                 _processProvider,
                 settingsStore,
-                autoStartPolling: true);
+                autoStartPolling: false);
 
             var trayAndNotif = new WindowsTrayAndNotificationService();
             _workspace = new WorkspaceViewModel(
@@ -124,7 +135,7 @@ public partial class App : Application
                 new UdpMdnsDiscoveryService(),
                 new DefaultRemoteAgentClientFactory(),
                 ownsLocalDashboard: false,
-                startDiscovery: true,
+                startDiscovery: false,
                 restoreSavedLayout: true,
                 appVersion: ResolveAppVersion(),
                 notificationService: trayAndNotif,
@@ -133,12 +144,71 @@ public partial class App : Application
                 updateService: new GitHubReleaseUpdateService(),
                 lifecycleService: new WindowsAppLifecycleService(),
                 settingsFilePath: settingsStore.FilePath,
-                checkUpdatesOnStart: true);
+                checkUpdatesOnStart: false,
+                applyThemeOnConstruct: false,
+                deferRemoteConnect: true);
         }
 
         var mainWindow = new MainWindow(_workspace);
+        StartupProfiler.MarkWindowCreated();
+
+        bool benchmarkFinished = false;
+        void CompleteBenchmarkIfReady()
+        {
+            if (!isBenchmark || benchmarkFinished) return;
+            StartupTimingReport report = StartupProfiler.Snapshot();
+            if (!report.TimeToFirstFrameMs.HasValue) return;
+            if (waitForTelemetry && !report.TimeToFirstTelemetryMs.HasValue) return;
+
+            benchmarkFinished = true;
+            Console.WriteLine(report.ToJson());
+            Shutdown(0);
+        }
+
+        _viewModel.SnapshotApplied += (_, _) =>
+        {
+            StartupProfiler.MarkFirstTelemetryApplied();
+            CompleteBenchmarkIfReady();
+            if (!isBenchmark)
+            {
+                mainWindow.ScheduleIdleModalPrewarm();
+            }
+        };
+
+        // Enrich UI immediately once background PawnIO / LibreHardwareMonitor initialization completes
+        if (liveComposite is not null)
+        {
+            liveComposite.HardwareSensorsReady += (_, _) =>
+            {
+                if (_viewModel is { IsPollingPaused: false })
+                {
+                    _ = Dispatcher.BeginInvoke(() => _ = _viewModel.SampleOnceAsync());
+                }
+            };
+        }
+
+        // Start telemetry, mDNS discovery, and delayed update checks strictly after first window frame paints
+        mainWindow.ContentRendered += (_, _) =>
+        {
+            StartupProfiler.MarkFirstFrameRendered();
+            if (isMockMode)
+            {
+                _ = _viewModel.SampleOnceAsync();
+            }
+            else
+            {
+                _workspace.StartDeferredServices(
+                    startLocalPolling: true,
+                    startDiscovery: !isBenchmark,
+                    checkUpdates: !isBenchmark);
+            }
+
+            CompleteBenchmarkIfReady();
+        };
+
         MainWindow = mainWindow;
         mainWindow.Show();
+        StartupProfiler.MarkWindowShown();
     }
 
     protected override void OnExit(ExitEventArgs e)
