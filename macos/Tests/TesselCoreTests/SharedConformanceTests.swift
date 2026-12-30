@@ -702,6 +702,44 @@ final class SharedConformanceTests: XCTestCase {
             XCTAssertEqual(eval.delayMs, c["expectedDelayMs"] as! Int)
             XCTAssertEqual(eval.isRateLimited, c["expectedRateLimited"] as! Bool)
         }
+
+        // Verify POSIX & Windows SSH install script invariants (LF-only, status-before-start, root/sudo/systemd, firewall warning)
+        let posixScript = RemoteAgentDeployer.buildPosixSshInstallScript(version: "0.2.0", agentPort: 8483)
+        // Inspect UTF-8 bytes directly because Swift treats "\r\n" as a single grapheme cluster in String.contains("\r")
+        XCTAssertFalse(posixScript.utf8.contains(UInt8(ascii: "\r")))
+        XCTAssertTrue(posixScript.hasSuffix("\n"))
+        XCTAssertTrue(posixScript.contains("WORK_DIR=$(mktemp -d)"))
+        XCTAssertFalse(posixScript.contains("TMPDIR="))
+        XCTAssertTrue(posixScript.contains("[ -d /run/systemd/system ]"))
+        XCTAssertTrue(posixScript.contains("CAN_ELEVATE=1"))
+        XCTAssertTrue(posixScript.contains("groupadd --system tessel-agent"))
+        XCTAssertTrue(posixScript.contains("su -s /bin/sh tessel-agent -c"))
+        XCTAssertTrue(posixScript.contains("TESSEL_FIREWALL_BLOCKED="))
+
+        let systemdStatusRange = try XCTUnwrap(posixScript.range(of: "/usr/local/bin/tessel-agent status --port 8483 --config-dir /var/lib/tessel-agent"))
+        let systemdRestartRange = try XCTUnwrap(posixScript.range(of: "systemctl restart tessel-agent"))
+        XCTAssertLessThan(systemdStatusRange.lowerBound, systemdRestartRange.lowerBound)
+
+        let userStatusRange = try XCTUnwrap(posixScript.range(of: "\"$HOME/.local/bin/tessel-agent\" status --port 8483"))
+        let userNohupRange = try XCTUnwrap(posixScript.range(of: "nohup \"$HOME/.local/bin/tessel-agent\" --port 8483"))
+        XCTAssertLessThan(userStatusRange.lowerBound, userNohupRange.lowerBound)
+
+        let macUnloadRange = try XCTUnwrap(posixScript.range(of: "launchctl unload \"$PLIST\""))
+        let macStatusRange = try XCTUnwrap(posixScript.range(of: "\"$HOME/.local/bin/tessel-agent\" status --port 8483", options: .backwards))
+        let macLoadRange = try XCTUnwrap(posixScript.range(of: "launchctl load -w \"$PLIST\""))
+        XCTAssertLessThan(macUnloadRange.lowerBound, macStatusRange.lowerBound)
+        XCTAssertLessThan(macStatusRange.lowerBound, macLoadRange.lowerBound)
+
+        let winScript = RemoteAgentDeployer.buildWindowsSshPowerShellScript(version: "0.2.0", agentPort: 8483)
+        let winStatusRange = try XCTUnwrap(winScript.range(of: "& $exe status --port 8483 --config-dir $configDir"))
+        let winTaskRange = try XCTUnwrap(winScript.range(of: "Start-ScheduledTask -TaskName 'TesselHeadlessAgent'"))
+        let winProcRange = try XCTUnwrap(winScript.range(of: "Start-Process -FilePath $exe"))
+        XCTAssertLessThan(winStatusRange.lowerBound, winTaskRange.lowerBound)
+        XCTAssertLessThan(winStatusRange.lowerBound, winProcRange.lowerBound)
+
+        XCTAssertEqual(RemoteAgentDeployer.parseFirewallWarning("ok\nTESSEL_FIREWALL_BLOCKED=ufw\n"), "ufw")
+        XCTAssertEqual(RemoteAgentDeployer.parseFirewallWarning("TESSEL_FIREWALL_BLOCKED=firewalld\r\n"), "firewalld")
+        XCTAssertNil(RemoteAgentDeployer.parseFirewallWarning("Hostname: box\nAgent ID: linux-1\n"))
     }
 
     func testDesignTokensThemesAndAccentsMatchThemeCatalog() throws {

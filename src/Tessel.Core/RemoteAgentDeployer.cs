@@ -147,7 +147,7 @@ public enum SshOsProbeOutcome
 public static class RemoteAgentDeployer
 {
     public const string DefaultReleaseRepo = "romand001/tessel";
-    public const string DefaultAppVersion = "0.6.1";
+    public const string DefaultAppVersion = "0.6.2";
 
     /// <summary>
     /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
@@ -348,9 +348,30 @@ public static class RemoteAgentDeployer
     }
 
     /// <summary>
+    /// Extracts the active Linux firewall name (e.g., `ufw` or `firewalld`) when the POSIX deploy
+    /// script detects that the configured agent TCP port is not allowed through the host firewall.
+    /// </summary>
+    public static string? ParseFirewallWarning(string stdout)
+    {
+        if (string.IsNullOrWhiteSpace(stdout)) return null;
+
+        foreach (string rawLine in stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            string line = rawLine.Trim();
+            if (TryReadField(line, "TESSEL_FIREWALL_BLOCKED=", out string fw))
+            {
+                return fw;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Builds a self-contained POSIX shell install/update script executed on Linux or macOS over SSH.
-    /// Downloads the matching GitHub Release archive, verifies SHA-256 against `SHA256SUMS.txt`
-    /// (or extracts an uploaded local archive), installs/restarts the OS service, and prints `tessel-agent status`.
+    /// Always emits strictly LF (`\n`) line endings so Windows hosts never break POSIX `/bin/sh`,
+    /// verifies SHA-256 against `SHA256SUMS.txt` (or extracts an uploaded local archive), bootstraps
+    /// identity via `tessel-agent status` before starting the service, and checks host firewalls read-only.
     /// </summary>
     public static string BuildPosixSshInstallScript(
         string version,
@@ -362,97 +383,138 @@ public static class RemoteAgentDeployer
         int port = agentPort is >= 1 and <= 65535 ? agentPort : TesselWireConstants.DefaultPort;
         string baseUrl = BuildReleaseBaseUrl(cleanVer, repo);
 
-        var sb = new StringBuilder();
-        sb.AppendLine("set -eu");
-        sb.AppendLine("OS=$(uname -s)");
-        sb.AppendLine("ARCH=$(uname -m)");
-        sb.AppendLine("TMPDIR=$(mktemp -d)");
-        sb.AppendLine("trap 'rm -rf \"$TMPDIR\"' EXIT");
+        // Use explicit LF line endings so streaming from Windows into POSIX `sh -s` never fails on CR
+        var lines = new List<string>
+        {
+            "set -eu",
+            "OS=$(uname -s)",
+            "ARCH=$(uname -m)",
+            "WORK_DIR=$(mktemp -d)",
+            "trap 'rm -rf \"$WORK_DIR\"' EXIT"
+        };
 
         if (!string.IsNullOrWhiteSpace(uploadedArchivePath))
         {
             string escaped = uploadedArchivePath.Replace("'", "'\"'\"'");
-            sb.AppendLine($"ARCHIVE='{escaped}'");
+            lines.Add($"ARCHIVE='{escaped}'");
         }
         else
         {
-            sb.AppendLine("case \"$OS:$ARCH\" in");
-            sb.AppendLine($"  Linux:x86_64|Linux:amd64) ASSET=\"tessel-agent-v{cleanVer}-Linux-x86_64.tar.gz\" ;;");
-            sb.AppendLine($"  Linux:aarch64|Linux:arm64) ASSET=\"tessel-agent-v{cleanVer}-Linux-aarch64.tar.gz\" ;;");
-            sb.AppendLine($"  Darwin:arm64|Darwin:aarch64) ASSET=\"tessel-agent-v{cleanVer}-macOS-arm64.tar.gz\" ;;");
-            sb.AppendLine("  *) echo \"Unsupported OS/arch: $OS/$ARCH\" >&2; exit 1 ;;");
-            sb.AppendLine("esac");
-            sb.AppendLine($"BASE_URL=\"{baseUrl}\"");
-            sb.AppendLine("ARCHIVE=\"$TMPDIR/$ASSET\"");
-            sb.AppendLine("SUMS=\"$TMPDIR/SHA256SUMS.txt\"");
-            sb.AppendLine("curl -fsSL \"$BASE_URL/$ASSET\" -o \"$ARCHIVE\"");
-            sb.AppendLine("curl -fsSL \"$BASE_URL/SHA256SUMS.txt\" -o \"$SUMS\"");
-            sb.AppendLine("EXPECTED=$(grep \" $ASSET\" \"$SUMS\" | awk '{print $1}' | head -n 1)");
-            sb.AppendLine("if [ -z \"$EXPECTED\" ]; then echo \"Checksum missing for $ASSET\" >&2; exit 1; fi");
-            sb.AppendLine("if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum \"$ARCHIVE\" | awk '{print $1}'); else ACTUAL=$(shasum -a 256 \"$ARCHIVE\" | awk '{print $1}'); fi");
-            sb.AppendLine("if [ \"$EXPECTED\" != \"$ACTUAL\" ]; then echo \"SHA-256 mismatch for $ASSET\" >&2; exit 1; fi");
+            lines.AddRange([
+                "case \"$OS:$ARCH\" in",
+                $"  Linux:x86_64|Linux:amd64) ASSET=\"tessel-agent-v{cleanVer}-Linux-x86_64.tar.gz\" ;;",
+                $"  Linux:aarch64|Linux:arm64) ASSET=\"tessel-agent-v{cleanVer}-Linux-aarch64.tar.gz\" ;;",
+                $"  Darwin:arm64|Darwin:aarch64) ASSET=\"tessel-agent-v{cleanVer}-macOS-arm64.tar.gz\" ;;",
+                "  *) echo \"Unsupported OS/arch: $OS/$ARCH\" >&2; exit 1 ;;",
+                "esac",
+                $"BASE_URL=\"{baseUrl}\"",
+                "ARCHIVE=\"$WORK_DIR/$ASSET\"",
+                "SUMS=\"$WORK_DIR/SHA256SUMS.txt\"",
+                "curl -fsSL \"$BASE_URL/$ASSET\" -o \"$ARCHIVE\"",
+                "curl -fsSL \"$BASE_URL/SHA256SUMS.txt\" -o \"$SUMS\"",
+                "EXPECTED=$(awk -v asset=\"$ASSET\" '{ sub(/\\r$/, \"\"); f=$2; sub(/^\\*/, \"\", f); if (f == asset) { print tolower($1); exit } }' \"$SUMS\")",
+                "if [ -z \"$EXPECTED\" ]; then echo \"Checksum missing for $ASSET\" >&2; exit 1; fi",
+                "if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum \"$ARCHIVE\" | awk '{print tolower($1)}'); else ACTUAL=$(shasum -a 256 \"$ARCHIVE\" | awk '{print tolower($1)}'); fi",
+                "if [ \"$EXPECTED\" != \"$ACTUAL\" ]; then echo \"SHA-256 mismatch for $ASSET\" >&2; exit 1; fi"
+            ]);
         }
 
-        sb.AppendLine("tar -xzf \"$ARCHIVE\" -C \"$TMPDIR\"");
-        sb.AppendLine("BIN=$(find \"$TMPDIR\" -type f -name tessel-agent | head -n 1)");
-        sb.AppendLine("if [ -z \"$BIN\" ]; then echo \"tessel-agent binary not found in archive\" >&2; exit 1; fi");
-        sb.AppendLine("chmod 0755 \"$BIN\"");
-        sb.AppendLine("if [ \"$OS\" = \"Linux\" ]; then");
-        sb.AppendLine("  SUDO=\"\"; [ \"$(id -u)\" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO=\"sudo -n\"");
-        sb.AppendLine("  if $SUDO install -m 0755 \"$BIN\" /usr/local/bin/tessel-agent 2>/dev/null && command -v systemctl >/dev/null 2>&1; then");
-        sb.AppendLine("    $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin tessel-agent 2>/dev/null || true");
-        sb.AppendLine("    $SUDO install -d -m 0700 -o tessel-agent -g tessel-agent /var/lib/tessel-agent");
-        sb.AppendLine($"    cat <<'UNIT' | $SUDO tee /etc/systemd/system/tessel-agent.service >/dev/null");
-        sb.AppendLine("[Unit]");
-        sb.AppendLine("Description=Tessel Headless Telemetry Agent (tessel-wire/1)");
-        sb.AppendLine("After=network-online.target");
-        sb.AppendLine("Wants=network-online.target");
-        sb.AppendLine("[Service]");
-        sb.AppendLine("Type=simple");
-        sb.AppendLine($"ExecStart=/usr/local/bin/tessel-agent --bind 0.0.0.0 --port {port} --config-dir /var/lib/tessel-agent");
-        sb.AppendLine("Restart=on-failure");
-        sb.AppendLine("RestartSec=3");
-        sb.AppendLine("User=tessel-agent");
-        sb.AppendLine("Group=tessel-agent");
-        sb.AppendLine("StateDirectory=tessel-agent");
-        sb.AppendLine("StateDirectoryMode=0700");
-        sb.AppendLine("NoNewPrivileges=true");
-        sb.AppendLine("ProtectSystem=strict");
-        sb.AppendLine("ProtectHome=true");
-        sb.AppendLine("PrivateTmp=true");
-        sb.AppendLine("[Install]");
-        sb.AppendLine("WantedBy=multi-user.target");
-        sb.AppendLine("UNIT");
-        sb.AppendLine("    $SUDO systemctl daemon-reload");
-        sb.AppendLine("    $SUDO systemctl enable --now tessel-agent");
-        sb.AppendLine("    $SUDO systemctl restart tessel-agent");
-        sb.AppendLine($"    $SUDO -u tessel-agent /usr/local/bin/tessel-agent status --port {port} --config-dir /var/lib/tessel-agent");
-        sb.AppendLine("  else");
-        sb.AppendLine("    echo \"TESSEL_DEPLOY_MODE=user-fallback\"");
-        sb.AppendLine("    mkdir -p \"$HOME/.local/bin\"");
-        sb.AppendLine("    install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"");
-        sb.AppendLine("    pkill -x tessel-agent 2>/dev/null || true");
-        sb.AppendLine($"    nohup \"$HOME/.local/bin/tessel-agent\" --port {port} >/tmp/tessel-agent.log 2>&1 </dev/null &");
-        sb.AppendLine($"    \"$HOME/.local/bin/tessel-agent\" status --port {port}");
-        sb.AppendLine("  fi");
-        sb.AppendLine("elif [ \"$OS\" = \"Darwin\" ]; then");
-        sb.AppendLine("  mkdir -p \"$HOME/.local/bin\" \"$HOME/Library/LaunchAgents\"");
-        sb.AppendLine("  install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"");
-        sb.AppendLine("  PLIST=\"$HOME/Library/LaunchAgents/com.tessel.agent.plist\"");
-        sb.AppendLine("  cat <<PLIST > \"$PLIST\"");
-        sb.AppendLine("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-        sb.AppendLine("<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">");
-        sb.AppendLine("<plist version=\"1.0\"><dict>");
-        sb.AppendLine("  <key>Label</key><string>com.tessel.agent</string>");
-        sb.AppendLine($"  <key>ProgramArguments</key><array><string>$HOME/.local/bin/tessel-agent</string><string>--port</string><string>{port}</string></array>");
-        sb.AppendLine("  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>");
-        sb.AppendLine("</dict></plist>");
-        sb.AppendLine("PLIST");
-        sb.AppendLine("  launchctl unload \"$PLIST\" 2>/dev/null || true");
-        sb.AppendLine("  launchctl load -w \"$PLIST\"");
-        sb.AppendLine($"  \"$HOME/.local/bin/tessel-agent\" status --port {port}");
-        sb.AppendLine("fi");
-        return sb.ToString();
+        lines.AddRange([
+            "tar -xzf \"$ARCHIVE\" -C \"$WORK_DIR\"",
+            "BIN=$(find \"$WORK_DIR\" -type f -name tessel-agent | head -n 1)",
+            "if [ -z \"$BIN\" ]; then echo \"tessel-agent binary not found in archive\" >&2; exit 1; fi",
+            "chmod 0755 \"$BIN\"",
+            "if [ \"$OS\" = \"Linux\" ]; then",
+            "  SUDO=\"\"",
+            "  CAN_ELEVATE=0",
+            "  if [ \"$(id -u)\" -eq 0 ]; then",
+            "    CAN_ELEVATE=1",
+            "  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then",
+            "    SUDO=\"sudo -n\"",
+            "    CAN_ELEVATE=1",
+            "  fi",
+            "  if [ \"$CAN_ELEVATE\" -eq 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && $SUDO install -m 0755 \"$BIN\" /usr/local/bin/tessel-agent 2>/dev/null; then",
+            "    $SUDO groupadd --system tessel-agent 2>/dev/null || true",
+            "    $SUDO useradd --system --gid tessel-agent --no-create-home --shell /usr/sbin/nologin tessel-agent 2>/dev/null || true",
+            "    $SUDO install -d -m 0700 -o tessel-agent -g tessel-agent /var/lib/tessel-agent",
+            "    cat <<'UNIT' | $SUDO tee /etc/systemd/system/tessel-agent.service >/dev/null",
+            "[Unit]",
+            "Description=Tessel Headless Telemetry Agent (tessel-wire/1)",
+            "After=network-online.target",
+            "Wants=network-online.target",
+            "[Service]",
+            "Type=simple",
+            $"ExecStart=/usr/local/bin/tessel-agent --bind 0.0.0.0 --port {port} --config-dir /var/lib/tessel-agent",
+            "Restart=on-failure",
+            "RestartSec=3",
+            "User=tessel-agent",
+            "Group=tessel-agent",
+            "StateDirectory=tessel-agent",
+            "StateDirectoryMode=0700",
+            "NoNewPrivileges=true",
+            "ProtectSystem=strict",
+            "ProtectHome=true",
+            "PrivateTmp=true",
+            "[Install]",
+            "WantedBy=multi-user.target",
+            "UNIT",
+            "    if [ \"$(id -u)\" -eq 0 ]; then",
+            $"      su -s /bin/sh tessel-agent -c \"/usr/local/bin/tessel-agent status --port {port} --config-dir /var/lib/tessel-agent\"",
+            "    elif sudo -n -u tessel-agent true 2>/dev/null; then",
+            $"      sudo -n -u tessel-agent /usr/local/bin/tessel-agent status --port {port} --config-dir /var/lib/tessel-agent",
+            "    else",
+            $"      $SUDO su -s /bin/sh tessel-agent -c \"/usr/local/bin/tessel-agent status --port {port} --config-dir /var/lib/tessel-agent\"",
+            "    fi",
+            "    $SUDO systemctl daemon-reload",
+            "    $SUDO systemctl enable tessel-agent",
+            "    $SUDO systemctl restart tessel-agent",
+            "  else",
+            "    echo \"TESSEL_DEPLOY_MODE=user-fallback\"",
+            "    mkdir -p \"$HOME/.local/bin\"",
+            "    pkill -x tessel-agent 2>/dev/null || true",
+            "    install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
+            $"    \"$HOME/.local/bin/tessel-agent\" status --port {port}",
+            $"    nohup \"$HOME/.local/bin/tessel-agent\" --port {port} >/tmp/tessel-agent.log 2>&1 </dev/null &",
+            "  fi",
+            "  FW_BLOCKED=\"\"",
+            "  if command -v ufw >/dev/null 2>&1; then",
+            "    UFW_OUT=$($SUDO ufw status 2>/dev/null || true)",
+            "    if printf '%s\\n' \"$UFW_OUT\" | grep -qi '^Status: active'; then",
+            $"      if ! printf '%s\\n' \"$UFW_OUT\" | grep -Eq \"(^|[[:space:]]){port}(/tcp)?([[:space:]]|$).*ALLOW\"; then",
+            "        FW_BLOCKED=\"ufw\"",
+            "      fi",
+            "    fi",
+            "  fi",
+            "  if [ -z \"$FW_BLOCKED\" ] && command -v firewall-cmd >/dev/null 2>&1; then",
+            "    if $SUDO firewall-cmd --state >/dev/null 2>&1; then",
+            $"      if ! $SUDO firewall-cmd --query-port={port}/tcp >/dev/null 2>&1; then",
+            "        FW_BLOCKED=\"firewalld\"",
+            "      fi",
+            "    fi",
+            "  fi",
+            "  if [ -n \"$FW_BLOCKED\" ]; then",
+            "    echo \"TESSEL_FIREWALL_BLOCKED=$FW_BLOCKED\"",
+            "  fi",
+            "elif [ \"$OS\" = \"Darwin\" ]; then",
+            "  mkdir -p \"$HOME/.local/bin\" \"$HOME/Library/LaunchAgents\"",
+            "  PLIST=\"$HOME/Library/LaunchAgents/com.tessel.agent.plist\"",
+            "  launchctl unload \"$PLIST\" 2>/dev/null || true",
+            "  install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
+            "  cat <<PLIST > \"$PLIST\"",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+            "<plist version=\"1.0\"><dict>",
+            "  <key>Label</key><string>com.tessel.agent</string>",
+            $"  <key>ProgramArguments</key><array><string>$HOME/.local/bin/tessel-agent</string><string>--port</string><string>{port}</string></array>",
+            "  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>",
+            "</dict></plist>",
+            "PLIST",
+            $"  \"$HOME/.local/bin/tessel-agent\" status --port {port}",
+            "  launchctl load -w \"$PLIST\"",
+            "fi"
+        ]);
+
+        return string.Join("\n", lines) + "\n";
     }
 
     /// <summary>
@@ -500,6 +562,7 @@ public static class RemoteAgentDeployer
         sb.AppendLine("  New-Item -ItemType Directory -Force $installDir | Out-Null");
         sb.AppendLine("  Expand-Archive $zip -DestinationPath $installDir -Force");
         sb.AppendLine("  $exe = Join-Path $installDir 'tessel-agent.exe'");
+        sb.AppendLine($"  & $exe status --port {port} --config-dir $configDir");
         sb.AppendLine("  if ($isAdmin) {");
         sb.AppendLine($"    $act = New-ScheduledTaskAction -Execute $exe -Argument \"--bind 0.0.0.0 --port {port} --config-dir `\"$configDir`\"\"");
         sb.AppendLine("    $trg = New-ScheduledTaskTrigger -AtStartup");
@@ -510,7 +573,6 @@ public static class RemoteAgentDeployer
         sb.AppendLine("    Write-Output 'TESSEL_DEPLOY_MODE=user-fallback'");
         sb.AppendLine($"    Start-Process -FilePath $exe -ArgumentList '--bind','0.0.0.0','--port','{port}','--config-dir',$configDir -WindowStyle Hidden");
         sb.AppendLine("  }");
-        sb.AppendLine($"  & $exe status --port {port} --config-dir $configDir");
         sb.AppendLine("} finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }");
         return sb.ToString();
     }
@@ -674,10 +736,12 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
         else
         {
             string script = RemoteAgentDeployer.BuildPosixSshInstallScript(
-                request.TargetVersion,
-                request.AgentPort,
-                request.ReleaseRepo,
-                uploadedRemotePath);
+                    request.TargetVersion,
+                    request.AgentPort,
+                    request.ReleaseRepo,
+                    uploadedRemotePath)
+                .Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace("\r", "\n", StringComparison.Ordinal);
             (exitCode, stdout, stderr, installTimedOut) = await RunProcessAsync(
                 "ssh",
                 RemoteAgentDeployer.BuildSshCommandArguments(sshPort, userHost, disableStdin: false, "sh", "-s"),
@@ -707,9 +771,15 @@ public sealed class SshRemoteAgentDeployerService : IRemoteAgentDeployerService
             : string.Empty;
 
         ParsedAgentStatus? status = RemoteAgentDeployer.ParseAgentStatusOutput(stdout);
+        string? blockedFirewall = RemoteAgentDeployer.ParseFirewallWarning(stdout);
+        int effectivePort = status?.Port ?? (request.AgentPort is >= 1 and <= 65535 ? request.AgentPort : TesselWireConstants.DefaultPort);
+        string firewallNote = !string.IsNullOrWhiteSpace(blockedFirewall)
+            ? $" (Warning: host firewall '{blockedFirewall}' appears to block TCP port {effectivePort}.)"
+            : string.Empty;
+
         return status is not null
-            ? new RemoteDeployResult(true, $"Deployed tessel-agent on {status.Hostname} ({status.AgentId}).{fallbackNote}", status, combined)
-            : new RemoteDeployResult(true, $"Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.{fallbackNote}", null, combined);
+            ? new RemoteDeployResult(true, $"Deployed tessel-agent on {status.Hostname} ({status.AgentId}).{fallbackNote}{firewallNote}", status, combined)
+            : new RemoteDeployResult(true, $"Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.{fallbackNote}{firewallNote}", null, combined);
     }
 
     /// <summary>

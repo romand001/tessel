@@ -174,7 +174,7 @@ public enum SshOsProbeOutcome: String, Equatable, Sendable {
 /// and generating POSIX SSH install/update scripts and copyable one-liners.
 public enum RemoteAgentDeployer {
     public static let defaultReleaseRepo = "romand001/tessel"
-    public static let defaultAppVersion = "0.6.1"
+    public static let defaultAppVersion = "0.6.2"
 
     /// Builds hardened OpenSSH arguments for the non-interactive `uname -s` OS detection probe.
     /// Includes `-n` so OpenSSH never attempts to read from stdin in GUI/background processes.
@@ -328,6 +328,18 @@ public enum RemoteAgentDeployer {
         )
     }
 
+    /// Extracts the active Linux firewall name (e.g. `ufw` or `firewalld`) when the POSIX deploy
+    /// script detects that the configured agent TCP port is not allowed through the host firewall.
+    public static func parseFirewallWarning(_ stdout: String) -> String? {
+        for rawLine in stdout.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let fw = readField(line, prefix: "TESSEL_FIREWALL_BLOCKED=") {
+                return fw
+            }
+        }
+        return nil
+    }
+
     public static func buildPosixSshInstallScript(
         version: String,
         agentPort: Int = TesselWireConstants.defaultPort,
@@ -344,8 +356,8 @@ public enum RemoteAgentDeployer {
             "set -eu",
             "OS=$(uname -s)",
             "ARCH=$(uname -m)",
-            "TMPDIR=$(mktemp -d)",
-            "trap 'rm -rf \"$TMPDIR\"' EXIT"
+            "WORK_DIR=$(mktemp -d)",
+            "trap 'rm -rf \"$WORK_DIR\"' EXIT"
         ]
 
         if let uploaded = uploadedArchivePath, !uploaded.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -360,26 +372,34 @@ public enum RemoteAgentDeployer {
                 "  *) echo \"Unsupported OS/arch: $OS/$ARCH\" >&2; exit 1 ;;",
                 "esac",
                 "BASE_URL=\"\(baseUrl)\"",
-                "ARCHIVE=\"$TMPDIR/$ASSET\"",
-                "SUMS=\"$TMPDIR/SHA256SUMS.txt\"",
+                "ARCHIVE=\"$WORK_DIR/$ASSET\"",
+                "SUMS=\"$WORK_DIR/SHA256SUMS.txt\"",
                 "curl -fsSL \"$BASE_URL/$ASSET\" -o \"$ARCHIVE\"",
                 "curl -fsSL \"$BASE_URL/SHA256SUMS.txt\" -o \"$SUMS\"",
-                "EXPECTED=$(grep \" $ASSET\" \"$SUMS\" | awk '{print $1}' | head -n 1)",
+                "EXPECTED=$(awk -v asset=\"$ASSET\" '{ sub(/\\r$/, \"\"); f=$2; sub(/^\\*/, \"\", f); if (f == asset) { print tolower($1); exit } }' \"$SUMS\")",
                 "if [ -z \"$EXPECTED\" ]; then echo \"Checksum missing for $ASSET\" >&2; exit 1; fi",
-                "if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum \"$ARCHIVE\" | awk '{print $1}'); else ACTUAL=$(shasum -a 256 \"$ARCHIVE\" | awk '{print $1}'); fi",
+                "if command -v sha256sum >/dev/null 2>&1; then ACTUAL=$(sha256sum \"$ARCHIVE\" | awk '{print tolower($1)}'); else ACTUAL=$(shasum -a 256 \"$ARCHIVE\" | awk '{print tolower($1)}'); fi",
                 "if [ \"$EXPECTED\" != \"$ACTUAL\" ]; then echo \"SHA-256 mismatch for $ASSET\" >&2; exit 1; fi"
             ])
         }
 
         lines.append(contentsOf: [
-            "tar -xzf \"$ARCHIVE\" -C \"$TMPDIR\"",
-            "BIN=$(find \"$TMPDIR\" -type f -name tessel-agent | head -n 1)",
+            "tar -xzf \"$ARCHIVE\" -C \"$WORK_DIR\"",
+            "BIN=$(find \"$WORK_DIR\" -type f -name tessel-agent | head -n 1)",
             "if [ -z \"$BIN\" ]; then echo \"tessel-agent binary not found in archive\" >&2; exit 1; fi",
             "chmod 0755 \"$BIN\"",
             "if [ \"$OS\" = \"Linux\" ]; then",
-            "  SUDO=\"\"; [ \"$(id -u)\" -ne 0 ] && command -v sudo >/dev/null 2>&1 && SUDO=\"sudo -n\"",
-            "  if $SUDO install -m 0755 \"$BIN\" /usr/local/bin/tessel-agent 2>/dev/null && command -v systemctl >/dev/null 2>&1; then",
-            "    $SUDO useradd --system --no-create-home --shell /usr/sbin/nologin tessel-agent 2>/dev/null || true",
+            "  SUDO=\"\"",
+            "  CAN_ELEVATE=0",
+            "  if [ \"$(id -u)\" -eq 0 ]; then",
+            "    CAN_ELEVATE=1",
+            "  elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then",
+            "    SUDO=\"sudo -n\"",
+            "    CAN_ELEVATE=1",
+            "  fi",
+            "  if [ \"$CAN_ELEVATE\" -eq 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && $SUDO install -m 0755 \"$BIN\" /usr/local/bin/tessel-agent 2>/dev/null; then",
+            "    $SUDO groupadd --system tessel-agent 2>/dev/null || true",
+            "    $SUDO useradd --system --gid tessel-agent --no-create-home --shell /usr/sbin/nologin tessel-agent 2>/dev/null || true",
             "    $SUDO install -d -m 0700 -o tessel-agent -g tessel-agent /var/lib/tessel-agent",
             "    cat <<'UNIT' | $SUDO tee /etc/systemd/system/tessel-agent.service >/dev/null",
             "[Unit]",
@@ -402,22 +422,48 @@ public enum RemoteAgentDeployer {
             "[Install]",
             "WantedBy=multi-user.target",
             "UNIT",
+            "    if [ \"$(id -u)\" -eq 0 ]; then",
+            "      su -s /bin/sh tessel-agent -c \"/usr/local/bin/tessel-agent status --port \(port) --config-dir /var/lib/tessel-agent\"",
+            "    elif sudo -n -u tessel-agent true 2>/dev/null; then",
+            "      sudo -n -u tessel-agent /usr/local/bin/tessel-agent status --port \(port) --config-dir /var/lib/tessel-agent",
+            "    else",
+            "      $SUDO su -s /bin/sh tessel-agent -c \"/usr/local/bin/tessel-agent status --port \(port) --config-dir /var/lib/tessel-agent\"",
+            "    fi",
             "    $SUDO systemctl daemon-reload",
-            "    $SUDO systemctl enable --now tessel-agent",
+            "    $SUDO systemctl enable tessel-agent",
             "    $SUDO systemctl restart tessel-agent",
-            "    $SUDO -u tessel-agent /usr/local/bin/tessel-agent status --port \(port) --config-dir /var/lib/tessel-agent",
             "  else",
             "    echo \"TESSEL_DEPLOY_MODE=user-fallback\"",
             "    mkdir -p \"$HOME/.local/bin\"",
-            "    install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
             "    pkill -x tessel-agent 2>/dev/null || true",
-            "    nohup \"$HOME/.local/bin/tessel-agent\" --port \(port) >/tmp/tessel-agent.log 2>&1 </dev/null &",
+            "    install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
             "    \"$HOME/.local/bin/tessel-agent\" status --port \(port)",
+            "    nohup \"$HOME/.local/bin/tessel-agent\" --port \(port) >/tmp/tessel-agent.log 2>&1 </dev/null &",
+            "  fi",
+            "  FW_BLOCKED=\"\"",
+            "  if command -v ufw >/dev/null 2>&1; then",
+            "    UFW_OUT=$($SUDO ufw status 2>/dev/null || true)",
+            "    if printf '%s\\n' \"$UFW_OUT\" | grep -qi '^Status: active'; then",
+            "      if ! printf '%s\\n' \"$UFW_OUT\" | grep -Eq \"(^|[[:space:]])\(port)(/tcp)?([[:space:]]|$).*ALLOW\"; then",
+            "        FW_BLOCKED=\"ufw\"",
+            "      fi",
+            "    fi",
+            "  fi",
+            "  if [ -z \"$FW_BLOCKED\" ] && command -v firewall-cmd >/dev/null 2>&1; then",
+            "    if $SUDO firewall-cmd --state >/dev/null 2>&1; then",
+            "      if ! $SUDO firewall-cmd --query-port=\(port)/tcp >/dev/null 2>&1; then",
+            "        FW_BLOCKED=\"firewalld\"",
+            "      fi",
+            "    fi",
+            "  fi",
+            "  if [ -n \"$FW_BLOCKED\" ]; then",
+            "    echo \"TESSEL_FIREWALL_BLOCKED=$FW_BLOCKED\"",
             "  fi",
             "elif [ \"$OS\" = \"Darwin\" ]; then",
             "  mkdir -p \"$HOME/.local/bin\" \"$HOME/Library/LaunchAgents\"",
-            "  install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
             "  PLIST=\"$HOME/Library/LaunchAgents/com.tessel.agent.plist\"",
+            "  launchctl unload \"$PLIST\" 2>/dev/null || true",
+            "  install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"",
             "  cat <<PLIST > \"$PLIST\"",
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
@@ -427,9 +473,8 @@ public enum RemoteAgentDeployer {
             "  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>",
             "</dict></plist>",
             "PLIST",
-            "  launchctl unload \"$PLIST\" 2>/dev/null || true",
-            "  launchctl load -w \"$PLIST\"",
             "  \"$HOME/.local/bin/tessel-agent\" status --port \(port)",
+            "  launchctl load -w \"$PLIST\"",
             "fi"
         ])
         return lines.joined(separator: "\n") + "\n"
@@ -481,6 +526,7 @@ public enum RemoteAgentDeployer {
             "  New-Item -ItemType Directory -Force $installDir | Out-Null",
             "  Expand-Archive $zip -DestinationPath $installDir -Force",
             "  $exe = Join-Path $installDir 'tessel-agent.exe'",
+            "  & $exe status --port \(port) --config-dir $configDir",
             "  if ($isAdmin) {",
             "    $act = New-ScheduledTaskAction -Execute $exe -Argument \"--bind 0.0.0.0 --port \(port) --config-dir `\"$configDir`\"\"",
             "    $trg = New-ScheduledTaskTrigger -AtStartup",
@@ -491,7 +537,6 @@ public enum RemoteAgentDeployer {
             "    Write-Output 'TESSEL_DEPLOY_MODE=user-fallback'",
             "    Start-Process -FilePath $exe -ArgumentList '--bind','0.0.0.0','--port','\(port)','--config-dir',$configDir -WindowStyle Hidden",
             "  }",
-            "  & $exe status --port \(port) --config-dir $configDir",
             "} finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }"
         ])
         return lines.joined(separator: "\n") + "\n"

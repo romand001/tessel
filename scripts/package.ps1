@@ -76,7 +76,7 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
         }
     }
     if ([string]::IsNullOrWhiteSpace($Version)) {
-        $Version = "0.6.1"
+        $Version = "0.6.2"
     }
 }
 

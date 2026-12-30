@@ -48,4 +48,4 @@ All three headless agents (Windows, Linux, and macOS) MUST enforce identical per
 
 #### Scenario: Service installation scripts register platform daemons and print pairing credentials
 - **WHEN** an operator runs `scripts/install-linux-agent.sh` (hardened `systemd` unit `packaging/linux/tessel-agent.service` running as `tessel-agent` with `StateDirectoryMode=0700`, `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`), `packaging/windows/install-agent.ps1` (`SYSTEM` Scheduled Task `TesselHeadlessAgent`), or `scripts/install-macos-agent.sh` (`launchd` `com.tessel.agent` plist)
-- **THEN** the script builds/installs `tessel-agent`, registers and starts the background service, and runs `tessel-agent status` to print the SHA-256 fingerprint and pairing token
+- **THEN** the script builds/installs `tessel-agent`, bootstraps and prints the SHA-256 fingerprint and pairing token via `tessel-agent status` before starting or restarting the background service (avoiding first-run identity file races), and registers and starts the background service

@@ -13,10 +13,11 @@ echo "==> Installing binary to $BIN_DEST..."
 sudo install -m 0755 "$REPO_ROOT/macos/.build/release/tessel-agent" "$BIN_DEST"
 
 mkdir -p "$HOME/Library/LaunchAgents"
+launchctl unload "$PLIST_DEST" >/dev/null 2>&1 || true
 cp "$REPO_ROOT/packaging/macos/com.tessel.agent.plist" "$PLIST_DEST"
 
-launchctl unload "$PLIST_DEST" >/dev/null 2>&1 || true
-launchctl load -w "$PLIST_DEST"
-
+# Bootstrap TLS identity and pairing credentials before launching LaunchAgent to avoid first-run file races
 echo "==> Pairing credentials:"
 "$BIN_DEST" status
+
+launchctl load -w "$PLIST_DEST"

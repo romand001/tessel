@@ -43,7 +43,7 @@ fi
 
 if [[ -z "$VERSION" ]]; then
   VERSION="$(sed -n 's|.*<Version>\([^<]*\)</Version>.*|\1|p' "$REPO_ROOT/src/Tessel.Linux.App/Tessel.Linux.App.csproj" | head -n 1 | tr -d '[:space:]')"
-  VERSION="${VERSION:-0.6.1}"
+  VERSION="${VERSION:-0.6.2}"
 fi
 
 case "$TARGET_ARCH" in

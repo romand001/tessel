@@ -9,8 +9,8 @@
     <Nullable>enable</Nullable>
     <Product>Tessel Agent</Product>
     <Title>Tessel Headless Agent</Title>
-    <Version>0.6.1</Version>
-    <FileVersion>0.6.1.0</FileVersion>
+    <Version>0.6.2</Version>
+    <FileVersion>0.6.2.0</FileVersion>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1893,6 +1893,8 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
                 repo: request.releaseRepo,
                 uploadedArchivePath: uploadedRemotePath
             )
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
             sshRes = await Self.runProcess(
                 executable: "/usr/bin/ssh",
                 arguments: RemoteAgentDeployer.buildSshCommandArguments(
@@ -1929,10 +1931,15 @@ public final class MacSshRemoteAgentDeployerService: RemoteAgentDeployerServing,
             ? " (User-mode install: no passwordless sudo/admin, so boot-time service was skipped.)"
             : ""
 
-        if let status = RemoteAgentDeployer.parseAgentStatusOutput(sshRes.stdout) {
-            return RemoteDeployResult(success: true, summary: "Deployed tessel-agent on \(status.hostname) (\(status.agentId)).\(fallbackNote)", status: status, rawOutput: combined)
+        let status = RemoteAgentDeployer.parseAgentStatusOutput(sshRes.stdout)
+        let blockedFirewall = RemoteAgentDeployer.parseFirewallWarning(sshRes.stdout)
+        let effectivePort = status?.port ?? ((1...65535).contains(request.agentPort) ? request.agentPort : TesselWireConstants.defaultPort)
+        let firewallNote = blockedFirewall.map { " (Warning: host firewall '\($0)' appears to block TCP port \(effectivePort).)" } ?? ""
+
+        if let status {
+            return RemoteDeployResult(success: true, summary: "Deployed tessel-agent on \(status.hostname) (\(status.agentId)).\(fallbackNote)\(firewallNote)", status: status, rawOutput: combined)
         }
-        return RemoteDeployResult(success: true, summary: "Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.\(fallbackNote)", status: nil, rawOutput: combined)
+        return RemoteDeployResult(success: true, summary: "Deployment completed, but could not parse `tessel-agent status` output for auto-pairing.\(fallbackNote)\(firewallNote)", status: nil, rawOutput: combined)
     }
 
     private static func runProcess(

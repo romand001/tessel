@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-30
+
+### Fixed
+- **Hardened SSH Agent Bootstrap:** Enforced LF-only POSIX deploy scripts, race-free service bootstrap and credential reads, and firewall port-reachability warnings.
+
 ## [0.6.1] - 2026-12-30
 
 ### Changed

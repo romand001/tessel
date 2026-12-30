@@ -321,6 +321,201 @@ public sealed class RemoteLoopbackTests
                 ct: cts.Token));
     }
 
+    [Fact]
+    public void InstallScripts_EnforceLfOnlyOrderingPrivilegeAndFirewallInvariants()
+    {
+        string posixRelease = RemoteAgentDeployer.BuildPosixSshInstallScript("0.2.0", agentPort: 8483);
+        string posixUploaded = RemoteAgentDeployer.BuildPosixSshInstallScript("0.2.0", agentPort: 8483, uploadedArchivePath: "/tmp/tessel-agent.tar.gz");
+
+        // Strict LF-only line endings on all host OSes (Windows CRLF breaks dash `set -eu`)
+        Assert.DoesNotContain("\r", posixRelease);
+        Assert.DoesNotContain("\r", posixUploaded);
+        Assert.EndsWith("\n", posixRelease);
+        Assert.EndsWith("\n", posixUploaded);
+
+        // Uses private scratch var instead of clobbering exported TMPDIR
+        Assert.Contains("WORK_DIR=$(mktemp -d)", posixRelease);
+        Assert.DoesNotContain("TMPDIR=", posixRelease);
+
+        // Hardened Linux systemd privilege, PID 1, group, root/sudo status, and firewall checks
+        Assert.Contains("[ -d /run/systemd/system ]", posixRelease);
+        Assert.Contains("CAN_ELEVATE=1", posixRelease);
+        Assert.Contains("groupadd --system tessel-agent", posixRelease);
+        Assert.Contains("su -s /bin/sh tessel-agent -c", posixRelease);
+        Assert.Contains("TESSEL_FIREWALL_BLOCKED=", posixRelease);
+
+        // Race-free ordering: Linux systemd runs status BEFORE daemon-reload/enable/restart
+        int systemdStatusIdx = posixRelease.IndexOf("/usr/local/bin/tessel-agent status --port 8483 --config-dir /var/lib/tessel-agent", StringComparison.Ordinal);
+        int systemdRestartIdx = posixRelease.IndexOf("systemctl restart tessel-agent", StringComparison.Ordinal);
+        Assert.True(systemdStatusIdx > 0 && systemdRestartIdx > systemdStatusIdx,
+            "Linux systemd branch must bootstrap via `tessel-agent status` before restarting the service.");
+
+        // Race-free ordering: Linux user-fallback stops old process, installs, runs status BEFORE nohup launch
+        int userPkillIdx = posixRelease.IndexOf("pkill -x tessel-agent", StringComparison.Ordinal);
+        int userInstallIdx = posixRelease.IndexOf("install -m 0755 \"$BIN\" \"$HOME/.local/bin/tessel-agent\"", StringComparison.Ordinal);
+        int userStatusIdx = posixRelease.IndexOf("\"$HOME/.local/bin/tessel-agent\" status --port 8483", StringComparison.Ordinal);
+        int userNohupIdx = posixRelease.IndexOf("nohup \"$HOME/.local/bin/tessel-agent\" --port 8483", StringComparison.Ordinal);
+        Assert.True(userPkillIdx > 0 && userInstallIdx > userPkillIdx && userStatusIdx > userInstallIdx && userNohupIdx > userStatusIdx,
+            "Linux user-fallback branch must stop old binary, install, run status, then launch background daemon.");
+
+        // Race-free ordering: macOS LaunchAgent unloads, installs, runs status BEFORE launchctl load
+        int macUnloadIdx = posixRelease.IndexOf("launchctl unload \"$PLIST\"", StringComparison.Ordinal);
+        int macStatusIdx = posixRelease.LastIndexOf("\"$HOME/.local/bin/tessel-agent\" status --port 8483", StringComparison.Ordinal);
+        int macLoadIdx = posixRelease.IndexOf("launchctl load -w \"$PLIST\"", StringComparison.Ordinal);
+        Assert.True(macUnloadIdx > 0 && macStatusIdx > macUnloadIdx && macLoadIdx > macStatusIdx,
+            "macOS branch must unload, run status, then load the LaunchAgent.");
+
+        // Race-free ordering: Windows PowerShell runs status BEFORE starting scheduled task / background process
+        string winScript = RemoteAgentDeployer.BuildWindowsSshPowerShellScript("0.2.0", agentPort: 8483);
+        int winStatusIdx = winScript.IndexOf("& $exe status --port 8483 --config-dir $configDir", StringComparison.Ordinal);
+        int winTaskStartIdx = winScript.IndexOf("Start-ScheduledTask -TaskName 'TesselHeadlessAgent'", StringComparison.Ordinal);
+        int winProcStartIdx = winScript.IndexOf("Start-Process -FilePath $exe", StringComparison.Ordinal);
+        Assert.True(winStatusIdx > 0 && winTaskStartIdx > winStatusIdx && winProcStartIdx > winStatusIdx,
+            "Windows PowerShell branch must run status before starting the scheduled task or background process.");
+
+        // Firewall warning parser extracts active firewall names cleanly
+        Assert.Equal("ufw", RemoteAgentDeployer.ParseFirewallWarning("ok\nTESSEL_FIREWALL_BLOCKED=ufw\n"));
+        Assert.Equal("firewalld", RemoteAgentDeployer.ParseFirewallWarning("TESSEL_FIREWALL_BLOCKED=firewalld\r\n"));
+        Assert.Null(RemoteAgentDeployer.ParseFirewallWarning("Hostname: box\nAgent ID: linux-1\n"));
+    }
+
+    [Fact]
+    public async Task PosixInstallScript_PassesShellSyntaxCheckAndSandboxedExecutionOnUnix()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // 1. Validate both release-download and uploaded-archive scripts pass `/bin/sh -n` syntax check
+        foreach (string script in new[]
+        {
+            RemoteAgentDeployer.BuildPosixSshInstallScript("0.2.0", agentPort: 8483),
+            RemoteAgentDeployer.BuildPosixSshInstallScript("0.2.0", agentPort: 8483, uploadedArchivePath: "/tmp/example.tar.gz")
+        })
+        {
+            (int synExit, _, string synErr, bool synTimedOut) = await SshRemoteAgentDeployerService.RunProcessAsync(
+                "/bin/sh",
+                ["-n"],
+                stdinPayload: script,
+                timeout: TimeSpan.FromSeconds(5),
+                ct: CancellationToken.None);
+            Assert.False(synTimedOut);
+            Assert.Equal(0, synExit);
+            Assert.Equal(string.Empty, synErr.Trim());
+        }
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"tessel-deploy-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+
+        try
+        {
+            // 2. On non-root Linux, execute the full user-fallback + ufw detection branch in a sandboxed HOME/PATH
+            if (OperatingSystem.IsLinux() && !string.Equals(Environment.UserName, "root", StringComparison.Ordinal))
+            {
+                string fakeHome = Path.Combine(tempRoot, "home");
+                string stageDir = Path.Combine(tempRoot, "stage");
+                string stubBin = Path.Combine(tempRoot, "bin");
+                string logFile = Path.Combine(tempRoot, "invocations.log");
+                string archivePath = Path.Combine(tempRoot, "tessel-agent.tar.gz");
+
+                Directory.CreateDirectory(fakeHome);
+                Directory.CreateDirectory(stageDir);
+                Directory.CreateDirectory(stubBin);
+
+                // Build a mock `tessel-agent` executable that logs invocation order and emits valid `status` output
+                string fakeAgentPath = Path.Combine(stageDir, "tessel-agent");
+                string fp = string.Join(':', Enumerable.Repeat("AB", 32));
+                string fakeAgentScript = string.Join("\n",
+                [
+                    "#!/bin/sh",
+                    "if [ \"${1:-}\" = \"status\" ]; then",
+                    $"  echo status >> '{logFile}'",
+                    "  echo 'Tessel Agent 0.2.0 (tessel-wire/1)'",
+                    "  echo '  Hostname:    sandbox-node'",
+                    "  echo '  Agent ID:    linux-deadbeef01'",
+                    "  echo '  Listen:      0.0.0.0:8483'",
+                    $"  echo '  Fingerprint: {fp}'",
+                    "  echo '  Token:       TESL-ABCD-EFGH-JKLM-NPQR'",
+                    "  exit 0",
+                    "fi",
+                    $"echo daemon >> '{logFile}'",
+                    "exit 0"
+                ]) + "\n";
+                await File.WriteAllTextAsync(fakeAgentPath, fakeAgentScript);
+
+                // Stub `sudo` (no passwordless sudo), `pkill` (no-op), and `ufw` (active, port 8483 not allowed)
+                await File.WriteAllTextAsync(Path.Combine(stubBin, "sudo"), "#!/bin/sh\nexit 1\n");
+                await File.WriteAllTextAsync(Path.Combine(stubBin, "pkill"), "#!/bin/sh\nexit 0\n");
+                await File.WriteAllTextAsync(Path.Combine(stubBin, "ufw"),
+                    "#!/bin/sh\necho 'Status: active'\necho 'To Action From'\necho '22/tcp ALLOW Anywhere'\n");
+
+                (int prepExit, _, string prepErr, _) = await SshRemoteAgentDeployerService.RunProcessAsync(
+                    "/bin/sh",
+                    ["-c", $"chmod 0755 '{fakeAgentPath}' '{stubBin}/sudo' '{stubBin}/pkill' '{stubBin}/ufw' && tar -czf '{archivePath}' -C '{stageDir}' tessel-agent"],
+                    stdinPayload: null,
+                    timeout: TimeSpan.FromSeconds(10),
+                    ct: CancellationToken.None);
+                Assert.True(prepExit == 0, $"Failed to prepare sandbox archive: {prepErr}");
+
+                // Execute the generated POSIX script via `/bin/sh -s` with sandboxed HOME and PATH
+                string deployScript = RemoteAgentDeployer.BuildPosixSshInstallScript("0.2.0", agentPort: 8483, uploadedArchivePath: archivePath);
+                string basePath = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
+                string envPrefix = $"HOME='{fakeHome}' PATH='{stubBin}:{basePath}'";
+
+                (int runExit, string runOut, string runErr, bool runTimedOut) = await SshRemoteAgentDeployerService.RunProcessAsync(
+                    "/bin/sh",
+                    ["-c", $"{envPrefix} /bin/sh -s"],
+                    stdinPayload: deployScript,
+                    timeout: TimeSpan.FromSeconds(15),
+                    ct: CancellationToken.None);
+
+                Assert.False(runTimedOut);
+                Assert.True(runExit == 0, $"Sandboxed POSIX deploy script failed (exit {runExit}): {runErr}\nSTDOUT:\n{runOut}");
+                Assert.Contains("TESSEL_DEPLOY_MODE=user-fallback", runOut);
+
+                ParsedAgentStatus? parsed = RemoteAgentDeployer.ParseAgentStatusOutput(runOut);
+                Assert.NotNull(parsed);
+                Assert.Equal("sandbox-node", parsed!.Hostname);
+                Assert.Equal("linux-deadbeef01", parsed.AgentId);
+                Assert.Equal(8483, parsed.Port);
+                Assert.Equal(fp, parsed.FingerprintSha256);
+                Assert.Equal("TESL-ABCD-EFGH-JKLM-NPQR", parsed.Token);
+                Assert.Equal("ufw", RemoteAgentDeployer.ParseFirewallWarning(runOut));
+
+                // Wait briefly for the backgrounded mock daemon line to flush and confirm status ran strictly first
+                for (int i = 0; i < 20 && (!File.Exists(logFile) || File.ReadAllLines(logFile).Length < 2); i++)
+                {
+                    await Task.Delay(50);
+                }
+
+                string[] calls = File.ReadAllLines(logFile);
+                Assert.True(calls.Length >= 2, $"Expected both status and daemon invocations, got: {string.Join(", ", calls)}");
+                Assert.Equal("status", calls[0]);
+                Assert.Equal("daemon", calls[1]);
+            }
+
+            // 3. Verify portable POSIX awk checksum matching against CRLF + `*filename` + uppercase hex on all Unix hosts
+            string sumsFile = Path.Combine(tempRoot, "SHA256SUMS.txt");
+            await File.WriteAllTextAsync(sumsFile,
+                "1111111111111111111111111111111111111111111111111111111111111111  tessel-agent-v0.2.0-Linux-x86_64.tar.gz.sig\r\n" +
+                "ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789 *tessel-agent-v0.2.0-Linux-x86_64.tar.gz\r\n");
+
+            (int awkExit, string awkOut, string awkErr, _) = await SshRemoteAgentDeployerService.RunProcessAsync(
+                "/bin/sh",
+                ["-c", $"awk -v asset='tessel-agent-v0.2.0-Linux-x86_64.tar.gz' '{{ sub(/\\r$/, \"\"); f=$2; sub(/^\\*/, \"\", f); if (f == asset) {{ print tolower($1); exit }} }}' '{sumsFile}'"],
+                stdinPayload: null,
+                timeout: TimeSpan.FromSeconds(5),
+                ct: CancellationToken.None);
+            Assert.True(awkExit == 0, $"awk checksum parse failed: {awkErr}");
+            Assert.Equal("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789", awkOut.Trim());
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
     private static SystemTelemetrySnapshot CreateSampleSnapshot() => new(
         TimestampUtc: DateTimeOffset.UtcNow,
         Uptime: TimeSpan.FromHours(2),
