@@ -910,7 +910,7 @@ public final class WorkspaceViewModel: ObservableObject {
         appVersion: String = RemoteAgentDeployer.defaultAppVersion,
         notificationService: NotificationProviding = NullNotificationService(),
         startupService: StartupRegistrationProviding = NullStartupRegistrationService(),
-        trayIconService: TrayIconProviding = NullTrayIconService(),
+        trayIconService: TrayIconProviding? = nil,
         updateService: AppUpdateProviding = NullAppUpdateService(),
         lifecycleService: AppLifecycleProviding = NullAppLifecycleService(),
         settingsFilePath: String? = nil,
@@ -922,9 +922,10 @@ public final class WorkspaceViewModel: ObservableObject {
         self.discoveryService = discoveryService
         self.clientFactory = clientFactory
         self.deployerService = deployerService
+        let resolvedTrayService = trayIconService ?? NullTrayIconService()
         self.notificationService = notificationService
         self.startupService = startupService
-        self.trayIconService = trayIconService
+        self.trayIconService = resolvedTrayService
         self.updateService = updateService
         self.lifecycleService = lifecycleService
         self.appVersion = appVersion.isEmpty ? RemoteAgentDeployer.defaultAppVersion : appVersion
@@ -1005,24 +1006,24 @@ public final class WorkspaceViewModel: ObservableObject {
             }
         }
 
-        trayIconService.onShowWindow = { [weak self] in self?.onShowWindow?() }
-        trayIconService.onCommandPalette = { [weak self] in
+        resolvedTrayService.onShowWindow = { [weak self] in self?.onShowWindow?() }
+        resolvedTrayService.onCommandPalette = { [weak self] in
             self?.onShowWindow?()
             self?.openCommandPalette()
         }
-        trayIconService.onSettings = { [weak self] in
+        resolvedTrayService.onSettings = { [weak self] in
             self?.onShowWindow?()
             self?.openSettings(.general)
         }
-        trayIconService.onToggleAlwaysOnTop = { [weak self] in self?.toggleAlwaysOnTop() }
-        trayIconService.onRestart = { [weak self] in
+        resolvedTrayService.onToggleAlwaysOnTop = { [weak self] in self?.toggleAlwaysOnTop() }
+        resolvedTrayService.onRestart = { [weak self] in
             Task { @MainActor [weak self] in await self?.executeCommand(CommandIds.restartApp) }
         }
-        trayIconService.onQuit = { [weak self] in
+        resolvedTrayService.onQuit = { [weak self] in
             Task { @MainActor [weak self] in await self?.executeCommand(CommandIds.quitApp) }
         }
-        trayIconService.setVisible(localDashboard.settings.minimizeToTray)
-        trayIconService.updateAlwaysOnTopState(localDashboard.settings.alwaysOnTop)
+        resolvedTrayService.setVisible(localDashboard.settings.minimizeToTray)
+        resolvedTrayService.updateAlwaysOnTopState(localDashboard.settings.alwaysOnTop)
 
         ThemeManager.shared.apply(
             themeId: localDashboard.settings.themeId,
